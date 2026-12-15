@@ -669,9 +669,10 @@
       document.title = cfg.title + " - Microhub";
       document.body.innerHTML =
         '<div id="mh-gate" class="center hide"></div>' +
-        '<div id="mh-app" class="hide"><header class="app-head"><div class="l"><img class="logo" src="/logo.png" alt="" onerror="this.style.display=\'none\'"><h1>' + esc(cfg.title) + "</h1></div>" +
-        '<div class="r"><a class="btn sm" href="/">&larr; Portal</a><span class="who" id="mh-who"></span><button class="btn sm" id="mh-refresh">Refresh</button><button class="btn sm" id="mh-out">Sign out</button></div></header>' +
-        '<main class="app"><div class="tabs" id="mh-tabs"></div><div id="mh-sections"></div></main></div>' +
+        '<div id="mh-app" class="hide"><header class="app-head"><div class="l"><a class="portal-btn" href="/" title="Back to all systems"><span class="ic">⌂</span><span class="tx">Portal</span></a>' +
+        '<img class="logo" src="/logo.png" alt="" onerror="this.style.display=\'none\'"><h1>' + esc(cfg.title) + "</h1></div>" +
+        '<div class="r"><span class="who" id="mh-who"></span><button class="btn sm" id="mh-refresh">↻ Refresh</button><button class="btn sm" id="mh-out">Sign out</button></div></header>' +
+        '<main class="app' + (cfg.wide ? " wide" : "") + '"><nav class="tabs" id="mh-tabs"></nav><div id="mh-sections"></div></main></div>' +
         '<div id="mh-modal" class="modal-bg hide"><div class="modal" id="mh-modalbox"></div></div><div id="toast"></div>';
       $("mh-modal").onclick = function (e) { if (e.target === $("mh-modal")) closeModal(); };
       document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("mh-modal").classList.contains("hide")) closeModal(); });
@@ -687,11 +688,16 @@
           App.tabs = tabs;
           $("mh-who").innerHTML = esc(me.name) + ' <span class="badge">' + esc(me.role) + "</span>";
           $("mh-tabs").innerHTML = tabs.map(function (t) { return '<button class="tab" data-tab="' + t.key + '">' + esc(t.label) + "</button>"; }).join("");
+          $("mh-tabs").style.setProperty("--n", tabs.length);
           $("mh-sections").innerHTML = tabs.map(function (t) { return '<section id="sec-' + t.key + '" class="hide"></section>'; }).join("");
           $("mh-tabs").onclick = function (e) { var b = e.target.closest("button[data-tab]"); if (b) location.hash = b.dataset.tab; };
           window.addEventListener("hashchange", function () { App.show(location.hash.slice(1)); });
           $("mh-app").classList.remove("hide");
           App.show(location.hash.slice(1));
+          // Microhub Agent on every page
+          var ag = document.createElement("script"); ag.src = "/shared/agent.js";
+          ag.onload = function () { if (window.MHAgent) MHAgent.init({ sb: sb, module: cfg.module, onChange: function () { App.show(App.cur, true); } }); };
+          document.body.appendChild(ag);
         });
       }).catch(function (e) {
         var m = msg(e);

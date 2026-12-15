@@ -40,9 +40,15 @@
   .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:var(--hover); color:var(--brand); margin-left:6px; text-transform:capitalize; }
 
   main { max-width:1240px; margin:0 auto; padding:16px; }
-  .tabs { display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap; }
-  .tab { border:1px solid var(--line); background:var(--card); color:var(--ink); padding:8px 14px; border-radius:9px; cursor:pointer; font:inherit; }
-  .tab.on { background:linear-gradient(90deg,#4f46e5,#7c3aed); border-color:transparent; color:#fff; }
+  .tabs { display:flex; gap:6px; margin-bottom:16px; padding:6px; background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:var(--shadow); overflow-x:auto; }
+  .tab { flex:1 1 0; min-width:max-content; border:0; background:transparent; color:var(--ink); padding:12px 18px; border-radius:10px; cursor:pointer; font:inherit; font-size:15px; font-weight:600; white-space:nowrap; }
+  .tab:hover { background:var(--hover); }
+  .tab.on { background:linear-gradient(90deg,#4f46e5,#7c3aed); color:#fff; box-shadow:0 2px 8px rgba(79,70,229,.3); }
+  .hl { gap:12px; }
+  .portal-btn { display:inline-flex; align-items:center; gap:8px; padding:9px 18px 9px 12px; border-radius:12px; font-weight:700; font-size:16px; text-decoration:none; color:#fff;
+    background:linear-gradient(135deg,#4f46e5,#06b6d4); box-shadow:0 2px 8px rgba(79,70,229,.3); white-space:nowrap; }
+  .portal-btn .ic { font-size:20px; line-height:1; }
+  @media (max-width:640px) { .tab { flex:0 0 auto; padding:11px 14px; font-size:14px; } }
 
   .counts { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:14px; }
   .count { border-radius:14px; padding:16px 18px; color:#fff; box-shadow:var(--shadow); }
@@ -133,10 +139,9 @@
 
 <div id="app" class="hide">
   <header>
-    <div class="hl"><img id="logo" src="/logo.png" alt="Microhub" onerror="this.style.display='none';document.body.classList.add('nologo')"></div>
+    <div class="hl"><a class="portal-btn" href="/" title="Back to all systems"><span class="ic">⌂</span><span class="tx">Portal</span></a><img id="logo" src="/logo.png" alt="Microhub" onerror="this.style.display='none'"></div>
     <h1 class="gtitle">Pogo Pin Stock Dashboard</h1>
     <div class="hr">
-      <a class="btn sm" href="/" style="text-decoration:none">&larr; Portal</a>
       <span class="who" id="who"></span>
       <button class="btn sm" id="refresh">Refresh</button>
       <button class="btn sm" id="signout">Sign out</button>
@@ -448,6 +453,8 @@ function load(quiet) {
     fillFilters();
     render();
     rebuildAllPins();
+    if (!window.__agentOn) { window.__agentOn = 1; var ag = document.createElement("script"); ag.src = "/shared/agent.js";
+      ag.onload = function () { if (window.MHAgent) MHAgent.init({ sb: sb, module: "pogopin", onChange: function () { load(true); } }); }; document.body.appendChild(ag); }
     if (!quiet) toast("Loaded");
   }).catch(function (e) {
     var m = msg(e);

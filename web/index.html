@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Microhub Portal</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+<script src="/shared/agent.js"></script>
 <style>
   :root {
     --bg:#f3f5fb; --card:#fff; --ink:#1b2236; --mute:#667085; --line:#e4e8f0; --head:#f8f9fc;
@@ -286,7 +287,11 @@ $("loginform").onsubmit = function (e) {
     .then(function () { b.disabled = false; });
 };
 function signOut() {
-  sb.auth.signOut().then(function () { P.me = null; A = { users: [], modules: [] }; $("l-pass").value = ""; show("login"); });
+  sb.auth.signOut().then(function () {
+    P.me = null; A = { users: [], modules: [] }; $("l-pass").value = ""; show("login");
+    try { sessionStorage.removeItem("mh_agent_chat"); } catch (e) {}
+    ["mha", "mha-fab"].forEach(function (id) { var x = document.getElementById(id); if (x) x.remove(); });
+  });
 }
 ["out1", "out2", "denied-out"].forEach(function (id) { $(id).onclick = signOut; });
 
@@ -299,6 +304,7 @@ function loadPortal() {
     $("to-admin").classList.toggle("hide", !me.is_admin);
     renderTiles();
     show("home");
+    if (window.MHAgent) MHAgent.init({ sb: sb, module: "" });
     if ((me.modules || []).some(function (m) { return m.slug === "rework"; })) {
       sb.rpc("rework_pending_count").then(function (r) {
         var n = r.data || 0, t = document.querySelector('.tile[data-slug="rework"] .tfoot');
@@ -539,7 +545,7 @@ function renderIntegrations() {
   $("oa-key").value = ""; $("oa-key").placeholder = o.set ? "Key saved. Paste a new key only to change it." : "sk-...";
   $("oa-model").value = o.model || "gpt-4o-mini"; $("oa-about").value = o.about || ""; $("oa-err").textContent = "";
   $("accs").innerHTML = I.accounts.length ? I.accounts.map(function (a, i) {
-    return "<tr><td><b>" + esc(a.label) + "</b>" + (a.is_default ? ' <span class="chip">default</span>' : "") + "</td><td>" + esc(a.from_name) + "</td><td>" + esc(a.email) + "</td><td>" + esc(a.smtp_host) + ":" + a.smtp_port +
+    return "<tr><td><b>" + esc(a.label) + "</b>" + (a.is_default ? ' <span class="chip">default</span>' : "") + "</td><td>" + esc(a.from_name) + "</td><td>" + esc(a.email) + "</td><td>" + esc(a.smtp_host) + ":" + a.smtp_port + (a.read_inbox ? '<div class="hint">reads ' + esc(a.imap_host || "") + "</div>" : "") +
       "</td><td>" + (a.active && a.pass_set ? '<span class="st-on">Active</span>' : a.pass_set ? '<span class="st-off">Off</span>' : '<span class="st-off">No password</span>') +
       '</td><td class="act"><button class="btn sm" data-aedit="' + i + '">Edit</button> <button class="btn sm" data-atest="' + i + '">Send test</button> <button class="btn sm bad" data-adel="' + i + '">Remove</button></td></tr>';
   }).join("") : '<tr><td colspan="6" class="hint">No email account yet. Click "+ Add email account".</td></tr>';
@@ -570,6 +576,8 @@ function accountModal(idx) {
   h += '<label class="f">Mail service</label><select id="a-host">' + HOSTS.map(function (x) { return '<option value="' + x[0] + '"' + (a && a.smtp_host === x[0] ? " selected" : "") + ">" + esc(x[1]) + "</option>"; }).join("") +
     '<option value=""' + (known ? "" : " selected") + ">Other (type the SMTP server)</option></select>";
   h += '<div id="a-other" class="' + (known ? "hide" : "") + '"><label class="f">SMTP server (SSL, port 465)</label><input type="text" id="a-host2" value="' + esc(a && !known ? a.smtp_host : "") + '" placeholder="mail.yourdomain.com"></div>';
+  h += '<label class="f">IMAP server for reading mail (blank = automatic, e.g. imap.gmail.com)</label><input type="text" id="a-imap" value="' + esc(a ? a.imap_host : "") + '" placeholder="automatic">';
+  h += '<label class="check"><input type="checkbox" id="a-read"' + (!a || a.read_inbox ? " checked" : "") + "> Show this mailbox in Mail Management (reads inbox &amp; sent mail)</label>";
   h += '<label class="check"><input type="checkbox" id="a-def"' + (!a || a.is_default ? " checked" : "") + "> Default account for sending</label>";
   h += '<label class="check"><input type="checkbox" id="a-act"' + (!a || a.active ? " checked" : "") + "> Active</label>";
   openModal(h + footer("Save"));
@@ -579,7 +587,8 @@ function accountModal(idx) {
     var host = $("a-host").value || $("a-host2").value.trim();
     if (!host) throw new Error("Type the SMTP server.");
     return rpc("admin_save_mail_account", { p_id: a ? a.id : null, p_label: $("a-label").value, p_from_name: $("a-from").value, p_email: $("a-email").value,
-      p_host: host, p_port: 465, p_password: $("a-pass").value, p_active: $("a-act").checked, p_default: $("a-def").checked })
+      p_host: host, p_port: 465, p_password: $("a-pass").value, p_active: $("a-act").checked, p_default: $("a-def").checked,
+      p_imap_host: $("a-imap").value.trim(), p_read_inbox: $("a-read").checked })
       .then(function () { closeModal(); toast("Saved. Use \"Send test\" to check it."); return loadIntegrations(); });
   });
 }
