@@ -109,6 +109,12 @@
   .modrow:last-child { border-bottom:0; }
   .modrow label { display:flex; align-items:center; gap:8px; }
   .modrow select { width:auto; }
+  .modblock { border-bottom:1px solid var(--line); }
+  .modblock:last-of-type { border-bottom:0; }
+  .modblock .modrow { border-bottom:0; }
+  .tabpick { display:flex; flex-wrap:wrap; gap:4px 12px; padding:0 0 8px 26px; font-size:12px; }
+  .tabpick label { display:flex; align-items:center; gap:4px; }
+  .tabpick .tp-all { font-weight:600; }
   .pw { display:flex; gap:6px; } .pw input { flex:1; }
   .cred { background:var(--head); border:1px solid var(--line); border-radius:10px; padding:12px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; word-break:break-all; margin:10px 0; }
   #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#1d2433; color:#fff; padding:9px 16px; border-radius:8px; z-index:30; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
@@ -309,7 +315,10 @@ function renderUsers() {
   $("users").innerHTML = A.users.map(function (u, i) {
     var self = u.email === P.me.email;
     var access = u.is_admin ? '<span class="badge">Administrator</span> <span class="hint">all systems</span>' :
-      (Object.keys(u.modules).map(function (s) { return '<span class="chip">' + esc(modName(s)) + " &middot; " + esc(u.modules[s]) + "</span>"; }).join("") || '<span class="hint">No systems</span>');
+      (Object.keys(u.modules).map(function (s) {
+        var a = accessOf(u.modules[s]);
+        return '<span class="chip">' + esc(modName(s)) + " &middot; " + esc(a.role) + (a.tabs ? " &middot; " + a.tabs.length + " tab" + (a.tabs.length > 1 ? "s" : "") : "") + "</span>";
+      }).join("") || '<span class="hint">No systems</span>');
     return "<tr><td>" + esc(u.name || "") + "</td><td>" + esc(u.email) + "</td><td>" + access + "</td><td>" +
       (u.active ? '<span class="st-on">Active</span>' : '<span class="st-off">Disabled</span>') + '</td><td class="act">' +
       '<button class="btn sm" data-edit="' + i + '">Edit</button> <button class="btn sm" data-pw="' + i + '">Password</button> ' +
@@ -350,24 +359,50 @@ function pwField() {
 }
 function wireGen() { $("u-gen").onclick = function () { $("u-pass").value = genPassword(); }; }
 
+// access value is "role" (all tabs) or {role, tabs}
+function accessOf(v) { return typeof v === "string" ? { role: v, tabs: null } : { role: v.role, tabs: v.tabs || null }; }
 function moduleRows(sel) {
   return A.modules.map(function (m) {
-    var on = sel && Object.prototype.hasOwnProperty.call(sel, m.slug);
-    return '<div class="modrow"><label><input type="checkbox" data-m="' + esc(m.slug) + '"' + (on ? " checked" : "") + "> " + esc(m.name) + (m.active ? "" : ' <span class="hint">(hidden)</span>') + "</label>" +
-      '<select data-r="' + esc(m.slug) + '">' + m.roles.map(function (r) { return "<option" + (on && sel[m.slug] === r ? " selected" : "") + ">" + esc(r) + "</option>"; }).join("") + "</select></div>";
-  }).join("");
+    var on = sel && Object.prototype.hasOwnProperty.call(sel, m.slug), a = on ? accessOf(sel[m.slug]) : { role: null, tabs: null };
+    var tabs = m.tabs || [];
+    return '<div class="modblock" data-block="' + esc(m.slug) + '"><div class="modrow"><label><input type="checkbox" data-m="' + esc(m.slug) + '"' + (on ? " checked" : "") + "> " + esc(m.name) + (m.active ? "" : ' <span class="hint">(hidden)</span>') + "</label>" +
+      '<select data-r="' + esc(m.slug) + '">' + m.roles.map(function (r) { return "<option" + (a.role === r ? " selected" : "") + ">" + esc(r) + "</option>"; }).join("") + "</select></div>" +
+      (tabs.length ? '<div class="tabpick" data-tp="' + esc(m.slug) + '"><label class="tp-all"><input type="checkbox" data-all="' + esc(m.slug) + '"' + (a.tabs ? "" : " checked") + "> All tabs</label>" +
+        tabs.map(function (t) { return '<label class="tp"><input type="checkbox" data-t="' + esc(m.slug) + '" value="' + esc(t.key) + '"' + (!a.tabs || a.tabs.indexOf(t.key) >= 0 ? " checked" : "") + "> " + esc(t.label) + "</label>"; }).join("") + "</div>" : "") + "</div>";
+  }).join("") + '<p class="hint" style="margin:6px 0 2px">Roles: <b>admin</b> = everything incl. delete; <b>editor</b> = add / edit; <b>viewer</b> = view only. Pogo Pin uses admin / storekeeper / viewer.</p>';
 }
 function collectModules() {
   var o = {};
   document.querySelectorAll("#modalbox input[data-m]").forEach(function (c) {
-    if (c.checked) o[c.dataset.m] = document.querySelector('#modalbox select[data-r="' + c.dataset.m + '"]').value;
+    if (!c.checked) return;
+    var slug = c.dataset.m, role = document.querySelector('#modalbox select[data-r="' + slug + '"]').value;
+    var all = document.querySelector('#modalbox input[data-all="' + slug + '"]');
+    if (!all || all.checked) { o[slug] = role; return; }
+    var tabs = Array.prototype.filter.call(document.querySelectorAll('#modalbox input[data-t="' + slug + '"]'), function (x) { return x.checked; }).map(function (x) { return x.value; });
+    if (!tabs.length) throw new Error("Choose at least one tab for " + modName(slug) + ", or tick All tabs.");
+    o[slug] = { role: role, tabs: tabs };
   });
   return o;
 }
 function syncAdminBox() {
   var adm = $("u-admin").checked;
-  document.querySelectorAll("#modalbox .mods input, #modalbox .mods select").forEach(function (el) { el.disabled = adm; });
+  document.querySelectorAll("#modalbox .modblock").forEach(function (b) {
+    var slug = b.dataset.block, on = b.querySelector("input[data-m]").checked, all = b.querySelector("input[data-all]");
+    b.querySelector("input[data-m]").disabled = adm;
+    b.querySelector("select[data-r]").disabled = adm || !on;
+    var tp = b.querySelector(".tabpick");
+    if (tp) {
+      tp.classList.toggle("hide", adm || !on);
+      b.querySelectorAll("input[data-t]").forEach(function (x) { x.disabled = adm || !on || (all && all.checked); });
+    }
+  });
 }
+document.addEventListener("change", function (e) {
+  if (!e.target.closest("#modalbox .mods")) return;
+  var all = e.target.closest("input[data-all]");
+  if (all && all.checked) document.querySelectorAll('#modalbox input[data-t="' + all.dataset.all + '"]').forEach(function (x) { x.checked = true; });
+  if ($("u-admin")) syncAdminBox();
+});
 
 /* ---------- user modals ---------- */
 function userModal(idx) {

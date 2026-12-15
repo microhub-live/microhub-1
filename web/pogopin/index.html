@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pogo Pin Stock Dashboard</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+<script src="/shared/app.js"></script>
 <style>
   :root {
     --bg:#f3f5fb; --card:#fff; --ink:#1b2236; --mute:#667085; --line:#e4e8f0; --head:#f8f9fc;
@@ -196,7 +197,7 @@
     <section id="tab-order" class="hide">
       <div class="bar">
         <div class="summary" id="order-sum" style="margin:0;flex:1"></div>
-        <button class="btn pri" id="order-csv">Download order list (CSV)</button>
+        <button class="btn" id="order-xlsx">⬇ Excel</button> <button class="btn" id="order-pdf">⬇ PDF</button> <button class="btn pri" id="order-csv">Download order list (CSV)</button>
       </div>
       <div class="wrap">
         <table>
@@ -239,7 +240,7 @@
         <select id="lf-type">
           <option value="">All entries</option><option value="issue">Issued</option><option value="in">Stock in</option><option value="rm">Removed</option>
         </select>
-        <button class="btn" id="log-csv">Download CSV</button>
+        <button class="btn" id="log-xlsx">⬇ Excel</button> <button class="btn" id="log-pdf">⬇ PDF</button> <button class="btn" id="log-csv">Download CSV</button>
       </div>
       <p class="summary" id="log-sum"></p>
       <div class="chips" id="log-chips"></div>
@@ -322,7 +323,7 @@
 <script>
 var SUPABASE_URL = "https://pmgtullddcendspvyogg.supabase.co";
 var SUPABASE_KEY = "sb_publishable_D_eYgwr1Jk-Abgov7qFgFw_vaoktTWF"; // publishable key: safe in the browser, data is protected by row-level security
-var sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+var sb = window.__mhSb || supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 var GROUPS = ["40 mil", "50 mil", "75 mil", "100 mil", "125 mil", "High Amp 25A", "High Amp 40A", "Guide Pin", "Other"];
 var TYPES = ["Probe", "Receptacle", "Other"];
@@ -389,6 +390,8 @@ async function fetchAll(table, order, asc) {
 async function getMe() {
   var r = await sb.rpc("get_me");
   if (r.error) throw r.error;
+  var acc = await sb.rpc("my_access", { p_module: "pogopin" });
+  r.data.tabs = acc.data ? acc.data.tabs : null;
   return r.data;
 }
 async function getData() {
@@ -439,8 +442,9 @@ function load(quiet) {
     document.querySelectorAll(".admin-only").forEach(function (el) { el.classList.toggle("hide", !admin); });
     document.querySelectorAll(".mover-only").forEach(function (el) { el.classList.toggle("hide", !mover); });
     // if the open tab is no longer allowed, go back to the dashboard
+    document.querySelectorAll("#tabs .tab").forEach(function (b) { if (S.me.tabs && S.me.tabs.indexOf(b.dataset.tab) < 0) b.classList.add("hide"); });
     var on = document.querySelector(".tab.on");
-    if (on && on.classList.contains("hide")) goTab("dash");
+    if (on && on.classList.contains("hide")) { var first = document.querySelector("#tabs .tab:not(.hide)"); if (first) goTab(first.dataset.tab); }
     fillFilters();
     render();
     rebuildAllPins();
@@ -577,7 +581,8 @@ function renderPins() {
   }).sort(sortPins);
   if (!rows.length) { $("pins").innerHTML = '<tr><td colspan="9" class="empty">No items match.</td></tr>'; return; }
   $("pins").innerHTML = rows.map(function (p) {
-    return "<tr>" + pinRowHtml(p, '<td class="act">' + (mover ? '<button class="btn sm" data-id="' + esc(p.id) + '">+ Stock</button>' : "") + "</td>") + "</tr>";
+    return "<tr>" + pinRowHtml(p, '<td class="act">' + (mover ? '<button class="btn sm" data-id="' + esc(p.id) + '">+ Stock</button> ' : "") +
+      (can(["admin"]) ? '<button class="btn sm" data-edit="' + esc(p.id) + '">Edit</button> <button class="btn sm bad" data-del="' + esc(p.id) + '">Delete</button>' : "") + "</td>") + "</tr>";
   }).join("");
 }
 
@@ -717,6 +722,22 @@ $("log-csv").onclick = function () {
     .concat(rows.map(function (l) { return [fmtDate(l.ts), names[l.type] || l.type, l.project, l.label, (l.type === "in" ? 1 : -1) * l.qty, l.to, l.byName]; })));
 };
 
+function orderReport() {
+  var rows = orderRows();
+  return { title: "Pogo pins - order list", subtitle: rows.length + " item(s) low or out", header: ["Group", "Type", "Brand", "Part", "Qty", "Min", "Max", "Status", "Order qty"],
+    rows: rows.map(function (r) { var p = r.p; return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], r.order]; }) };
+}
+function logReport() {
+  var names = { issue: "Issued", "in": "Stock in", rm: "Removed" };
+  var rows = logFiltered();
+  return { title: "Pogo pins - issue log", subtitle: rows.length + " entries", header: ["Date", "Entry", "Project / reason", "Pin", "Qty", "Issued to / remarks", "Issued by"],
+    rows: rows.map(function (l) { return [fmtDate(l.ts), names[l.type] || l.type, l.project, l.label, (l.type === "in" ? 1 : -1) * l.qty, l.to, l.byName]; }) };
+}
+$("order-xlsx").onclick = function () { var r = orderReport(); MH.exportExcel("order-list-" + stamp(), [{ name: "Order list", header: r.header, rows: r.rows }]); };
+$("order-pdf").onclick = function () { MH.exportPdf("order-list-" + stamp(), orderReport()); };
+$("log-xlsx").onclick = function () { var r = logReport(); MH.exportExcel("issue-log-" + stamp(), [{ name: "Issue log", header: r.header, rows: r.rows }]); };
+$("log-pdf").onclick = function () { MH.exportPdf("issue-log-" + stamp(), logReport()); };
+
 // per-row "+ Stock"
 function receiveModal(id) {
   var p = S.pins.filter(function (x) { return x.id === id; })[0]; if (!p) return;
@@ -731,7 +752,33 @@ function receiveModal(id) {
   };
 }
 function closeModal() { $("modal").classList.add("hide"); $("modalbox").innerHTML = ""; }
-$("pins").onclick = function (e) { var b = e.target.closest("button[data-id]"); if (b) receiveModal(b.dataset.id); };
+$("pins").onclick = function (e) {
+  var b = e.target.closest("button[data-id]"); if (b) return receiveModal(b.dataset.id);
+  var ed = e.target.closest("button[data-edit]"); if (ed) return editModal(ed.dataset.edit);
+  var dl = e.target.closest("button[data-del]");
+  if (dl) {
+    var p = S.pins.filter(function (x) { return x.id === dl.dataset.del; })[0]; if (!p) return;
+    if (!confirm("Delete " + p.brand + " " + p.part + " (" + p.qty + " in stock)? Its issue log is kept.")) return;
+    sb.rpc("delete_pin", { p_pin: p.id }).then(function (r) { if (r.error) throw r.error; toast("Deleted."); return load(true); }).catch(function (err) { toast(msg(err), true); });
+  }
+};
+function editModal(id) {
+  var p = S.pins.filter(function (x) { return x.id === id; })[0]; if (!p) return;
+  $("modalbox").innerHTML = '<h2>Edit pin</h2><div class="sub">Stock quantity changes only through receive / issue / remove.</div>' +
+    '<label>Group</label><select id="e-grp">' + opts(GROUPS) + '</select><label>Type</label><select id="e-typ">' + opts(TYPES) + '</select>' +
+    '<label>Brand</label><input id="e-brand" value="' + esc(p.brand) + '"><label>Part number</label><input id="e-part" value="' + esc(p.part) + '">' +
+    '<label>Min</label><input id="e-min" type="number" min="0" value="' + p.min + '"><label>Max</label><input id="e-max" type="number" min="0" value="' + p.max + '">' +
+    '<div class="err" id="e-err"></div><div class="foot"><button class="btn" id="e-cancel">Cancel</button><button class="btn pri" id="e-ok">Save</button></div>';
+  $("modal").classList.remove("hide");
+  $("e-grp").value = p.group; $("e-typ").value = p.type;
+  $("e-cancel").onclick = closeModal;
+  $("e-ok").onclick = function () {
+    act($("e-ok"), $("e-err"), function () {
+      return sb.rpc("edit_pin", { p_pin: p.id, p_group: $("e-grp").value, p_type: $("e-typ").value, p_brand: $("e-brand").value, p_part: $("e-part").value,
+        p_min: Math.max(0, Math.trunc(+$("e-min").value || 0)), p_max: Math.max(0, Math.trunc(+$("e-max").value || 0)) }).then(function (r) { if (r.error) throw r.error; });
+    }, "Saved.", closeModal);
+  };
+}
 $("modal").onclick = function (e) { if (e.target === $("modal")) closeModal(); };
 document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeModal(); });
 

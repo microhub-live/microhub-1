@@ -1,52 +1,45 @@
 # Microhub Portal
 
-A password-protected company portal. After signing in, each person sees large tiles for the systems they have been given access to. **Pogo Pin Stock** is the first system.
+A password-protected company portal. After signing in, each person sees large tiles for the systems they have access to. Admins decide, per user, which systems and even which tabs inside a system they can open, and with what role.
 
-| Path | What it is |
+| Path | System |
 |---|---|
-| `web/index.html` | Portal: sign-in, system launcher, administration (users and systems) |
-| `web/pogopin/index.html` | Pogo Pin Stock system (dashboard, stock, issue, log, order list) |
-| `web/vercel.json` | Security headers |
-| `apps-script/` | Original Google Sheets version (kept as a backup, not used) |
+| `web/index.html` | Portal: sign-in, launcher, Administration (users, passwords, system & tab access, systems list) |
+| `web/crm/` | **Sales CRM**: new leads (source, handler, product / system, approx. cost, hot / medium / cold), conversation updates, filters, product master with Excel upload |
+| `web/pr/` | **PR Module**: purchase requisitions, approval above a limit (Parth / Mayank), PO / order ID, inward with verification, close / delay reasons, delayed & urgent tracking |
+| `web/inventory/` | **Inventory**: items with opening stock, stock in / out (+ / -) with who / reference, movement log, reorder list |
+| `web/hr/` | **HR & Payroll**: employee master, daily attendance with late / half-day / overtime rules, leave (SL / CL / PL, comp-off), holidays, add-ons & deductions, loans / advance with monthly EMI, payroll with PDF payslips |
+| `web/pogopin/` | **Pogo Pin Stock** |
+| `web/shared/` | Shared library: layout, access check, tables with view / edit / delete, pie & donut charts, Excel (.xlsx) and PDF export, Excel / CSV upload |
+| `supabase/run-once.sql` | One SQL block to run once in the Supabase SQL Editor (see below) |
+| `apps-script/` | Original Google Sheets version (backup) |
 
-Stack: static pages on Vercel, Supabase (Postgres + Auth + one Edge Function). No build step.
+Every system has a dashboard with charts, and every list / report can be exported to Excel and PDF. No AI or outside APIs are used.
 
-## How access works
+## Access model
 
-- Sign-in uses Supabase Auth (email + password). There is no self-registration: an administrator creates each account.
-- The `app_users` table is the allow-list. Signing in with a valid password is not enough; the email must be on the list and active.
-- `modules` lists the systems (tiles). `user_modules` says who may open which system and with what role.
-- **Administrators** open every system with full rights and can manage users and systems.
-- Everything is enforced in the database (row-level security and role-checked functions), not by hiding buttons.
-- Sessions are shared across the portal and every system on the same domain, so signing in once is enough.
+- `app_users`: who may sign in (admins see everything). `modules`: the tiles, each with its list of tabs. `user_modules`: per user, which system, which role, and optionally which tabs.
+- Roles in the new systems: **admin** (everything including delete and approvals), **editor** (add / edit), **viewer** (view only). Pogo Pin uses admin / storekeeper / viewer.
+- All rules are enforced in the database (row-level security + checked functions), not only by hiding buttons. A user restricted to some tabs cannot read the data of the other tabs (for example, an attendance-only user cannot see salaries or loans).
+
+## One-time step
+
+Open Supabase, then **SQL Editor > New query**, paste `supabase/run-once.sql`, and click **Run**. It only replaces two functions (saving tab-wise access, deleting a pin); no data is deleted. Until it is run, users can still be given full access to a system, but tab-wise restriction and Pogo Pin delete will show an error.
+
+## HR policy (editable in HR > Policy Settings)
+
+- Office 09:00 to 17:45. On time up to 09:15. 09:15 to 09:30 is allowed 2 times a month; after that, or after 09:30, it is a half day.
+- Leave: SL 3, CL 3, PL 3 a year (total 9). Leave beyond the quota is unpaid. Holidays list is editable.
+- Overtime after 17:45 (minimum 30 min): Technicians are paid per hour; Engineering / Admin get comp-off (8 h = 1 day, in half days), which lapses at month end. Sunday / holiday work is paid for technicians and is comp-off for staff.
+- Net pay = base - unpaid days x per-day salary + overtime + Sunday work + add-ons - deductions - loan EMI. Finalizing a month locks the payslip and records the loan recovery; an HR admin can reopen it.
 
 ## Admin guide
 
-Sign in, then **Administration**:
-
-- **Users & access > Add user**: name, email, a password (use *Generate*), and tick the systems they may open with a role for each. The sign-in details are shown once so you can pass them on.
-- **Edit** changes name, systems, roles, or disables the account. **Password** sets a new one. **Delete** removes the login.
-- **Systems > Add system**: name, 1-3 letter code, colour, description, link (a path on this site like `/quality/` or a full `https://` address) and the roles available in it.
-
-## Adding another system later
-
-1. Put its pages in a new folder, e.g. `web/quality/`. Use the same Supabase URL and publishable key so the shared sign-in works.
-2. In Administration > Systems, add it (name, link `/quality/`, roles).
-3. Give users access. The tile appears for them straight away.
-4. In the new system's database functions, check access with a role helper like `app_role()` does for Pogo Pin (look up `user_modules` for its slug).
-
-## Pogo Pin Stock
-
-Status: **Out** if qty <= 0, **Low** if qty <= min, otherwise **Available**. Order qty = max - qty for Low and Out items. Roles inside the system: `admin` (everything), `storekeeper` (receive and issue), `viewer` (view only). Groups and types are enforced by the database. Bulk paste format: `Group, Brand, Part No, Qty, Min, Max, Type`.
-
-Put the Microhub logo (transparent PNG) at `web/logo.png`; it shows in the portal and in the stock app, turning light in dark mode.
+- **Users**: Administration > Add user > name, email, password (Generate), then tick systems, choose a role, and either keep *All tabs* or tick only the tabs that person should see.
+- **New system later**: add its folder under `web/`, use `MH.App.start({module, title, tabs})` from `web/shared/app.js`, add its tables with `internal.make_policies(...)`, and add it in Administration > Systems.
 
 ## Setup notes
 
-- **Turn off public sign-ups** in Supabase: Authentication > Sign In / Providers > "Allow new users to sign up" = off. Even if left on, strangers cannot see any data, but it keeps the user list clean. Admin-created accounts still work.
+- Turn off public sign-ups in Supabase (Authentication > Sign In / Providers) and turn on leaked-password protection (Authentication > Passwords).
 - The publishable key in the pages is meant to be public. Never put a `service_role` key in this repo.
-- Vercel: root directory `web`, framework "Other", production branch = the branch you deploy from.
-
-## Apps Script version (`apps-script/`)
-
-Original Google Sheet version. Add `Code.gs`, `Index.html`, `appsscript.json` to a Sheet's Apps Script project, run `setup()`, then deploy as a web app.
+- Vercel: root directory `web`, framework "Other". Logo: put a transparent PNG at `web/logo.png`.
