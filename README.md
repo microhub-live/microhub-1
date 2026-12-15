@@ -31,8 +31,8 @@ Groups, types and brands follow the Microhub list (40/50/75/100/125 mil, High Am
 
 1. Open the site and choose **Create account** with your email. Confirm the email if asked, then sign in.
 2. The first person to sign in becomes the admin. Do this before sharing the link.
-3. Admin tab > add teammates' emails and roles. They create their own accounts, then get access.
-4. Admin tab > Bulk import to load stock: `group, type, brand, part, qty, min, max` per line.
+3. Users tab > add teammates' emails and roles. They create their own accounts, then get access.
+4. Add / Receive Stock tab > Bulk add opening stock: paste Excel lines as `Group, Brand, Part No, Qty, Min, Max, Type`.
 
 ### Deploy
 
