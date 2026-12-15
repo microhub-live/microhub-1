@@ -10,6 +10,8 @@ A password-protected company portal. After signing in, each person sees large ti
 | `web/inventory/` | **Inventory**: items with opening stock, stock in / out (+ / -) with who / reference, movement log, reorder list |
 | `web/hr/` | **HR & Payroll**: employee master, daily attendance with late / half-day / overtime rules, leave (SL / CL / PL, comp-off), holidays, add-ons & deductions, loans / advance with monthly EMI, payroll with PDF payslips |
 | `web/rework/` | **Rework Digital**: the paper "Rework Request – Quick Record" as an online form (reasons, material, time, prevention, compulsory photo), admin approval in place of a signature, register, dashboard, reports by project / reason / design person / material / month, editable master lists, import of the old Google Form responses |
+| `web/cards/` | **Card Scanner (Lead Management)**: camera scan of visiting cards (front + optional back) read by OpenAI (gpt-4o-mini), approve into Leads, Excel / CSV export, email drafts (written by hand or with AI) with attachments, bulk send from your own email account, mail report (sent / failed / in process / no email ID) |
+| `supabase/functions/` | Server functions: `cards-ai` (card reading, email drafting) and `cards-mail` (sending). `admin-users` is deployed separately |
 | `web/pogopin/` | **Pogo Pin Stock** |
 | `web/shared/` | Shared library: layout, access check, tables with view / edit / delete, pie & donut charts, Excel (.xlsx) and PDF export, Excel / CSV upload |
 | `supabase/run-once.sql` | One SQL block to run once in the Supabase SQL Editor (see below) |
@@ -27,6 +29,11 @@ Every system has a dashboard with charts, and every list / report can be exporte
 ## One-time step
 
 Open Supabase, then **SQL Editor > New query**, paste `supabase/run-once.sql`, and click **Run**. It only replaces two functions (saving tab-wise access, deleting a pin); no data is deleted. Until it is run, users can still be given full access to a system, but tab-wise restriction and Pogo Pin delete will show an error.
+
+## Integrations (Administration > Integrations)
+
+- **OpenAI key**: paste the key once. It is stored encrypted in Supabase Vault and only the server functions can read it; the browser only ever sees `sk-...abcd`. Model defaults to gpt-4o-mini. Use **Test** to check it.
+- **Email accounts**: add one or more sending accounts with an *app password* (Gmail / Google Workspace: Google Account > Security > 2-Step Verification > App passwords). Mail goes out over SSL on port 465 (port 587 is blocked on Supabase), so Gmail, Google Workspace, Zoho, GoDaddy and Hostinger mail work; Outlook / Microsoft 365 does not. Use **Send test** after adding.
 
 ## Demo data
 

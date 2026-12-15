@@ -116,6 +116,11 @@
   .tabpick label { display:flex; align-items:center; gap:4px; }
   .tabpick .tp-all { font-weight:600; }
   .pw { display:flex; gap:6px; } .pw input { flex:1; }
+  .icard { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; margin-bottom:16px; max-width:900px; }
+  .icard h3 { margin:0; } .icard textarea, .modal textarea { width:100%; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
+  .icard .row2 { display:flex; gap:10px; flex-wrap:wrap; } .icard .row2 > div { flex:1; min-width:220px; } .icard select { width:100%; }
+  .bar .grow { flex:1; }
+  .ok-dot { color:var(--ok); font-weight:600; } .no-dot { color:var(--bad); font-weight:600; }
   .cred { background:var(--head); border:1px solid var(--line); border-radius:10px; padding:12px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:13px; word-break:break-all; margin:10px 0; }
   #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#1d2433; color:#fff; padding:9px 16px; border-radius:8px; z-index:30; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
   #toast.on { opacity:1; } #toast.bad { background:#b3261e; }
@@ -182,6 +187,7 @@
     <div class="tabs">
       <button class="tab on" data-tab="users">Users &amp; access</button>
       <button class="tab" data-tab="modules">Systems</button>
+      <button class="tab" data-tab="integrations">Integrations</button>
     </div>
 
     <section id="tab-users">
@@ -199,6 +205,26 @@
         <thead><tr><th></th><th>Name</th><th>Link</th><th>Roles</th><th>Status</th><th></th></tr></thead>
         <tbody id="mods"></tbody>
       </table></div>
+    </section>
+
+    <section id="tab-integrations" class="hide">
+      <div class="icard">
+        <div class="bar"><h3>OpenAI (AI card reading and email writing)</h3><span id="oa-state"></span></div>
+        <p class="hint" style="margin-top:0">Used by Card Scanner to read visiting cards and to write email drafts. The key is stored encrypted on the server and is never shown again or sent to anyone's browser. Create a key at platform.openai.com &gt; API keys.</p>
+        <label class="f">API key</label><div class="pw"><input type="password" id="oa-key" autocomplete="off" placeholder="sk-..."><button type="button" class="btn" id="oa-eye">Show</button></div>
+        <div class="row2"><div><label class="f">Model</label><select id="oa-model"><option value="gpt-4o-mini">gpt-4o-mini (recommended, low cost)</option><option value="gpt-4.1-mini">gpt-4.1-mini</option><option value="gpt-4o">gpt-4o (more accurate, costs more)</option></select></div></div>
+        <label class="f">About your company (optional - helps AI write emails)</label><textarea id="oa-about" rows="3" placeholder="e.g. Microhub, Vadodara - we design and build PCB test fixtures (ICT, functional test jigs) and supply pogo pins."></textarea>
+        <div class="err" id="oa-err"></div>
+        <div class="bar"><span class="grow"></span><button class="btn bad" id="oa-clear">Remove key</button><button class="btn" id="oa-test">Test</button><button class="btn pri" id="oa-save">Save</button></div>
+      </div>
+      <div class="icard">
+        <div class="bar"><h3>Email accounts (for sending mail)</h3><button class="btn pri" id="ma-add">+ Add email account</button></div>
+        <p class="hint" style="margin-top:0">Mail is sent from these accounts using an <b>app password</b> (not your normal password). For Gmail / Google Workspace: Google Account &gt; Security &gt; turn on 2-Step Verification &gt; App passwords &gt; create one and paste the 16 letters here.</p>
+        <div class="wrap"><table>
+          <thead><tr><th>Name shown in the app</th><th>Sender name</th><th>Email ID</th><th>Server</th><th>Status</th><th></th></tr></thead>
+          <tbody id="accs"></tbody>
+        </table></div>
+      </div>
     </section>
   </main>
 </div>
@@ -307,8 +333,8 @@ $("to-home").onclick = function () { show("home"); };
 document.querySelectorAll(".tab").forEach(function (t) {
   t.onclick = function () {
     document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("on", x === t); });
-    $("tab-users").classList.toggle("hide", t.dataset.tab !== "users");
-    $("tab-modules").classList.toggle("hide", t.dataset.tab !== "modules");
+    ["users", "modules", "integrations"].forEach(function (k) { $("tab-" + k).classList.toggle("hide", t.dataset.tab !== k); });
+    if (t.dataset.tab === "integrations") loadIntegrations();
   };
 });
 function loadAdmin() {
@@ -491,6 +517,90 @@ function modModal(idx) {
 }
 $("add-mod").onclick = function () { modModal(null); };
 $("mods").onclick = function (e) { var b = e.target.closest("button[data-medit]"); if (b) modModal(+b.dataset.medit); };
+
+/* ---------- integrations: OpenAI key + email accounts ---------- */
+var I = { openai: null, accounts: [] };
+async function callFn(name, body) {
+  var r = await sb.functions.invoke(name, { body: body });
+  if (r.error) {
+    var m = r.error.message;
+    try { var j = await r.error.context.json(); if (j && j.error) m = j.error; } catch (e) {}
+    throw new Error(m);
+  }
+  if (r.data && r.data.error) throw new Error(r.data.error);
+  return r.data;
+}
+function loadIntegrations() {
+  return rpc("admin_integrations").then(function (d) { I = d || { openai: null, accounts: [] }; renderIntegrations(); }).catch(function (e) { toast(msg(e), true); });
+}
+function renderIntegrations() {
+  var o = I.openai || {};
+  $("oa-state").innerHTML = o.set ? '<span class="ok-dot">● Key saved (' + esc(o.hint) + ")</span> <span class=\"hint\">" + esc(o.updated_by || "") + "</span>" : '<span class="no-dot">● Not set</span>';
+  $("oa-key").value = ""; $("oa-key").placeholder = o.set ? "Key saved. Paste a new key only to change it." : "sk-...";
+  $("oa-model").value = o.model || "gpt-4o-mini"; $("oa-about").value = o.about || ""; $("oa-err").textContent = "";
+  $("accs").innerHTML = I.accounts.length ? I.accounts.map(function (a, i) {
+    return "<tr><td><b>" + esc(a.label) + "</b>" + (a.is_default ? ' <span class="chip">default</span>' : "") + "</td><td>" + esc(a.from_name) + "</td><td>" + esc(a.email) + "</td><td>" + esc(a.smtp_host) + ":" + a.smtp_port +
+      "</td><td>" + (a.active && a.pass_set ? '<span class="st-on">Active</span>' : a.pass_set ? '<span class="st-off">Off</span>' : '<span class="st-off">No password</span>') +
+      '</td><td class="act"><button class="btn sm" data-aedit="' + i + '">Edit</button> <button class="btn sm" data-atest="' + i + '">Send test</button> <button class="btn sm bad" data-adel="' + i + '">Remove</button></td></tr>';
+  }).join("") : '<tr><td colspan="6" class="hint">No email account yet. Click "+ Add email account".</td></tr>';
+}
+$("oa-eye").onclick = function () { var k = $("oa-key"); k.type = k.type === "password" ? "text" : "password"; this.textContent = k.type === "password" ? "Show" : "Hide"; };
+$("oa-save").onclick = function () {
+  var b = this; b.disabled = true; $("oa-err").textContent = "";
+  rpc("admin_set_openai", { p_key: $("oa-key").value.trim(), p_model: $("oa-model").value, p_about: $("oa-about").value })
+    .then(function () { toast("Saved."); return loadIntegrations(); }).catch(function (e) { $("oa-err").textContent = msg(e); }).then(function () { b.disabled = false; });
+};
+$("oa-test").onclick = function () {
+  var b = this; b.disabled = true; b.textContent = "Testing…"; $("oa-err").textContent = "";
+  callFn("cards-ai", { action: "test" }).then(function (r) { toast(r.ok ? "OpenAI works (" + r.model + ")." : "OpenAI replied, but not as expected.", !r.ok); })
+    .catch(function (e) { $("oa-err").textContent = msg(e); }).then(function () { b.disabled = false; b.textContent = "Test"; });
+};
+$("oa-clear").onclick = function () {
+  if (!confirm("Remove the OpenAI key? Card reading and AI drafts will stop until a new key is saved.")) return;
+  rpc("admin_clear_openai").then(function () { toast("Key removed."); return loadIntegrations(); }).catch(function (e) { toast(msg(e), true); });
+};
+var HOSTS = [["smtp.gmail.com", "Gmail / Google Workspace"], ["smtp.zoho.in", "Zoho Mail (India)"], ["smtp.zoho.com", "Zoho Mail"], ["smtpout.secureserver.net", "GoDaddy email"], ["smtp.hostinger.com", "Hostinger email"]];
+function accountModal(idx) {
+  var a = idx == null ? null : I.accounts[idx], known = !a || HOSTS.some(function (h) { return h[0] === a.smtp_host; });
+  var h = "<h2>" + (a ? "Edit email account" : "Add email account") + "</h2>";
+  h += '<label class="f">Name shown in the app (e.g. Sales - Microhub)</label><input type="text" id="a-label" value="' + esc(a ? a.label : "") + '">';
+  h += '<label class="f">Sender name (what people see)</label><input type="text" id="a-from" value="' + esc(a ? a.from_name : "Microhub") + '">';
+  h += '<label class="f">Email ID</label><input type="email" id="a-email" value="' + esc(a ? a.email : "") + '">';
+  h += '<label class="f">App password' + (a && a.pass_set ? " (leave empty to keep the saved one)" : "") + '</label><div class="pw"><input type="password" id="a-pass" autocomplete="new-password" placeholder="16-letter app password"><button type="button" class="btn" id="a-eye">Show</button></div>';
+  h += '<label class="f">Mail service</label><select id="a-host">' + HOSTS.map(function (x) { return '<option value="' + x[0] + '"' + (a && a.smtp_host === x[0] ? " selected" : "") + ">" + esc(x[1]) + "</option>"; }).join("") +
+    '<option value=""' + (known ? "" : " selected") + ">Other (type the SMTP server)</option></select>";
+  h += '<div id="a-other" class="' + (known ? "hide" : "") + '"><label class="f">SMTP server (SSL, port 465)</label><input type="text" id="a-host2" value="' + esc(a && !known ? a.smtp_host : "") + '" placeholder="mail.yourdomain.com"></div>';
+  h += '<label class="check"><input type="checkbox" id="a-def"' + (!a || a.is_default ? " checked" : "") + "> Default account for sending</label>";
+  h += '<label class="check"><input type="checkbox" id="a-act"' + (!a || a.active ? " checked" : "") + "> Active</label>";
+  openModal(h + footer("Save"));
+  $("a-eye").onclick = function () { var k = $("a-pass"); k.type = k.type === "password" ? "text" : "password"; this.textContent = k.type === "password" ? "Show" : "Hide"; };
+  $("a-host").onchange = function () { $("a-other").classList.toggle("hide", this.value !== ""); };
+  wire(function () {
+    var host = $("a-host").value || $("a-host2").value.trim();
+    if (!host) throw new Error("Type the SMTP server.");
+    return rpc("admin_save_mail_account", { p_id: a ? a.id : null, p_label: $("a-label").value, p_from_name: $("a-from").value, p_email: $("a-email").value,
+      p_host: host, p_port: 465, p_password: $("a-pass").value, p_active: $("a-act").checked, p_default: $("a-def").checked })
+      .then(function () { closeModal(); toast("Saved. Use \"Send test\" to check it."); return loadIntegrations(); });
+  });
+}
+function testAccount(idx) {
+  var a = I.accounts[idx];
+  openModal("<h2>Send a test email</h2><div class=\"sub\">From " + esc(a.email) + '</div><label class="f">Send the test to</label><input type="email" id="t-to" value="' + esc((P.me && P.me.email) || "") + '">' + footer("Send test"));
+  wire(function () {
+    return callFn("cards-mail", { action: "test", account_id: a.id, to: $("t-to").value }).then(function () { closeModal(); toast("Test email sent. Check the inbox."); });
+  });
+}
+$("ma-add").onclick = function () { accountModal(null); };
+$("accs").onclick = function (e) {
+  var b = e.target.closest("button"); if (!b) return;
+  if (b.dataset.aedit != null) accountModal(+b.dataset.aedit);
+  else if (b.dataset.atest != null) testAccount(+b.dataset.atest);
+  else if (b.dataset.adel != null) {
+    var a = I.accounts[+b.dataset.adel];
+    if (!confirm("Remove " + a.email + "? Its app password is wiped from the server. Past mail reports stay.")) return;
+    rpc("admin_remove_mail_account", { p_id: a.id }).then(function () { toast("Removed."); return loadIntegrations(); }).catch(function (e2) { toast(msg(e2), true); });
+  }
+};
 
 /* ---------- start ---------- */
 sb.auth.getSession().then(function (r) {
