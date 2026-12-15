@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html>
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pogo Pin Stock Dashboard</title>
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --ink:#1d2433; --mute:#6b7385; --line:#e3e6ec; --brand:#1f5eff; --ok:#12805c; --warn:#b76e00; --bad:#c62828; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:12px 16px; display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; position:sticky; top:0; z-index:5; }
+  h1 { font-size:18px; margin:0; }
+  .who { color:var(--mute); font-size:13px; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:#eef2ff; color:var(--brand); margin-left:6px; text-transform:capitalize; }
+  main { max-width:1200px; margin:0 auto; padding:16px; }
+  .cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px 14px; }
+  .card .n { font-size:24px; font-weight:600; }
+  .card .l { color:var(--mute); font-size:12px; }
+  .tabs { display:flex; gap:4px; margin-bottom:12px; flex-wrap:wrap; }
+  .tab { border:1px solid var(--line); background:var(--card); padding:7px 14px; border-radius:8px; cursor:pointer; font:inherit; }
+  .tab.on { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .bar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:center; }
+  input, select, textarea { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:#fff; color:var(--ink); }
+  input[type=search] { min-width:220px; flex:1; }
+  button { font:inherit; cursor:pointer; }
+  .btn { border:1px solid var(--line); background:#fff; padding:6px 12px; border-radius:8px; }
+  .btn:hover { background:#f0f2f6; }
+  .btn.pri { background:var(--brand); border-color:var(--brand); color:#fff; }
+  .btn.pri:hover { background:#174ad1; }
+  .btn.bad { color:var(--bad); }
+  .btn.sm { padding:3px 9px; font-size:12px; }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .wrap { background:var(--card); border:1px solid var(--line); border-radius:10px; overflow:auto; }
+  table { border-collapse:collapse; width:100%; min-width:720px; }
+  th, td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { font-size:12px; color:var(--mute); font-weight:600; background:#fafbfc; position:sticky; top:0; }
+  tr:last-child td { border-bottom:0; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  td.act { text-align:right; }
+  .st { font-size:12px; padding:1px 8px; border-radius:10px; }
+  .st.ok { background:#e5f5ee; color:var(--ok); }
+  .st.low { background:#fff3dd; color:var(--warn); }
+  .st.out { background:#fdeaea; color:var(--bad); }
+  .empty { padding:28px; text-align:center; color:var(--mute); }
+  .hide { display:none !important; }
+  .modal-bg { position:fixed; inset:0; background:rgba(15,20,35,.45); display:flex; align-items:center; justify-content:center; padding:16px; z-index:20; }
+  .modal { background:#fff; border-radius:12px; padding:18px; width:100%; max-width:420px; max-height:90vh; overflow:auto; }
+  .modal h2 { margin:0 0 4px; font-size:16px; }
+  .modal .sub { color:var(--mute); font-size:13px; margin-bottom:12px; }
+  .modal label { display:block; font-size:12px; color:var(--mute); margin:10px 0 3px; }
+  .modal input, .modal select, .modal textarea { width:100%; }
+  .modal .row { display:flex; gap:8px; }
+  .modal .row > div { flex:1; }
+  .modal .foot { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+  .err { color:var(--bad); font-size:13px; margin-top:10px; }
+  #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#1d2433; color:#fff; padding:9px 16px; border-radius:8px; z-index:30; opacity:0; transition:opacity .2s; pointer-events:none; }
+  #toast.on { opacity:1; }
+  #gate { max-width:460px; margin:80px auto; text-align:center; padding:0 16px; }
+  .pill-in { color:var(--ok); } .pill-issue { color:var(--brand); } .pill-rm { color:var(--bad); }
+  .hint { color:var(--mute); font-size:12px; margin:6px 0 10px; }
+</style>
+</head>
+<body>
+
+<div id="gate" class="hide"></div>
+
+<div id="app" class="hide">
+  <header>
+    <h1>Pogo Pin Stock Dashboard</h1>
+    <div>
+      <span class="who" id="who"></span>
+      <button class="btn sm" id="refresh">Refresh</button>
+    </div>
+  </header>
+  <main>
+    <div class="cards">
+      <div class="card"><div class="n" id="c-items">0</div><div class="l">Items</div></div>
+      <div class="card"><div class="n" id="c-qty">0</div><div class="l">Total pieces in stock</div></div>
+      <div class="card"><div class="n" id="c-low">0</div><div class="l">Low stock</div></div>
+      <div class="card"><div class="n" id="c-out">0</div><div class="l">Out of stock</div></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab on" data-tab="stock">Stock</button>
+      <button class="tab" data-tab="log">Activity log</button>
+      <button class="tab admin-only hide" data-tab="admin">Admin</button>
+    </div>
+
+    <section id="tab-stock">
+      <div class="bar">
+        <input type="search" id="q" placeholder="Search brand, part number, type…">
+        <select id="grp"><option value="">All groups</option></select>
+        <label><input type="checkbox" id="lowonly"> Low / out only</label>
+        <button class="btn pri admin-only hide" id="addbtn">+ Add item</button>
+      </div>
+      <div class="wrap">
+        <table>
+          <thead><tr>
+            <th>Group</th><th>Type</th><th>Brand</th><th>Part</th>
+            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th></th>
+          </tr></thead>
+          <tbody id="pins"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-log" class="hide">
+      <div class="bar">
+        <input type="search" id="lq" placeholder="Search item, project, person…">
+        <select id="ltype">
+          <option value="">All movements</option>
+          <option value="in">Received</option>
+          <option value="issue">Issued</option>
+          <option value="rm">Removed</option>
+        </select>
+      </div>
+      <div class="wrap">
+        <table>
+          <thead><tr>
+            <th>Date</th><th>Type</th><th>Item</th><th class="num">Qty</th><th>Project / reason</th><th>To / remarks</th><th>By</th>
+          </tr></thead>
+          <tbody id="logs"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="tab-admin" class="hide">
+      <div class="card">
+        <h3 style="margin-top:0">Bulk import</h3>
+        <div class="hint">Paste rows, one per line, comma or tab separated:<br>
+          <b>group, type, brand, part, qty, min, max</b><br>
+          Existing items (same group + brand + part) get the quantity added; new ones are created. A header row is skipped automatically.</div>
+        <textarea id="bulk" rows="9" style="width:100%" placeholder="Group A, Spring, Brand X, P75-E2, 100, 20, 500"></textarea>
+        <div style="margin-top:10px"><button class="btn pri" id="bulkgo">Import</button> <span id="bulkmsg" class="hint"></span></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div id="modal" class="modal-bg hide"><div class="modal" id="modalbox"></div></div>
+<div id="toast"></div>
+
+<script>
+var S = { me: null, pins: [], logs: [] };
+var $ = function (id) { return document.getElementById(id); };
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+function call(fn) {
+  var args = Array.prototype.slice.call(arguments, 1);
+  return new Promise(function (res, rej) {
+    var r = google.script.run.withSuccessHandler(res).withFailureHandler(rej);
+    r[fn].apply(r, args);
+  });
+}
+function msg(e) { return String((e && e.message) || e).replace(/^Error:\s*/, ""); }
+function toast(t) {
+  var el = $("toast"); el.textContent = t; el.classList.add("on");
+  setTimeout(function () { el.classList.remove("on"); }, 2400);
+}
+function fmtDate(ts) {
+  var d = new Date(ts);
+  return d.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" }) + " " +
+         d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+function can(roles) { return S.me && roles.indexOf(S.me.role) >= 0; }
+function status(p) {
+  if (p.qty <= 0) return "out";
+  if (p.min > 0 && p.qty <= p.min) return "low";
+  return "ok";
+}
+
+/* ---------- load ---------- */
+function load(quiet) {
+  return call("getData").then(function (d) {
+    S = d;
+    $("gate").classList.add("hide");
+    $("app").classList.remove("hide");
+    $("who").innerHTML = esc(S.me.name) + '<span class="badge">' + esc(S.me.role) + "</span>";
+    document.querySelectorAll(".admin-only").forEach(function (el) {
+      el.classList.toggle("hide", S.me.role !== "admin");
+    });
+    fillGroups();
+    render();
+    if (!quiet) toast("Loaded");
+  }).catch(function (e) {
+    var m = msg(e);
+    if (m.indexOf("NOT_AUTHORISED") >= 0) {
+      var email = m.split("NOT_AUTHORISED:")[1] || "";
+      $("app").classList.add("hide");
+      $("gate").classList.remove("hide");
+      $("gate").innerHTML = "<h2>Access not granted</h2><p>" +
+        (email ? "You are signed in as <b>" + esc(email) + "</b>, which is not" : "Your account is not") +
+        " on the Users list. Ask an admin to add you in the <b>Users</b> sheet.</p>";
+    } else {
+      toast(m);
+    }
+  });
+}
+
+function fillGroups() {
+  var cur = $("grp").value;
+  var gs = {};
+  S.pins.forEach(function (p) { gs[p.group] = 1; });
+  var h = '<option value="">All groups</option>';
+  Object.keys(gs).sort().forEach(function (g) { h += '<option>' + esc(g) + "</option>"; });
+  $("grp").innerHTML = h;
+  $("grp").value = gs[cur] ? cur : "";
+}
+
+/* ---------- render ---------- */
+function render() {
+  var low = 0, out = 0, tot = 0;
+  S.pins.forEach(function (p) {
+    tot += p.qty;
+    var s = status(p);
+    if (s === "low") low++;
+    if (s === "out") out++;
+  });
+  $("c-items").textContent = S.pins.length;
+  $("c-qty").textContent = tot.toLocaleString();
+  $("c-low").textContent = low;
+  $("c-out").textContent = out;
+  renderPins();
+  renderLogs();
+}
+
+function renderPins() {
+  var q = $("q").value.trim().toLowerCase(), g = $("grp").value, lo = $("lowonly").checked;
+  var rows = S.pins.filter(function (p) {
+    if (g && p.group !== g) return false;
+    if (lo && status(p) === "ok") return false;
+    if (q && (p.group + " " + p.type + " " + p.brand + " " + p.part).toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  }).sort(function (a, b) {
+    return (a.group + a.type + a.brand + a.part).localeCompare(b.group + b.type + b.brand + b.part, undefined, { numeric: true });
+  });
+  if (!rows.length) {
+    $("pins").innerHTML = '<tr><td colspan="9" class="empty">No items match.</td></tr>';
+    return;
+  }
+  var canMove = can(["admin", "storekeeper"]), isAdmin = can(["admin"]);
+  $("pins").innerHTML = rows.map(function (p) {
+    var s = status(p), lbl = { ok: "OK", low: "Low", out: "Out" }[s];
+    var act = "";
+    if (canMove) {
+      act += '<button class="btn sm" data-a="in" data-id="' + esc(p.id) + '">Receive</button> ';
+      act += '<button class="btn sm" data-a="issue" data-id="' + esc(p.id) + '"' + (p.qty <= 0 ? " disabled" : "") + '>Issue</button> ';
+    }
+    if (isAdmin) act += '<button class="btn sm bad" data-a="rm" data-id="' + esc(p.id) + '"' + (p.qty <= 0 ? " disabled" : "") + '>Remove</button>';
+    return "<tr><td>" + esc(p.group) + "</td><td>" + esc(p.type) + "</td><td>" + esc(p.brand) + "</td><td>" + esc(p.part) +
+      '</td><td class="num"><b>' + p.qty.toLocaleString() + '</b></td><td class="num">' + (p.min || "") + '</td><td class="num">' + (p.max || "") +
+      '</td><td><span class="st ' + s + '">' + lbl + '</span></td><td class="act">' + act + "</td></tr>";
+  }).join("");
+}
+
+function renderLogs() {
+  var q = $("lq").value.trim().toLowerCase(), t = $("ltype").value;
+  var names = { "in": "Received", issue: "Issued", rm: "Removed" };
+  var rows = S.logs.slice().sort(function (a, b) { return b.ts - a.ts; }).filter(function (l) {
+    if (t && l.type !== t) return false;
+    if (q && (l.label + " " + l.project + " " + l.to + " " + l.byName).toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  }).slice(0, 500);
+  if (!rows.length) {
+    $("logs").innerHTML = '<tr><td colspan="7" class="empty">No activity yet.</td></tr>';
+    return;
+  }
+  $("logs").innerHTML = rows.map(function (l) {
+    return "<tr><td>" + esc(fmtDate(l.ts)) + '</td><td class="pill-' + esc(l.type) + '">' + esc(names[l.type] || l.type) +
+      "</td><td>" + esc(l.label) + '</td><td class="num">' + l.qty.toLocaleString() + "</td><td>" + esc(l.project) +
+      "</td><td>" + esc(l.to) + "</td><td>" + esc(l.byName) + "</td></tr>";
+  }).join("");
+}
+
+/* ---------- modal ---------- */
+function openModal(html) { $("modalbox").innerHTML = html; $("modal").classList.remove("hide"); }
+function closeModal() { $("modal").classList.add("hide"); $("modalbox").innerHTML = ""; }
+
+function pinById(id) { return S.pins.filter(function (p) { return p.id === id; })[0]; }
+function pinTitle(p) { return esc(p.group + " | " + (p.type ? p.type + " | " : "") + p.brand + " | " + p.part); }
+
+function submitBtn(label, fn, cls) {
+  return '<div class="err" id="merr"></div><div class="foot"><button class="btn" id="mcancel">Cancel</button>' +
+    '<button class="btn ' + (cls || "pri") + '" id="mok">' + label + "</button></div>";
+}
+function wireModal(fn) {
+  $("mcancel").onclick = closeModal;
+  $("mok").onclick = function () {
+    var b = $("mok"); b.disabled = true; $("merr").textContent = "";
+    fn().then(function (m) { closeModal(); toast(m); return load(true); })
+        .catch(function (e) { $("merr").textContent = msg(e); b.disabled = false; });
+  };
+}
+
+function actionModal(kind, id) {
+  var p = pinById(id); if (!p) return;
+  var title = { "in": "Receive stock", issue: "Issue stock", rm: "Remove stock" }[kind];
+  var h = "<h2>" + title + '</h2><div class="sub">' + pinTitle(p) + " &middot; in stock: <b>" + p.qty + "</b></div>";
+  h += '<label>Quantity</label><input type="number" id="f-qty" min="1" step="1" inputmode="numeric">';
+  if (kind === "issue") {
+    h += '<label>Project code *</label><input id="f-proj" placeholder="e.g. PRJ123" style="text-transform:uppercase">';
+    h += '<div class="row"><div><label>Issued to</label><input id="f-to"></div><div><label>Requested by</label><input id="f-by" placeholder="' + esc(S.me.name) + '"></div></div>';
+  }
+  if (kind === "rm") {
+    h += '<label>Reason</label><select id="f-why"><option>Damaged</option><option>Lost</option><option>Rejected</option><option>Correction</option><option>Other</option></select>';
+    h += '<label>Remarks</label><input id="f-rem">';
+  }
+  openModal(h + submitBtn(title, null, kind === "rm" ? "bad" : "pri"));
+  $("f-qty").focus();
+  wireModal(function () {
+    var q = Number($("f-qty").value);
+    if (kind === "in") return call("receive", id, q).then(function (n) { return "Received. Now " + n + " in stock."; });
+    if (kind === "issue") return call("issue", id, q, $("f-proj").value, $("f-to").value, $("f-by").value).then(function (n) { return "Issued. " + n + " left."; });
+    return call("removeStock", id, q, $("f-why").value, $("f-rem").value).then(function (n) { return "Removed. " + n + " left."; });
+  });
+}
+
+function addModal() {
+  var groups = {};
+  S.pins.forEach(function (p) { groups[p.group] = 1; });
+  var dl = Object.keys(groups).map(function (g) { return '<option value="' + esc(g) + '">'; }).join("");
+  var h = "<h2>Add item</h2><div class=\"sub\">Creates a new pin / part in stock.</div>" +
+    '<label>Group *</label><input id="a-group" list="a-groups">' + '<datalist id="a-groups">' + dl + "</datalist>" +
+    '<label>Type</label><input id="a-type">' +
+    '<div class="row"><div><label>Brand *</label><input id="a-brand"></div><div><label>Part number *</label><input id="a-part"></div></div>' +
+    '<div class="row"><div><label>Opening qty</label><input id="a-qty" type="number" min="0" value="0"></div>' +
+    '<div><label>Min</label><input id="a-min" type="number" min="0" value="0"></div>' +
+    '<div><label>Max</label><input id="a-max" type="number" min="0" value="0"></div></div>';
+  openModal(h + submitBtn("Add item"));
+  $("a-group").focus();
+  wireModal(function () {
+    return call("addPin", {
+      group: $("a-group").value.trim(), type: $("a-type").value.trim(), brand: $("a-brand").value,
+      part: $("a-part").value, qty: $("a-qty").value, min: $("a-min").value, max: $("a-max").value
+    }).then(function () { return "Item added."; });
+  });
+}
+
+/* ---------- bulk import ---------- */
+function parseBulk(text) {
+  var out = [];
+  text.split(/\r?\n/).forEach(function (line) {
+    if (!line.trim()) return;
+    var c = line.indexOf("\t") >= 0 ? line.split("\t") : line.split(",");
+    c = c.map(function (x) { return x.trim(); });
+    if (c.length < 5 || isNaN(Number(c[4])) || c[4] === "") return; // header or bad row
+    out.push({ group: c[0], type: c[1], brand: c[2], part: c[3], qty: Number(c[4]), min: Number(c[5]) || 0, max: Number(c[6]) || 0 });
+  });
+  return out;
+}
+
+/* ---------- events ---------- */
+document.querySelectorAll(".tab").forEach(function (t) {
+  t.onclick = function () {
+    document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("on", x === t); });
+    ["stock", "log", "admin"].forEach(function (n) { $("tab-" + n).classList.toggle("hide", n !== t.dataset.tab); });
+  };
+});
+$("q").oninput = renderPins; $("grp").onchange = renderPins; $("lowonly").onchange = renderPins;
+$("lq").oninput = renderLogs; $("ltype").onchange = renderLogs;
+$("refresh").onclick = function () { load(); };
+$("addbtn").onclick = addModal;
+$("pins").onclick = function (e) {
+  var b = e.target.closest("button[data-a]");
+  if (b && !b.disabled) actionModal(b.dataset.a, b.dataset.id);
+};
+$("modal").onclick = function (e) { if (e.target === $("modal")) closeModal(); };
+document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeModal(); });
+$("bulkgo").onclick = function () {
+  var rows = parseBulk($("bulk").value);
+  if (!rows.length) { $("bulkmsg").textContent = "No valid rows found."; return; }
+  if (!confirm("Import " + rows.length + " row(s)? Quantities for existing items will be added.")) return;
+  var b = $("bulkgo"); b.disabled = true; $("bulkmsg").textContent = "Importing…";
+  call("bulkImport", rows).then(function (r) {
+    $("bulkmsg").textContent = "Done: " + r.added + " added, " + r.updated + " updated.";
+    $("bulk").value = "";
+    return load(true);
+  }).catch(function (e) { $("bulkmsg").textContent = msg(e); }).then(function () { b.disabled = false; });
+};
+
+load(true);
+</script>
+</body>
+</html>
