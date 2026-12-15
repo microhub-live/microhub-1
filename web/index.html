@@ -273,6 +273,12 @@ function loadPortal() {
     $("to-admin").classList.toggle("hide", !me.is_admin);
     renderTiles();
     show("home");
+    if ((me.modules || []).some(function (m) { return m.slug === "rework"; })) {
+      sb.rpc("rework_pending_count").then(function (r) {
+        var n = r.data || 0, t = document.querySelector('.tile[data-slug="rework"] .tfoot');
+        if (n > 0 && t) t.insertAdjacentHTML("afterbegin", '<span class="badge" style="background:#fde8e7;color:#c62828">' + n + " pending approval</span>");
+      });
+    }
   }).catch(function (e) {
     var m = msg(e);
     if (m.indexOf("NOT_AUTHORISED") >= 0) {
@@ -289,7 +295,7 @@ function renderTiles() {
   var mods = P.me.modules || [];
   if (!mods.length) { $("tiles").innerHTML = '<div class="empty" style="grid-column:1/-1">No systems have been assigned to you yet. Please ask your administrator.</div>'; return; }
   $("tiles").innerHTML = mods.map(function (m) {
-    return '<a class="tile" href="' + esc(safeHref(m.path)) + '"><div class="mono ' + colorClass(m.color) + '">' + esc(m.tag || m.name.slice(0, 2).toUpperCase()) + "</div>" +
+    return '<a class="tile" data-slug="' + esc(m.slug) + '" href="' + esc(safeHref(m.path)) + '"><div class="mono ' + colorClass(m.color) + '">' + esc(m.tag || m.name.slice(0, 2).toUpperCase()) + "</div>" +
       '<div class="tname">' + esc(m.name) + '</div><div class="tdesc">' + esc(m.description) + "</div>" +
       '<div class="tfoot"><span class="badge">' + esc(m.role) + '</span><span class="open">Open &rarr;</span></div></a>';
   }).join("");

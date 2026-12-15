@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rework Digital - Microhub</title>
+<link rel="stylesheet" href="/shared/app.css">
+<style>
+  /* paper-style rework form, like the printed "Rework Request - Quick Record" */
+  .paper { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:22px 24px; max-width:1000px; margin:0 auto; box-shadow:var(--shadow); }
+  .paper .ph { text-align:center; margin-bottom:12px; }
+  .paper .brand { color:#9b2c3c; font-weight:800; font-size:22px; letter-spacing:1px; }
+  .paper .ttl { color:#9b2c3c; font-weight:800; font-size:19px; }
+  .paper .subt { font-style:italic; color:var(--mute); font-size:13px; }
+  .paper h4 { color:#9b2c3c; margin:18px 0 6px; font-size:14px; letter-spacing:.3px; }
+  .paper h4 small { color:var(--mute); font-weight:400; }
+  .pt { width:100%; border-collapse:collapse; }
+  .pt th, .pt td { border:1px solid #c9ccd6; padding:6px 8px; vertical-align:middle; }
+  .pt th { background:#eef1f7; text-align:left; font-size:13px; width:19%; color:#3a3f4d; }
+  @media (prefers-color-scheme: dark) { .pt th { background:#1d2536; color:var(--ink); } .pt th, .pt td { border-color:#2f3850; } }
+  .pt input, .pt select, .pt textarea { width:100%; border:0; background:transparent; padding:6px 2px; }
+  .pt input:focus, .pt select:focus, .pt textarea:focus { outline:2px solid #c7d2fe; border-radius:4px; }
+  .rgrid { display:grid; grid-template-columns:1fr 1fr; border:1px solid #c9ccd6; }
+  .rgrid label { display:flex; gap:8px; align-items:center; padding:8px 10px; border-bottom:1px solid #e1e4ec; cursor:pointer; }
+  .rgrid label:nth-child(odd) { border-right:1px solid #e1e4ec; }
+  .rgrid label input { width:17px; height:17px; flex:none; }
+  .rgrid .other { grid-column:1/-1; display:flex; gap:8px; align-items:center; padding:8px 10px; }
+  .rgrid .other input[type=text] { flex:1; }
+  .bigbox { width:100%; min-height:110px; border:1px solid #c9ccd6; border-radius:6px; padding:8px 10px; }
+  .photos { display:flex; flex-wrap:wrap; gap:10px; margin-top:8px; }
+  .photos .ph-item { position:relative; width:130px; height:100px; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--hover); }
+  .photos .ph-item img { width:100%; height:100%; object-fit:cover; display:block; cursor:zoom-in; }
+  .photos .ph-item button { position:absolute; top:4px; right:4px; border:0; border-radius:50%; width:22px; height:22px; background:rgba(0,0,0,.6); color:#fff; line-height:20px; padding:0; }
+  .dropzone { border:2px dashed #c9ccd6; border-radius:10px; padding:16px; text-align:center; color:var(--mute); cursor:pointer; }
+  .dropzone.drag { border-color:var(--brand); background:var(--hover); }
+  .signrow { display:flex; justify-content:space-between; gap:20px; flex-wrap:wrap; margin-top:22px; color:#9b2c3c; font-weight:600; }
+  .signrow .box { min-width:240px; }
+  .signrow .line { border-top:1px solid #9b2c3c; margin-top:26px; padding-top:4px; font-weight:400; color:var(--ink); font-size:13px; }
+  .stamp { display:inline-block; border:2px solid var(--ok); color:var(--ok); border-radius:8px; padding:4px 10px; font-weight:700; transform:rotate(-3deg); }
+  .stamp.bad { border-color:var(--bad); color:var(--bad); } .stamp.wait { border-color:var(--warn); color:var(--warn); }
+  .rwcard { border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; background:var(--card); }
+  .rwcard .top { display:flex; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .chips2 { display:flex; flex-wrap:wrap; gap:4px; } .chips2 span { background:var(--hover); border:1px solid var(--line); border-radius:999px; padding:1px 9px; font-size:12px; }
+  .lightbox { position:fixed; inset:0; background:rgba(0,0,0,.85); display:flex; align-items:center; justify-content:center; z-index:50; }
+  .lightbox img { max-width:94vw; max-height:90vh; border-radius:6px; }
+  @media (max-width:700px) { .rgrid { grid-template-columns:1fr; } .rgrid label:nth-child(odd) { border-right:0; } .pt th { width:auto; } .pt, .pt tbody, .pt tr, .pt th, .pt td { display:block; width:100%; } .paper { padding:14px; } }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+<script src="/shared/app.js"></script>
+</head>
+<body>
+<script src="rework.js"></script>
+</body>
+</html>

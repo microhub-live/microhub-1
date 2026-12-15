@@ -9,9 +9,11 @@ A password-protected company portal. After signing in, each person sees large ti
 | `web/pr/` | **PR Module**: purchase requisitions, approval above a limit (Parth / Mayank), PO / order ID, inward with verification, close / delay reasons, delayed & urgent tracking |
 | `web/inventory/` | **Inventory**: items with opening stock, stock in / out (+ / -) with who / reference, movement log, reorder list |
 | `web/hr/` | **HR & Payroll**: employee master, daily attendance with late / half-day / overtime rules, leave (SL / CL / PL, comp-off), holidays, add-ons & deductions, loans / advance with monthly EMI, payroll with PDF payslips |
+| `web/rework/` | **Rework Digital**: the paper "Rework Request – Quick Record" as an online form (reasons, material, time, prevention, compulsory photo), admin approval in place of a signature, register, dashboard, reports by project / reason / design person / material / month, editable master lists, import of the old Google Form responses |
 | `web/pogopin/` | **Pogo Pin Stock** |
 | `web/shared/` | Shared library: layout, access check, tables with view / edit / delete, pie & donut charts, Excel (.xlsx) and PDF export, Excel / CSV upload |
 | `supabase/run-once.sql` | One SQL block to run once in the Supabase SQL Editor (see below) |
+| `supabase/remove-demo-data.sql` | Removes all demo records and the 3 demo users (run in the SQL Editor before entering real data) |
 | `apps-script/` | Original Google Sheets version (backup) |
 
 Every system has a dashboard with charts, and every list / report can be exported to Excel and PDF. No AI or outside APIs are used.
@@ -25,6 +27,18 @@ Every system has a dashboard with charts, and every list / report can be exporte
 ## One-time step
 
 Open Supabase, then **SQL Editor > New query**, paste `supabase/run-once.sql`, and click **Run**. It only replaces two functions (saving tab-wise access, deleting a pin); no data is deleted. Until it is run, users can still be given full access to a system, but tab-wise restriction and Pogo Pin delete will show an error.
+
+## Demo data
+
+Every system has 5–10 demo records with mixed statuses (marked "(demo)", codes starting `DEMO-`, or entered by `demo@seed`), and there are 3 demo users so access rules can be tried:
+
+| User | Access |
+|---|---|
+| sales.demo@mhlive.in | CRM editor; PR editor (New PR + Dashboard tabs only); Inventory view-only |
+| store.demo@mhlive.in | Inventory editor; Pogo Pin storekeeper; PR editor (PR List + Inward tabs); Rework editor (New / Register / Dashboard) |
+| hr.demo@mhlive.in | HR admin; Rework admin (approver); PR view-only; CRM Dashboard + Reports only |
+
+Passwords were given separately; an admin can change them in Administration. To clear everything demo, run `supabase/remove-demo-data.sql`.
 
 ## HR policy (editable in HR > Policy Settings)
 
