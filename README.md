@@ -17,6 +17,16 @@ There are two versions in this repo:
 - Roles: `admin` (everything), `storekeeper` (receive and issue), `viewer` (read only).
 - The publishable key in `index.html` is meant to be public. Never put a `service_role` key in this repo.
 
+### Tabs
+
+Dashboard (counts and pie charts) · Stock · To Order (with CSV) · Issue to Project · Issue Log (filters, summary, CSV) · Add / Receive Stock (new item, receive, remove, bulk paste) · Users (admin).
+
+Status rules: **Out** if qty <= 0, **Low** if qty <= min, otherwise **Available**. Order qty = max - qty for Low and Out items.
+
+Groups, types and brands follow the Microhub list (40/50/75/100/125 mil, High Amp 25A/40A, Guide Pin, Other; Probe / Receptacle / Other; Microhub, Ingun, Fenimental, MSB, Other). Groups and types are enforced by the database too.
+
+**Logo:** drop your Microhub logo (transparent PNG) into `web/logo.png`. It appears at the left of the header and turns light automatically in dark mode. Without the file the header just shows the title.
+
 ### First use
 
 1. Open the site and choose **Create account** with your email. Confirm the email if asked, then sign in.
