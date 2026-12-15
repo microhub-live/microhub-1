@@ -1,0 +1,803 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pogo Pin Stock Dashboard</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+<style>
+  :root {
+    --bg:#f3f5fb; --card:#fff; --ink:#1b2236; --mute:#667085; --line:#e4e8f0; --head:#f8f9fc;
+    --brand:#4f46e5; --ok:#12a150; --warn:#e08a00; --bad:#e53935;
+    --okbg:#e4f6ec; --warnbg:#fff1d6; --badbg:#fde8e7; --hover:#f0f2f8; --shadow:0 1px 3px rgba(20,30,60,.08);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#0f1420; --card:#181f2e; --ink:#e8ecf5; --mute:#97a1b6; --line:#2a3347; --head:#1d2536;
+      --brand:#8b84ff; --ok:#3ecf7c; --warn:#f5a524; --bad:#ff6b66;
+      --okbg:#12341f; --warnbg:#3a2c0b; --badbg:#3d1a19; --hover:#222b3f; --shadow:none;
+    }
+    #logo { filter: brightness(0) invert(1); }
+    input, select, textarea { color-scheme: dark; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+
+  header { background:var(--card); border-bottom:1px solid var(--line); padding:10px 16px; display:grid; grid-template-columns:1fr auto 1fr; align-items:center; gap:10px; position:sticky; top:0; z-index:5; }
+  .hl { justify-self:start; min-height:40px; display:flex; align-items:center; }
+  .hr { justify-self:end; display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  #logo { height:40px; max-width:150px; object-fit:contain; }
+  h1.gtitle { margin:0; font-size:22px; text-align:center; background:linear-gradient(90deg,#4f46e5,#06b6d4 55%,#ec4899); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  @media (max-width:760px) {
+    header { grid-template-columns:1fr; justify-items:center; text-align:center; }
+    .hl, .hr { justify-self:center; justify-content:center; }
+    h1.gtitle { font-size:19px; }
+  }
+  .nologo .hl { visibility:hidden; }
+  @media (max-width:760px) { .nologo .hl { display:none; } }
+  .who { color:var(--mute); font-size:13px; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; background:var(--hover); color:var(--brand); margin-left:6px; text-transform:capitalize; }
+
+  main { max-width:1240px; margin:0 auto; padding:16px; }
+  .tabs { display:flex; gap:6px; margin-bottom:14px; flex-wrap:wrap; }
+  .tab { border:1px solid var(--line); background:var(--card); color:var(--ink); padding:8px 14px; border-radius:9px; cursor:pointer; font:inherit; }
+  .tab.on { background:linear-gradient(90deg,#4f46e5,#7c3aed); border-color:transparent; color:#fff; }
+
+  .counts { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-bottom:14px; }
+  .count { border-radius:14px; padding:16px 18px; color:#fff; box-shadow:var(--shadow); }
+  .count .n { font-size:32px; font-weight:700; line-height:1.1; }
+  .count .l { opacity:.92; font-size:13px; }
+  .c1 { background:linear-gradient(135deg,#4f46e5,#2563eb); }
+  .c2 { background:linear-gradient(135deg,#059669,#22c55e); }
+  .c3 { background:linear-gradient(135deg,#f59e0b,#f97316); }
+  .c4 { background:linear-gradient(135deg,#e11d48,#f43f5e); }
+
+  .pies { display:grid; grid-template-columns:repeat(auto-fit,minmax(310px,1fr)); gap:12px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px 16px; box-shadow:var(--shadow); }
+  .card h3 { margin:0 0 10px; font-size:14px; }
+  .pie-wrap { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .pie { width:140px; height:140px; flex:none; }
+  .legend { font-size:12px; flex:1; min-width:130px; }
+  .legend div { display:flex; align-items:center; gap:6px; padding:1px 0; }
+  .legend i { width:10px; height:10px; border-radius:3px; flex:none; }
+  .legend span.v { margin-left:auto; color:var(--mute); padding-left:8px; font-variant-numeric:tabular-nums; }
+
+  .bar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:center; }
+  input, select, textarea { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
+  input[type=search] { min-width:200px; flex:1; }
+  button { font:inherit; cursor:pointer; }
+  .btn { border:1px solid var(--line); background:var(--card); color:var(--ink); padding:6px 12px; border-radius:8px; }
+  .btn:hover { background:var(--hover); }
+  .btn.pri { background:linear-gradient(90deg,#4f46e5,#7c3aed); border-color:transparent; color:#fff; }
+  .btn.pri:hover { filter:brightness(1.08); }
+  .btn.go { background:var(--ok); border-color:transparent; color:#fff; }
+  .btn.bad { color:var(--bad); }
+  .btn.badfill { background:var(--bad); border-color:transparent; color:#fff; }
+  .btn.sm { padding:3px 9px; font-size:12px; }
+  .btn:disabled { opacity:.5; cursor:default; }
+
+  .wrap { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:auto; box-shadow:var(--shadow); }
+  table { border-collapse:collapse; width:100%; min-width:720px; }
+  th, td { text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  th { font-size:12px; color:var(--mute); font-weight:600; background:var(--head); position:sticky; top:0; }
+  tr:last-child td { border-bottom:0; }
+  td.num, th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  td.act { text-align:right; }
+  .st { font-size:12px; padding:1px 9px; border-radius:10px; font-weight:600; }
+  .st.ok { background:var(--okbg); color:var(--ok); }
+  .st.low { background:var(--warnbg); color:var(--warn); }
+  .st.out { background:var(--badbg); color:var(--bad); }
+  .plus { color:var(--ok); font-weight:700; } .minus { color:var(--bad); font-weight:700; }
+  .empty { padding:28px; text-align:center; color:var(--mute); }
+  .hide { display:none !important; }
+  .gap { margin-top:14px; }
+  .hint { color:var(--mute); font-size:12px; margin:4px 0 10px; }
+
+  .form { max-width:560px; }
+  .form label { display:block; font-size:12px; color:var(--mute); margin:10px 0 3px; }
+  .form input, .form select, .form textarea { width:100%; }
+  .form .row { display:flex; gap:8px; } .form .row > div { flex:1; min-width:0; }
+  .form .foot { margin-top:14px; display:flex; gap:8px; align-items:center; }
+  .grid2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(340px,1fr)); gap:12px; align-items:start; }
+
+  .summary { margin:0 0 10px; font-size:13px; }
+  .summary b { font-variant-numeric:tabular-nums; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
+  .chip { background:var(--hover); border:1px solid var(--line); border-radius:999px; padding:2px 10px; font-size:12px; }
+  .chip b { color:var(--brand); }
+
+  .modal-bg { position:fixed; inset:0; background:rgba(10,14,28,.55); display:flex; align-items:center; justify-content:center; padding:16px; z-index:20; }
+  .modal { background:var(--card); border-radius:14px; padding:18px; width:100%; max-width:420px; max-height:90vh; overflow:auto; }
+  .modal h2 { margin:0 0 4px; font-size:16px; }
+  .modal .sub { color:var(--mute); font-size:13px; margin-bottom:12px; }
+  .modal label { display:block; font-size:12px; color:var(--mute); margin:10px 0 3px; }
+  .modal input { width:100%; }
+  .modal .foot { display:flex; justify-content:flex-end; gap:8px; margin-top:16px; }
+  .err { color:var(--bad); font-size:13px; margin-top:10px; }
+  #toast { position:fixed; bottom:18px; left:50%; transform:translateX(-50%); background:#1d2433; color:#fff; padding:9px 16px; border-radius:8px; z-index:30; opacity:0; transition:opacity .2s; pointer-events:none; max-width:90vw; }
+  #toast.on { opacity:1; } #toast.bad { background:#b3261e; }
+  .center { max-width:380px; margin:70px auto; padding:0 16px; }
+  .center .card { padding:20px; }
+  .center h2 { margin:0 0 4px; }
+  .center label { display:block; font-size:12px; color:var(--mute); margin:12px 0 3px; }
+  .center input { width:100%; }
+  .center .foot { display:flex; gap:8px; margin-top:16px; }
+  .center .foot .btn { flex:1; padding:9px; }
+</style>
+</head>
+<body>
+
+<!-- signed in but not on the access list -->
+<div id="gate" class="center hide"></div>
+
+<div id="app" class="hide">
+  <header>
+    <div class="hl"><img id="logo" src="/logo.png" alt="Microhub" onerror="this.style.display='none';document.body.classList.add('nologo')"></div>
+    <h1 class="gtitle">Pogo Pin Stock Dashboard</h1>
+    <div class="hr">
+      <a class="btn sm" href="/" style="text-decoration:none">&larr; Portal</a>
+      <span class="who" id="who"></span>
+      <button class="btn sm" id="refresh">Refresh</button>
+      <button class="btn sm" id="signout">Sign out</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-tab="dash">Dashboard</button>
+      <button class="tab" data-tab="stock">Stock</button>
+      <button class="tab" data-tab="order">To Order</button>
+      <button class="tab mover-only hide" data-tab="issue">Issue to Project</button>
+      <button class="tab" data-tab="log">Issue Log</button>
+      <button class="tab mover-only hide" data-tab="add">Add / Receive Stock</button>
+    </div>
+
+    <!-- DASHBOARD -->
+    <section id="tab-dash">
+      <div class="counts">
+        <div class="count c1"><div class="n" id="c-total">0</div><div class="l">Total pin types</div></div>
+        <div class="count c2"><div class="n" id="c-ok">0</div><div class="l">Available</div></div>
+        <div class="count c3"><div class="n" id="c-low">0</div><div class="l">Low</div></div>
+        <div class="count c4"><div class="n" id="c-out">0</div><div class="l">Out</div></div>
+      </div>
+      <div class="pies">
+        <div class="card"><h3>Pin types by status</h3><div class="pie-wrap" id="pie-status"></div></div>
+        <div class="card"><h3>Stock quantity by group</h3><div class="pie-wrap" id="pie-group"></div></div>
+        <div class="card"><h3>Stock quantity by brand</h3><div class="pie-wrap" id="pie-brand"></div></div>
+        <div class="card"><h3>Stock quantity by type</h3><div class="pie-wrap" id="pie-type"></div></div>
+        <div class="card"><h3>Pins issued by project (top 8)</h3><div class="pie-wrap" id="pie-proj"></div></div>
+      </div>
+    </section>
+
+    <!-- STOCK -->
+    <section id="tab-stock" class="hide">
+      <div class="bar">
+        <select id="f-grp"></select>
+        <select id="f-brand"></select>
+        <select id="f-type"></select>
+        <select id="f-status">
+          <option value="">All status</option><option value="ok">Available</option><option value="low">Low</option><option value="out">Out</option>
+        </select>
+        <input type="search" id="q" placeholder="Search part or brand…">
+        <button class="btn pri admin-only hide" id="newprod">+ New product</button>
+      </div>
+      <div class="wrap">
+        <table>
+          <thead><tr>
+            <th>Group</th><th>Type</th><th>Brand</th><th>Part</th>
+            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th></th>
+          </tr></thead>
+          <tbody id="pins"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- TO ORDER -->
+    <section id="tab-order" class="hide">
+      <div class="bar">
+        <div class="summary" id="order-sum" style="margin:0;flex:1"></div>
+        <button class="btn pri" id="order-csv">Download order list (CSV)</button>
+      </div>
+      <div class="wrap">
+        <table>
+          <thead><tr>
+            <th>Group</th><th>Type</th><th>Brand</th><th>Part</th>
+            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th class="num">Order qty</th>
+          </tr></thead>
+          <tbody id="orders"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ISSUE -->
+    <section id="tab-issue" class="hide">
+      <div class="card form">
+        <h3>Issue pins to a project</h3>
+        <label>Family</label><select id="is-fam"></select>
+        <label>Type</label><select id="is-typ"></select>
+        <label>Pin</label><select id="is-pin"></select>
+        <div class="row">
+          <div><label>Quantity</label><input id="is-qty" type="number" min="1" step="1" inputmode="numeric"></div>
+          <div><label>Project code</label><input id="is-proj" placeholder="e.g. PRJ123" style="text-transform:uppercase"></div>
+        </div>
+        <div class="row">
+          <div><label>Issued to (person receiving)</label><input id="is-to" list="dl-to"></div>
+          <div><label>Issued by (your name) *</label><input id="is-by" list="dl-by"></div>
+        </div>
+        <div class="err" id="is-err"></div>
+        <div class="foot"><button class="btn go" id="is-go">Issue stock</button></div>
+      </div>
+    </section>
+
+    <!-- LOG -->
+    <section id="tab-log" class="hide">
+      <div class="bar">
+        <input type="search" id="lf-proj" placeholder="Project code">
+        <input type="search" id="lf-part" placeholder="Part number">
+        <input type="search" id="lf-to" placeholder="Issued to">
+        <input type="search" id="lf-by" placeholder="Issued by">
+        <select id="lf-type">
+          <option value="">All entries</option><option value="issue">Issued</option><option value="in">Stock in</option><option value="rm">Removed</option>
+        </select>
+        <button class="btn" id="log-csv">Download CSV</button>
+      </div>
+      <p class="summary" id="log-sum"></p>
+      <div class="chips" id="log-chips"></div>
+      <div class="wrap">
+        <table>
+          <thead><tr>
+            <th>Date</th><th>Project / reason</th><th>Pin</th><th class="num">Qty</th><th>Issued to</th><th>Issued by</th>
+          </tr></thead>
+          <tbody id="logs"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ADD / RECEIVE -->
+    <section id="tab-add" class="hide">
+      <div class="grid2">
+        <div class="card form admin-only hide" id="card-new">
+          <h3>New item</h3>
+          <div class="row">
+            <div><label>Group</label><select id="ni-grp"></select></div>
+            <div><label>Type</label><select id="ni-typ"></select></div>
+          </div>
+          <label>Brand</label>
+          <select id="ni-brand"></select>
+          <input id="ni-brand-other" class="hide" list="dl-brand" placeholder="Type brand name" style="margin-top:6px">
+          <label>Part number</label><input id="ni-part">
+          <div class="row">
+            <div><label>Opening qty</label><input id="ni-qty" type="number" min="0" step="1" value="0"></div>
+            <div><label>Min</label><input id="ni-min" type="number" min="0" step="1" value="0"></div>
+            <div><label>Max</label><input id="ni-max" type="number" min="0" step="1" value="0"></div>
+          </div>
+          <div class="err" id="ni-err"></div>
+          <div class="foot"><button class="btn pri" id="ni-go">Add item</button></div>
+        </div>
+
+        <div class="card form mover-only hide" id="card-recv">
+          <h3>Receive stock</h3>
+          <label>Family</label><select id="rc-fam"></select>
+          <label>Type</label><select id="rc-typ"></select>
+          <label>Pin</label><select id="rc-pin"></select>
+          <label>Quantity</label><input id="rc-qty" type="number" min="1" step="1" inputmode="numeric">
+          <div class="err" id="rc-err"></div>
+          <div class="foot"><button class="btn go" id="rc-go">Receive stock</button></div>
+        </div>
+
+        <div class="card form admin-only hide" id="card-rm">
+          <h3>Remove stock</h3>
+          <label>Family</label><select id="rm-fam"></select>
+          <label>Type</label><select id="rm-typ"></select>
+          <label>Pin</label><select id="rm-pin"></select>
+          <div class="row">
+            <div><label>Quantity</label><input id="rm-qty" type="number" min="1" step="1" inputmode="numeric"></div>
+            <div><label>Reason</label><select id="rm-why"></select></div>
+          </div>
+          <label>Remarks</label><input id="rm-rem">
+          <div class="err" id="rm-err"></div>
+          <div class="foot"><button class="btn badfill" id="rm-go">Remove stock</button></div>
+        </div>
+
+        <div class="card form admin-only hide" id="card-bulk">
+          <h3>Bulk add opening stock</h3>
+          <div class="hint">Paste lines from Excel: <b>Group, Brand, Part No, Qty, Min, Max, Type</b><br>
+            Group accepts 40, 50, 75, 100, 125, 25A, 40A, Guide, Other (or the full name). Type is Probe, Receptacle or Other (blank = Other).
+            Existing items get the quantity added. Lines that can't be read stay in the box.</div>
+          <textarea id="bulk" rows="9" placeholder="40, Ingun, GKS-100 090 205 A 2000, 500, 100, 800, Probe"></textarea>
+          <div class="foot"><button class="btn pri" id="bulkgo">Import</button><span id="bulkmsg" class="hint" style="margin:0"></span></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+
+<datalist id="dl-to"></datalist>
+<datalist id="dl-by"></datalist>
+<datalist id="dl-brand"></datalist>
+<div id="modal" class="modal-bg hide"><div class="modal" id="modalbox"></div></div>
+<div id="toast"></div>
+
+<script>
+var SUPABASE_URL = "https://pmgtullddcendspvyogg.supabase.co";
+var SUPABASE_KEY = "sb_publishable_D_eYgwr1Jk-Abgov7qFgFw_vaoktTWF"; // publishable key: safe in the browser, data is protected by row-level security
+var sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+var GROUPS = ["40 mil", "50 mil", "75 mil", "100 mil", "125 mil", "High Amp 25A", "High Amp 40A", "Guide Pin", "Other"];
+var TYPES = ["Probe", "Receptacle", "Other"];
+var BRANDS = ["Microhub", "Ingun", "Fenimental", "MSB", "Other"];
+var REASONS = ["Damaged / scrap", "Returned to supplier", "Lost / missing", "Stock count correction"];
+var GROUP_ALIAS = { "40": "40 mil", "50": "50 mil", "75": "75 mil", "100": "100 mil", "125": "125 mil",
+  "25a": "High Amp 25A", "high amp 25a": "High Amp 25A", "40a": "High Amp 40A", "high amp 40a": "High Amp 40A",
+  "guide": "Guide Pin", "guide pin": "Guide Pin", "other": "Other" };
+var PALETTE = ["#6366f1", "#06b6d4", "#f97316", "#ec4899", "#84cc16", "#a855f7", "#14b8a6", "#eab308", "#64748b"];
+
+var S = { me: null, pins: [], logs: [] };
+var $ = function (id) { return document.getElementById(id); };
+
+function esc(s) {
+  return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+    return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+  });
+}
+function msg(e) { return String((e && e.message) || e).replace(/^Error:\s*/, ""); }
+function toast(t, bad) {
+  var el = $("toast"); el.textContent = t; el.className = "on" + (bad ? " bad" : "");
+  clearTimeout(toast.t); toast.t = setTimeout(function () { el.className = ""; }, 2800);
+}
+function fmtDate(ts) {
+  var d = new Date(ts);
+  return d.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" }) + " " +
+         d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
+}
+function can(roles) { return S.me && roles.indexOf(S.me.role) >= 0; }
+function status(p) {
+  if (p.qty <= 0) return "out";
+  if (p.qty <= p.min) return "low";
+  return "ok";
+}
+var STATUS_LABEL = { ok: "Available", low: "Low", out: "Out" };
+function opts(list, first) {
+  return (first != null ? '<option value="">' + esc(first) + "</option>" : "") +
+    list.map(function (x) { return "<option>" + esc(x) + "</option>"; }).join("");
+}
+function unique(arr) { var o = {}; arr.forEach(function (x) { if (x) o[x] = 1; }); return Object.keys(o).sort(); }
+function wholeQty(v) {
+  var q = Number(v);
+  if (!(q > 0) || q % 1 !== 0) throw new Error("Enter a whole quantity above 0.");
+  return q;
+}
+
+/* ---------- data layer (Supabase) ---------- */
+async function rpc(name, args) {
+  var r = await sb.rpc(name, args || {});
+  if (r.error) throw r.error;
+  return r.data;
+}
+async function fetchAll(table, order, asc) {
+  var out = [], from = 0, step = 1000;
+  for (;;) {
+    var r = await sb.from(table).select("*").order(order, { ascending: asc }).range(from, from + step - 1);
+    if (r.error) throw r.error;
+    out = out.concat(r.data);
+    if (r.data.length < step) break;
+    from += step;
+  }
+  return out;
+}
+async function getMe() {
+  var r = await sb.rpc("get_me");
+  if (r.error) throw r.error;
+  return r.data;
+}
+async function getData() {
+  var me = await getMe();
+  var res = await Promise.all([fetchAll("pins", "grp", true), fetchAll("log", "ts", false)]);
+  return {
+    me: me,
+    pins: res[0].map(function (p) {
+      return { id: p.id, group: p.grp, type: p.type || "Other", brand: p.brand, part: p.part,
+               qty: p.qty || 0, min: p.min || 0, max: p.max || 0 };
+    }),
+    logs: res[1].map(function (l) {
+      return { id: l.id, ts: Date.parse(l.ts) || 0, type: l.type, pinId: l.pin_id, label: l.label, qty: l.qty,
+               project: l.project || "", to: l.to_name || "", byName: l.by_name || "" };
+    })
+  };
+}
+function call(fn) {
+  var a = Array.prototype.slice.call(arguments, 1);
+  switch (fn) {
+    case "getData": return getData();
+    case "receive": return rpc("receive_stock", { p_pin: a[0], p_qty: a[1] });
+    case "issue": return rpc("issue_stock", { p_pin: a[0], p_qty: a[1], p_project: a[2], p_to: a[3], p_by: a[4] });
+    case "removeStock": return rpc("remove_stock", { p_pin: a[0], p_qty: a[1], p_reason: a[2], p_remarks: a[3] });
+    case "addPin": var o = a[0];
+      return rpc("add_pin", { p_group: o.group, p_type: o.type, p_brand: o.brand, p_part: o.part,
+        p_qty: Number(o.qty) || 0, p_min: Number(o.min) || 0, p_max: Number(o.max) || 0 });
+    case "bulkImport": return rpc("bulk_import", { p_rows: a[0] });
+  }
+  return Promise.reject(new Error("Unknown action " + fn));
+}
+
+/* ---------- auth (sign-in lives on the portal) ---------- */
+function show(which) {
+  ["gate", "app"].forEach(function (n) { $(n).classList.toggle("hide", n !== which); });
+}
+function toPortal() { location.replace("/"); }
+function signOut() { sb.auth.signOut().then(toPortal); }
+$("signout").onclick = signOut;
+
+/* ---------- load ---------- */
+function load(quiet) {
+  return call("getData").then(function (d) {
+    S = d;
+    show("app");
+    $("who").innerHTML = esc(S.me.name) + '<span class="badge">' + esc(S.me.role) + "</span>";
+    var mover = can(["admin", "storekeeper"]), admin = can(["admin"]);
+    document.querySelectorAll(".admin-only").forEach(function (el) { el.classList.toggle("hide", !admin); });
+    document.querySelectorAll(".mover-only").forEach(function (el) { el.classList.toggle("hide", !mover); });
+    // if the open tab is no longer allowed, go back to the dashboard
+    var on = document.querySelector(".tab.on");
+    if (on && on.classList.contains("hide")) goTab("dash");
+    fillFilters();
+    render();
+    rebuildAllPins();
+    if (!quiet) toast("Loaded");
+  }).catch(function (e) {
+    var m = msg(e);
+    if (m.indexOf("NOT_AUTHORISED") >= 0) {
+      var email = m.split("NOT_AUTHORISED:")[1] || "";
+      show("gate");
+      $("gate").innerHTML = '<div class="card"><h2>Access denied</h2><p>' +
+        (email ? "You are signed in as <b>" + esc(email) + "</b>, but this" : "This") +
+        ' account does not have access to Pogo Pin Stock. Ask your administrator.</p>' +
+        '<div class="foot"><a class="btn" href="/" style="text-decoration:none">Back to portal</a><button class="btn" id="g-out">Sign out</button></div></div>';
+      $("g-out").onclick = signOut;
+    } else {
+      toast(m, true);
+    }
+  });
+}
+
+/* ---------- filters and drop-downs ---------- */
+function keepValue(sel, html) {
+  var prev = sel.value;
+  sel.innerHTML = html;
+  // only restore the old choice if it is still in the list (never restore an empty/stale value)
+  if (prev && Array.prototype.some.call(sel.options, function (o) { return o.value === prev || o.text === prev; })) sel.value = prev;
+}
+function brandList() { return unique(BRANDS.filter(function (b) { return b !== "Other"; }).concat(S.pins.map(function (p) { return p.brand; }))); }
+
+function fillFilters() {
+  keepValue($("f-grp"), opts(GROUPS, "All groups"));
+  keepValue($("f-brand"), opts(brandList(), "All brands"));
+  keepValue($("f-type"), opts(TYPES, "All types"));
+  $("dl-brand").innerHTML = brandList().map(function (b) { return '<option value="' + esc(b) + '">'; }).join("");
+  $("dl-to").innerHTML = unique(S.logs.map(function (l) { return l.type === "issue" ? l.to : ""; })).map(function (x) { return '<option value="' + esc(x) + '">'; }).join("");
+  $("dl-by").innerHTML = unique(S.logs.map(function (l) { return l.byName; })).map(function (x) { return '<option value="' + esc(x) + '">'; }).join("");
+}
+
+// Family -> Type -> Pin selectors (prefix: is / rc / rm)
+var cascades = {};
+function setupCascade(p) {
+  var fam = $(p + "-fam"), typ = $(p + "-typ"), pin = $(p + "-pin");
+  fam.innerHTML = opts(GROUPS, "Choose a family…");
+  typ.innerHTML = opts(TYPES, "All types");
+  function rebuild() {
+    var prev = pin.value, f = fam.value, t = typ.value;
+    var list = !f ? [] : S.pins.filter(function (x) { return x.group === f && (!t || x.type === t); })
+      .sort(function (a, b) { return (a.brand + a.part).localeCompare(b.brand + b.part, undefined, { numeric: true }); });
+    pin.innerHTML = '<option value="">' + (f ? (list.length ? "Select a pin…" : "No pins match") : "Choose a family first") + "</option>" +
+      list.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.brand + " " + x.part) + " (qty " + x.qty + ")</option>"; }).join("");
+    // restore the previous selection only if that pin is still in the list
+    if (prev && list.some(function (x) { return x.id === prev; })) pin.value = prev;
+  }
+  fam.onchange = rebuild; typ.onchange = rebuild;
+  cascades[p] = rebuild;
+}
+function rebuildAllPins() { Object.keys(cascades).forEach(function (k) { cascades[k](); }); }
+
+/* ---------- pie charts (no libraries) ---------- */
+function pie(id, items) {
+  var el = $(id);
+  items = items.filter(function (i) { return i.value > 0; });
+  var tot = items.reduce(function (s, i) { return s + i.value; }, 0);
+  if (!tot) { el.innerHTML = '<div class="empty" style="padding:16px">No data yet</div>'; return; }
+  var C = 80, R = 74, svg = '<svg class="pie" viewBox="0 0 160 160" role="img">';
+  if (items.length === 1) {
+    svg += '<circle cx="' + C + '" cy="' + C + '" r="' + R + '" fill="' + items[0].color + '"><title>' + esc(items[0].label) + ": " + items[0].value + "</title></circle>";
+  } else {
+    var a0 = -Math.PI / 2;
+    items.forEach(function (it) {
+      var a1 = a0 + (it.value / tot) * 2 * Math.PI;
+      var x0 = C + R * Math.cos(a0), y0 = C + R * Math.sin(a0), x1 = C + R * Math.cos(a1), y1 = C + R * Math.sin(a1);
+      svg += '<path d="M' + C + " " + C + " L" + x0.toFixed(2) + " " + y0.toFixed(2) + " A" + R + " " + R + " 0 " + ((a1 - a0) > Math.PI ? 1 : 0) + " 1 " + x1.toFixed(2) + " " + y1.toFixed(2) +
+        ' Z" fill="' + it.color + '" stroke="var(--card)" stroke-width="1.5"><title>' + esc(it.label) + ": " + it.value + "</title></path>";
+      a0 = a1;
+    });
+  }
+  svg += "</svg>";
+  var legend = '<div class="legend">' + items.map(function (it) {
+    return '<div><i style="background:' + it.color + '"></i>' + esc(it.label) + '<span class="v">' + it.value.toLocaleString() + " (" + Math.round(it.value / tot * 100) + "%)</span></div>";
+  }).join("") + "</div>";
+  el.innerHTML = svg + legend;
+}
+function sumBy(keyFn, valFn, list) {
+  var o = {};
+  list.forEach(function (x) { var k = keyFn(x); if (k) o[k] = (o[k] || 0) + valFn(x); });
+  return Object.keys(o).map(function (k) { return { label: k, value: o[k] }; }).sort(function (a, b) { return b.value - a.value; });
+}
+function colour(arr) { return arr.map(function (x, i) { x.color = PALETTE[i % PALETTE.length]; return x; }); }
+
+/* ---------- render ---------- */
+function render() {
+  renderDash(); renderPins(); renderOrder(); renderLogs();
+}
+
+function renderDash() {
+  var c = { ok: 0, low: 0, out: 0 };
+  S.pins.forEach(function (p) { c[status(p)]++; });
+  $("c-total").textContent = S.pins.length;
+  $("c-ok").textContent = c.ok; $("c-low").textContent = c.low; $("c-out").textContent = c.out;
+  pie("pie-status", [
+    { label: "Available", value: c.ok, color: "#22c55e" },
+    { label: "Low", value: c.low, color: "#f59e0b" },
+    { label: "Out", value: c.out, color: "#ef4444" }]);
+  var q = function (p) { return p.qty; };
+  pie("pie-group", colour(sumBy(function (p) { return p.group; }, q, S.pins)));
+  pie("pie-brand", colour(sumBy(function (p) { return p.brand; }, q, S.pins)));
+  pie("pie-type", colour(sumBy(function (p) { return p.type; }, q, S.pins)));
+  var issued = S.logs.filter(function (l) { return l.type === "issue"; });
+  pie("pie-proj", colour(sumBy(function (l) { return l.project; }, function (l) { return l.qty; }, issued).slice(0, 8)));
+}
+
+function sortPins(a, b) {
+  return (GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group)) ||
+    (a.type + a.brand + a.part).localeCompare(b.type + b.brand + b.part, undefined, { numeric: true });
+}
+function pinRowHtml(p, extra) {
+  var s = status(p);
+  return "<td>" + esc(p.group) + "</td><td>" + esc(p.type) + "</td><td>" + esc(p.brand) + "</td><td>" + esc(p.part) +
+    '</td><td class="num"><b>' + p.qty.toLocaleString() + '</b></td><td class="num">' + p.min + '</td><td class="num">' + p.max +
+    '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + "</span></td>" + extra;
+}
+
+function renderPins() {
+  var g = $("f-grp").value, b = $("f-brand").value, t = $("f-type").value, st = $("f-status").value;
+  var q = $("q").value.trim().toLowerCase(), mover = can(["admin", "storekeeper"]);
+  var rows = S.pins.filter(function (p) {
+    if (g && p.group !== g) return false;
+    if (b && p.brand !== b) return false;
+    if (t && p.type !== t) return false;
+    if (st && status(p) !== st) return false;
+    if (q && (p.part + " " + p.brand).toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  }).sort(sortPins);
+  if (!rows.length) { $("pins").innerHTML = '<tr><td colspan="9" class="empty">No items match.</td></tr>'; return; }
+  $("pins").innerHTML = rows.map(function (p) {
+    return "<tr>" + pinRowHtml(p, '<td class="act">' + (mover ? '<button class="btn sm" data-id="' + esc(p.id) + '">+ Stock</button>' : "") + "</td>") + "</tr>";
+  }).join("");
+}
+
+function orderRows() {
+  return S.pins.filter(function (p) { return status(p) !== "ok"; }).sort(sortPins).map(function (p) {
+    return { p: p, order: Math.max(0, p.max - p.qty) };
+  });
+}
+function renderOrder() {
+  var rows = orderRows(), units = rows.reduce(function (s, r) { return s + r.order; }, 0);
+  $("order-sum").innerHTML = "<b>" + rows.length + "</b> item(s) low or out &middot; <b>" + units.toLocaleString() + "</b> pcs to order";
+  if (!rows.length) { $("orders").innerHTML = '<tr><td colspan="9" class="empty">Nothing to order. All pins are available.</td></tr>'; return; }
+  $("orders").innerHTML = rows.map(function (r) {
+    return "<tr>" + pinRowHtml(r.p, '<td class="num"><b>' + r.order.toLocaleString() + "</b></td>") + "</tr>";
+  }).join("");
+}
+
+function logFiltered() {
+  var pj = $("lf-proj").value.trim().toLowerCase(), pt = $("lf-part").value.trim().toLowerCase(),
+      to = $("lf-to").value.trim().toLowerCase(), by = $("lf-by").value.trim().toLowerCase(), ty = $("lf-type").value;
+  return S.logs.filter(function (l) {
+    if (ty && l.type !== ty) return false;
+    if (pj && l.project.toLowerCase().indexOf(pj) < 0) return false;
+    if (pt && l.label.toLowerCase().indexOf(pt) < 0) return false;
+    if (to && l.to.toLowerCase().indexOf(to) < 0) return false;
+    if (by && l.byName.toLowerCase().indexOf(by) < 0) return false;
+    return true;
+  }).sort(function (a, b) { return b.ts - a.ts; });
+}
+function shortLabel(l) { return l.split(" | ").slice(-2).join(" "); }
+function renderLogs() {
+  var rows = logFiltered(), tot = { issue: 0, "in": 0, rm: 0 };
+  rows.forEach(function (l) { tot[l.type] = (tot[l.type] || 0) + l.qty; });
+  $("log-sum").innerHTML = "<b>" + rows.length + "</b> entries &middot; Issued <b>" + tot.issue.toLocaleString() +
+    "</b> &middot; Stock in <b>" + tot["in"].toLocaleString() + "</b> &middot; Removed <b>" + tot.rm.toLocaleString() + "</b>";
+  var per = sumBy(function (l) { return shortLabel(l.label); }, function (l) { return l.qty; }, rows.filter(function (l) { return l.type === "issue"; }));
+  $("log-chips").innerHTML = per.slice(0, 40).map(function (x) { return '<span class="chip">' + esc(x.label) + ": <b>" + x.value.toLocaleString() + "</b></span>"; }).join("");
+  if (!rows.length) { $("logs").innerHTML = '<tr><td colspan="6" class="empty">No entries.</td></tr>'; return; }
+  $("logs").innerHTML = rows.slice(0, 500).map(function (l) {
+    var plus = l.type === "in";
+    return "<tr><td>" + esc(fmtDate(l.ts)) + "</td><td>" + esc(l.project) + "</td><td>" + esc(l.label) +
+      '</td><td class="num"><span class="' + (plus ? "plus" : "minus") + '">' + (plus ? "+" : "-") + l.qty.toLocaleString() +
+      "</span></td><td>" + esc(l.to) + "</td><td>" + esc(l.byName) + "</td></tr>";
+  }).join("") + (rows.length > 500 ? '<tr><td colspan="6" class="empty">Showing the latest 500. Narrow the filters or download the CSV for all.</td></tr>' : "");
+}
+
+/* ---------- CSV ---------- */
+function csvCell(v) {
+  if (typeof v === "number") return String(v);
+  v = String(v == null ? "" : v);
+  if (/^[=+\-@\t\r]/.test(v)) v = "'" + v; // stop spreadsheet formula injection
+  return '"' + v.replace(/"/g, '""') + '"';
+}
+function download(name, rows) {
+  var blob = new Blob(["﻿" + rows.map(function (r) { return r.map(csvCell).join(","); }).join("\r\n")], { type: "text/csv;charset=utf-8" });
+  var a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+  setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function stamp() { return new Date().toISOString().slice(0, 10); }
+
+/* ---------- tabs ---------- */
+function goTab(name) {
+  document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("on", x.dataset.tab === name); });
+  ["dash", "stock", "order", "issue", "log", "add"].forEach(function (n) { $("tab-" + n).classList.toggle("hide", n !== name); });
+}
+document.querySelectorAll(".tab").forEach(function (t) { t.onclick = function () { goTab(t.dataset.tab); }; });
+
+/* ---------- helper: run an action on a button ---------- */
+function act(btn, errEl, fn, okText, after) {
+  btn.disabled = true; if (errEl) errEl.textContent = "";
+  Promise.resolve().then(fn).then(function (r) {
+    toast(typeof okText === "function" ? okText(r) : okText);
+    if (after) after();
+    return load(true);
+  }).catch(function (e) {
+    if (errEl) errEl.textContent = msg(e); else toast(msg(e), true);
+  }).then(function () { btn.disabled = false; });
+}
+
+/* ---------- brand picker (drop-down + "Other" text box) ---------- */
+function setupBrand() {
+  var sel = $("ni-brand"), oth = $("ni-brand-other");
+  sel.innerHTML = BRANDS.map(function (b) { return "<option>" + esc(b) + "</option>"; }).join("");
+  sel.onchange = function () { oth.classList.toggle("hide", sel.value !== "Other"); if (sel.value === "Other") oth.focus(); };
+}
+function brandValue() {
+  var v = $("ni-brand").value === "Other" ? $("ni-brand-other").value.trim() : $("ni-brand").value;
+  if (!v) throw new Error("Enter the brand name.");
+  return v;
+}
+
+/* ---------- bulk import parsing ---------- */
+function normGroup(s) {
+  var k = String(s || "").toLowerCase().replace(/\s+/g, " ").trim().replace(/\s*mil$/, "");
+  return GROUP_ALIAS[k] || "";
+}
+function normType(s) {
+  var k = String(s || "").trim().toLowerCase();
+  if (!k) return "Other";
+  return TYPES.filter(function (t) { return t.toLowerCase() === k; })[0] || "";
+}
+function parseBulk(text) {
+  var ok = [], keep = [];
+  text.split(/\r?\n/).forEach(function (line) {
+    if (!line.trim()) return;
+    var c = (line.indexOf("\t") >= 0 ? line.split("\t") : line.split(",")).map(function (x) { return x.trim(); });
+    if (c[0].toLowerCase() === "group") return; // header row
+    var g = normGroup(c[0]), t = normType(c[6]);
+    var num = function (v) { return v === undefined || v === "" ? "0" : (/^\d+$/.test(v) ? v : null); };
+    var q = /^\d+$/.test(c[3] || "") ? c[3] : null, mn = num(c[4]), mx = num(c[5]);
+    if (!g || !t || !c[1] || !c[2] || q === null || mn === null || mx === null) { keep.push(line); return; }
+    var bk = BRANDS.filter(function (b) { return b.toLowerCase() === c[1].toLowerCase(); })[0];
+    ok.push({ group: g, type: t, brand: bk && bk !== "Other" ? bk : c[1], part: c[2], qty: q, min: mn, max: mx });
+  });
+  return { ok: ok, keep: keep };
+}
+
+/* ---------- events ---------- */
+["f-grp", "f-brand", "f-type", "f-status"].forEach(function (id) { $(id).onchange = renderPins; });
+$("q").oninput = renderPins;
+["lf-proj", "lf-part", "lf-to", "lf-by"].forEach(function (id) { $(id).oninput = renderLogs; });
+$("lf-type").onchange = renderLogs;
+$("refresh").onclick = function () { load(); };
+$("newprod").onclick = function () { goTab("add"); $("ni-part").focus(); };
+
+$("order-csv").onclick = function () {
+  var rows = orderRows();
+  if (!rows.length) { toast("Nothing to order."); return; }
+  download("order-list-" + stamp() + ".csv", [["Group", "Type", "Brand", "Part", "Qty", "Min", "Max", "Status", "Order qty"]]
+    .concat(rows.map(function (r) { var p = r.p; return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], r.order]; })));
+};
+$("log-csv").onclick = function () {
+  var names = { issue: "Issued", "in": "Stock in", rm: "Removed" };
+  var rows = logFiltered();
+  download("issue-log-" + stamp() + ".csv", [["Date", "Entry", "Project / reason", "Pin", "Qty", "Issued to / remarks", "Issued by"]]
+    .concat(rows.map(function (l) { return [fmtDate(l.ts), names[l.type] || l.type, l.project, l.label, (l.type === "in" ? 1 : -1) * l.qty, l.to, l.byName]; })));
+};
+
+// per-row "+ Stock"
+function receiveModal(id) {
+  var p = S.pins.filter(function (x) { return x.id === id; })[0]; if (!p) return;
+  $("modalbox").innerHTML = "<h2>+ Stock</h2><div class=\"sub\">" + esc(p.group + " | " + p.type + " | " + p.brand + " | " + p.part) +
+    " &middot; in stock: <b>" + p.qty + '</b></div><label>Quantity received</label><input type="number" id="m-qty" min="1" step="1" inputmode="numeric">' +
+    '<div class="err" id="m-err"></div><div class="foot"><button class="btn" id="m-cancel">Cancel</button><button class="btn go" id="m-ok">Receive</button></div>';
+  $("modal").classList.remove("hide"); $("m-qty").focus();
+  $("m-cancel").onclick = closeModal;
+  $("m-ok").onclick = function () {
+    act($("m-ok"), $("m-err"), function () { return call("receive", id, wholeQty($("m-qty").value)); },
+      function (n) { return "Received. Now " + n + " in stock."; }, closeModal);
+  };
+}
+function closeModal() { $("modal").classList.add("hide"); $("modalbox").innerHTML = ""; }
+$("pins").onclick = function (e) { var b = e.target.closest("button[data-id]"); if (b) receiveModal(b.dataset.id); };
+$("modal").onclick = function (e) { if (e.target === $("modal")) closeModal(); };
+document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeModal(); });
+
+// issue
+$("is-go").onclick = function () {
+  act($("is-go"), $("is-err"), function () {
+    var pin = $("is-pin").value;
+    if (!pin) throw new Error("Choose a family, then a pin.");
+    var q = wholeQty($("is-qty").value), pj = $("is-proj").value.trim().toUpperCase(), by = $("is-by").value.trim();
+    if (!pj) throw new Error("Project code is required.");
+    if (!by) throw new Error("Issued by (your name) is required.");
+    return call("issue", pin, q, pj, $("is-to").value.trim(), by);
+  }, function (n) { return "Issued. " + n + " left."; }, function () { $("is-qty").value = ""; });
+};
+// receive
+$("rc-go").onclick = function () {
+  act($("rc-go"), $("rc-err"), function () {
+    var pin = $("rc-pin").value;
+    if (!pin) throw new Error("Choose a family, then a pin.");
+    return call("receive", pin, wholeQty($("rc-qty").value));
+  }, function (n) { return "Received. Now " + n + " in stock."; }, function () { $("rc-qty").value = ""; });
+};
+// remove
+$("rm-go").onclick = function () {
+  act($("rm-go"), $("rm-err"), function () {
+    var pin = $("rm-pin").value;
+    if (!pin) throw new Error("Choose a family, then a pin.");
+    return call("removeStock", pin, wholeQty($("rm-qty").value), $("rm-why").value, $("rm-rem").value);
+  }, function (n) { return "Removed. " + n + " left."; }, function () { $("rm-qty").value = ""; $("rm-rem").value = ""; });
+};
+// new item
+$("ni-go").onclick = function () {
+  act($("ni-go"), $("ni-err"), function () {
+    return call("addPin", { group: $("ni-grp").value, type: $("ni-typ").value, brand: brandValue(), part: $("ni-part").value.trim(),
+      qty: $("ni-qty").value, min: $("ni-min").value, max: $("ni-max").value });
+  }, "Item added.", function () { $("ni-part").value = ""; $("ni-qty").value = "0"; $("ni-brand-other").value = ""; });
+};
+// bulk
+$("bulkgo").onclick = function () {
+  var r = parseBulk($("bulk").value);
+  if (!r.ok.length) { $("bulkmsg").textContent = r.keep.length ? "No lines could be read. Check the format." : "Nothing to import."; return; }
+  if (!confirm("Import " + r.ok.length + " line(s)? Quantities for existing items will be added.")) return;
+  var b = $("bulkgo"); b.disabled = true; $("bulkmsg").textContent = "Importing…";
+  call("bulkImport", r.ok).then(function (res) {
+    $("bulk").value = r.keep.join("\n");
+    $("bulkmsg").textContent = "Done: " + res.added + " added, " + res.updated + " updated" + (r.keep.length ? ". " + r.keep.length + " line(s) could not be read and are still in the box." : ".");
+    return load(true);
+  }).catch(function (e) { $("bulkmsg").textContent = msg(e); }).then(function () { b.disabled = false; });
+};
+
+/* ---------- start ---------- */
+["is", "rc", "rm"].forEach(setupCascade);
+$("ni-grp").innerHTML = opts(GROUPS);
+$("ni-typ").innerHTML = opts(TYPES);
+$("rm-why").innerHTML = opts(REASONS);
+setupBrand();
+fillFilters();
+
+sb.auth.getSession().then(function (r) {
+  if (r.data && r.data.session) load(true); else toPortal();
+});
+sb.auth.onAuthStateChange(function (ev) { if (ev === "SIGNED_OUT") toPortal(); });
+// auto refresh every 60 seconds (not while a pop-up is open or the tab is hidden)
+setInterval(function () {
+  if (S.me && document.visibilityState === "visible" && $("modal").classList.contains("hide")) load(true);
+}, 60000);
+</script>
+</body>
+</html>
