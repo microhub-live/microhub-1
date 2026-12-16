@@ -214,6 +214,84 @@
   }
 
   /* ---------- lead view + updates ---------- */
+  /* ---------- requirement photos (drawings, PCB photos, samples) ---------- */
+  var PH_BUCKET = "crm-lead-images";
+  function compressImg(file) {
+    return new Promise(function (res, rej) {
+      var img = new Image(), url = URL.createObjectURL(file);
+      img.onload = function () {
+        var max = 1800, sc = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+        var c = document.createElement("canvas"); c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+        var g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height); g.drawImage(img, 0, 0, c.width, c.height);
+        URL.revokeObjectURL(url);
+        c.toBlob(function (b) { if (b) res(b); else rej(new Error("Could not read the image.")); }, "image/jpeg", 0.85);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); rej(new Error(file.name + " is not an image the browser can read. Use JPG or PNG.")); };
+      img.src = url;
+    });
+  }
+  function newId() { return window.crypto && crypto.randomUUID ? crypto.randomUUID() : Date.now() + "-" + Math.random().toString(36).slice(2); }
+  async function uploadPhotos(files) {
+    var out = [];
+    for (var i = 0; i < files.length; i++) {
+      var b = await compressImg(files[i]), path = M.today().slice(0, 7) + "/" + newId() + ".jpg";
+      var r = await M.sb.storage.from(PH_BUCKET).upload(path, b, { contentType: "image/jpeg", upsert: false });
+      if (r.error) throw r.error;
+      out.push(path);
+    }
+    return out;
+  }
+  async function signedPhotos(paths) {
+    if (!paths || !paths.length) return {};
+    var r = await M.sb.storage.from(PH_BUCKET).createSignedUrls(paths, 3600);
+    if (r.error) throw r.error;
+    var o = {}; (r.data || []).forEach(function (x) { if (x.signedUrl) o[x.path] = x.signedUrl; }); return o;
+  }
+  function lightbox(src) {
+    var d = document.createElement("div"); d.className = "lightbox"; d.innerHTML = '<img src="' + esc(src) + '" alt="">'; d.onclick = function () { d.remove(); };
+    document.body.appendChild(d);
+  }
+  // picker placed under "Requirement / details"; returns { keep, files, save() -> all paths }
+  function photoPicker(prefix, existing) {
+    var st = { keep: (existing || []).slice(), files: [], urls: {} };
+    var req = $(prefix + "requirement"), host = req ? req.parentNode : null; if (!host) return st;
+    host.insertAdjacentHTML("afterend", '<div class="full lead-ph"><label>Photos / drawings of the requirement <span class="hint">(optional – PCB photo, drawing, sample, sketch)</span></label>' +
+      '<div class="dropzone" id="' + prefix + 'ph-drop">📷 Click to take / choose photos, or drop them here<input type="file" id="' + prefix + 'ph-file" accept="image/*" multiple class="hide"></div><div class="photos" id="' + prefix + 'ph-list"></div></div>');
+    var draw = function () {
+      var el = $(prefix + "ph-list"); if (!el) return;
+      el.innerHTML = st.keep.map(function (p, i) { return '<div class="ph-item">' + (st.urls[p] ? '<img src="' + esc(st.urls[p]) + '" data-full="' + esc(st.urls[p]) + '">' : '<div class="hint" style="padding:8px">saved photo</div>') + '<button type="button" data-k="' + i + '" title="Remove">×</button></div>'; }).join("") +
+        st.files.map(function (f, i) { return '<div class="ph-item"><img src="' + esc(f.url) + '" data-full="' + esc(f.url) + '"><button type="button" data-n="' + i + '" title="Remove">×</button></div>'; }).join("");
+    };
+    var add = function (list) {
+      [].forEach.call(list || [], function (f) { if (/^image\//.test(f.type) || /\.(jpe?g|png|webp|heic)$/i.test(f.name)) st.files.push({ file: f, url: URL.createObjectURL(f) }); else M.toast(f.name + " is not an image.", true); });
+      draw();
+    };
+    var drop = $(prefix + "ph-drop"), inp = $(prefix + "ph-file");
+    drop.onclick = function (e) { if (e.target !== inp) inp.click(); };
+    inp.onchange = function () { add(inp.files); inp.value = ""; };
+    drop.ondragover = function (e) { e.preventDefault(); drop.classList.add("drag"); };
+    drop.ondragleave = function () { drop.classList.remove("drag"); };
+    drop.ondrop = function (e) { e.preventDefault(); drop.classList.remove("drag"); add(e.dataTransfer.files); };
+    $(prefix + "ph-list").onclick = function (e) {
+      var b = e.target.closest("button");
+      if (b && b.dataset.k != null) { st.keep.splice(+b.dataset.k, 1); draw(); return; }
+      if (b && b.dataset.n != null) { st.files.splice(+b.dataset.n, 1); draw(); return; }
+      var im = e.target.closest("img[data-full]"); if (im) lightbox(im.dataset.full);
+    };
+    signedPhotos(st.keep).then(function (u) { st.urls = u; draw(); }).catch(function () {});
+    draw();
+    st.save = function () { return uploadPhotos(st.files.map(function (f) { return f.file; })).then(function (up) { return st.keep.concat(up); }); };
+    return st;
+  }
+  function fillLeadPhotos(l) {
+    var el = $("crm-ph"); if (!el) return;
+    var ps = l.photos || [];
+    if (!ps.length) { el.innerHTML = '<span class="hint">No photo added.</span>'; return; }
+    signedPhotos(ps).then(function (u) {
+      el.innerHTML = '<div class="photos">' + ps.filter(function (p) { return u[p]; }).map(function (p) { return '<div class="ph-item big"><img src="' + esc(u[p]) + '" data-full="' + esc(u[p]) + '" alt="requirement photo"></div>'; }).join("") + "</div>";
+      el.onclick = function (e) { var im = e.target.closest("img[data-full]"); if (im) lightbox(im.dataset.full); };
+    }).catch(function (e) { el.innerHTML = '<span class="hint">Could not load photos: ' + esc(M.msg(e)) + "</span>"; });
+  }
   function leadView(l) {
     return '<div class="sub">' + esc(l.lead_no) + " &middot; " + M.fmtDate(l.lead_date) + "</div>" +
       '<dl class="view">' +
@@ -222,6 +300,7 @@
        ["Approx. cost", M.money(l.approx_value)], ["Lead type", l.temperature], ["Stage", l.stage],
        ["Next follow-up", M.fmtDate(l.next_followup)], ["Requirement", l.requirement], ["Created", M.fmtDateTime(l.created_at) + " by " + l.created_by]]
         .map(function (x) { return "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1] || "") + "</dd>"; }).join("") + "</dl>" +
+      '<h3 style="margin:16px 0 4px">Requirement photos / drawings' + ((l.photos || []).length ? " (" + l.photos.length + ")" : "") + '</h3><div id="crm-ph"><div class="hint">Loading…</div></div>' +
       '<h3 style="margin:16px 0 4px">Quotations</h3><div id="crm-quotes"><div class="hint">Loading…</div></div>' +
       '<h3 style="margin:16px 0 4px">Conversation updates</h3>' +
       (canLeads() ? '<button class="btn sm pri" id="crm-addupd">+ Add update</button>' : "") +
@@ -515,6 +594,7 @@
   }
 
   function loadTimeline(l) {
+    fillLeadPhotos(l);
     loadQuotes(l.id).then(function (qs) {
       if (!$("crm-quotes")) return;
       $("crm-quotes").innerHTML = quoteSummaryHtml(qs) + '<button class="btn sm" id="crm-openq" style="margin-top:6px">📄 ' + (qs.length ? "Open quotations" : "Make a quotation") + "</button>";
@@ -702,6 +782,7 @@
         '<div class="err" id="nl-err"></div><div class="foot"><button class="btn pri" id="nl-go">Save lead</button></div></div>' +
         '<div class="card gap"><h3>Recently added</h3><div id="nl-recent"></div></div>';
       wireLists("nl-");
+      var nlPh = photoPicker("nl-", []);
       wireProductSelect("nl-");
       wireProductPick("nl-");
       $("nl-people").onclick = function () {
@@ -723,7 +804,7 @@
       recent();
       $("nl-go").onclick = function () {
         var b = this; b.disabled = true; $("nl-err").textContent = "";
-        Promise.resolve().then(function () { return M.insert("crm_leads", prepLead(M.readForm(f, "nl-"))); })
+        Promise.resolve().then(function () { var o = prepLead(M.readForm(f, "nl-")); return nlPh.save().then(function (ps) { o.photos = ps; return M.insert("crm_leads", o); }); })
           .then(function () { M.toast("Lead saved."); return newLead(el); })
           .catch(function (e) { $("nl-err").textContent = M.msg(e); b.disabled = false; });
       };
@@ -770,14 +851,18 @@
           loadTimeline(l);
           if ($("crm-addupd")) $("crm-addupd").onclick = function () { updateModal(l, function () { ctxReload(); }); };
         },
-        afterForm: function (r) { wireLists("cf-", r); wireProductSelect("cf-", r ? r.product_id : null); wireProductPick("cf-"); },
+        save: function (o, r) {
+          var ph = editPh; editPh = null;
+          return (ph ? ph.save() : Promise.resolve(r ? r.photos || [] : [])).then(function (ps) { o.photos = ps; return r ? M.update("crm_leads", r.id, o) : M.insert("crm_leads", o); });
+        },
+        afterForm: function (r) { editPh = photoPicker("cf-", r ? r.photos : []); wireLists("cf-", r); wireProductSelect("cf-", r ? r.product_id : null); wireProductPick("cf-"); },
         toolbar: canEditPeople() ? function (tb) { tb.innerHTML = '<button class="btn" id="ld-people">✎ Edit dropdown lists</button> '; $("ld-people").onclick = function () { peopleModal(); }; } : null,
         extraActions: function (l) { return (canLeads() ? M.actBtn("upd", "+ Update") : "") + (quoteSent(l) ? M.actBtn("quote", "📄 Quotation ✔", "qsent") : M.actBtn("quote", "📄 Quotation", "qpend")); },
         on: { upd: function (l) { updateModal(l, function () { ctxReload(); }); }, quote: function (l) { quoteList(l); } }
       }).then(function (ctx) { ctxReload = ctx.reload; });
     });
   }
-  var ctxReload = function () {};
+  var ctxReload = function () {}, editPh = null;
 
   function productsTab(el) {
     var can = A.canWrite() && A.hasTab("products");

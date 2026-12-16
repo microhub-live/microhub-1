@@ -90,3 +90,13 @@ insert into public.crm_model_guide(family, model, max_d, max_e, max_h, dims, sor
   ('PSM','PSM200',180,230,null,'A 580 x B 550 x C 220',8),
   ('PSM','PSM300',300,240,null,'A 700 x B 570 x C 220',9)
 on conflict do nothing;
+
+-- (later) CRM requirement photos, applied as migration "crm_lead_photos"
+alter table public.crm_leads add column if not exists photos text[] not null default '{}';
+insert into storage.buckets(id, name, public, file_size_limit, allowed_mime_types)
+values ('crm-lead-images', 'crm-lead-images', false, 10485760, array['image/jpeg','image/png','image/webp'])
+on conflict (id) do nothing;
+create policy crm_lead_images_read on storage.objects for select to authenticated
+  using (bucket_id = 'crm-lead-images' and public.has_any_tab('crm', array['dash','new','leads','products','reports']));
+create policy crm_lead_images_upload on storage.objects for insert to authenticated
+  with check (bucket_id = 'crm-lead-images' and public.can_write('crm', array['new','leads']));
