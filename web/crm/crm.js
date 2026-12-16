@@ -16,8 +16,15 @@
   var products = [], leads = [], people = [];
   var ADD = "__add__";
   // editable dropdown lists (one table, by kind); old leads keep whatever they had
-  var KINDS = { engineer: "Inquiry handling engineer", sales: "Sales person", country: "Country", company: "Company" };
-  var ADD_LABEL = { engineer: "＋ Add new engineer…", sales: "＋ Add new sales person…", country: "＋ Add new country…", company: "＋ Add new company…" };
+  var KINDS = { engineer: "Inquiry handling engineer", sales: "Sales person", country: "Country", company: "Company", source: "Lead came from", interest: "Inquiry is for", temperature: "Lead type", stage: "Stage" };
+  var ADD_LABEL = { engineer: "＋ Add new engineer…", sales: "＋ Add new sales person…", country: "＋ Add new country…", company: "＋ Add new company…",
+    source: "＋ Add new source…", interest: "＋ Add new option…", temperature: "＋ Add new lead type…", stage: "＋ Add new stage…" };
+  var FALLBACK = { source: SOURCES, interest: ["Product", "System"], temperature: TEMPS, stage: STAGES };
+  // active names of a list (falls back to the built-in list until the table is loaded)
+  function names(kind) {
+    var l = listOf(kind).filter(function (p) { return p.active; }).map(function (p) { return p.name; });
+    return l.length ? l : (FALLBACK[kind] || []);
+  }
   function loadPeople() { return M.all("crm_people", { order: "name" }).then(function (r) { people = r; return r; }).catch(function () { people = []; return people; }); }
   function listOf(kind) {
     return people.filter(function (p) { return (p.kind || "engineer") === kind; })
@@ -25,6 +32,7 @@
   }
   function listOptions(kind, current) {
     var names = listOf(kind).filter(function (p) { return p.active; }).map(function (p) { return p.name; });
+    if (!names.length && FALLBACK[kind]) names = FALLBACK[kind].slice();
     if (current && names.indexOf(current) < 0) names.unshift(current);
     return names.map(function (n) { return { value: n, label: n }; }).concat(canEditPeople() ? [{ value: ADD, label: ADD_LABEL[kind] }] : []);
   }
@@ -46,7 +54,7 @@
       sel.innerHTML = '<option value="">Select…</option>' + listOptions(kind, val).map(function (o) { return '<option value="' + esc(o.value) + '">' + esc(o.label) + "</option>"; }).join("");
       sel.value = val || "";
     };
-    var prev = current != null && current !== "" ? current : (dflt && listOf(kind).some(function (p) { return p.active && p.name === dflt; }) ? dflt : "");
+    var prev = current != null && current !== "" ? current : (dflt && names(kind).indexOf(dflt) >= 0 ? dflt : "");
     fill(prev);
     sel.addEventListener("change", function () {
       if (sel.value !== ADD) { prev = sel.value; return; }
@@ -58,6 +66,10 @@
   }
   function wireLists(prefix, r) {
     r = r || {};
+    wireList(prefix, "source", "source", r.source, null);
+    wireList(prefix, "interest", "interest", r.interest, r.id ? null : "Product");
+    wireList(prefix, "temperature", "temperature", r.temperature, r.id ? null : "Medium");
+    wireList(prefix, "stage", "stage", r.stage, r.id ? null : "New");
     wireList(prefix, "company", "company", r.company, null);
     wireList(prefix, "country", "country", r.country, r.id ? null : "India");
     wireList(prefix, "sales_person", "sales", r.sales_person, r.id ? null : A.me.name);
@@ -68,7 +80,7 @@
   function peopleModal(after, kind) {
     kind = kind || "engineer";
     var draw = function () {
-      var col = kind === "company" ? "company" : kind === "country" ? "country" : kind === "sales" ? "sales_person" : "handled_by";
+      var col = { sales: "sales_person", engineer: "handled_by" }[kind] || kind;
       var items = listOf(kind);
       M.openModal('<h2>Edit dropdown lists</h2><div class="sub">Renaming or hiding a name does not change leads that are already saved.</div>' +
         '<div class="bar" style="margin:10px 0">' + Object.keys(KINDS).map(function (k) { return '<button class="btn sm' + (k === kind ? " pri" : "") + '" data-k="' + k + '">' + esc(KINDS[k]) + "</button>"; }).join("") + "</div>" +
@@ -122,21 +134,22 @@
       { key: "country", label: "Country", type: "select", blank: "Select…", options: function () { return listOptions("country", ""); }, required: true },
       { key: "city", label: "City" },
       { key: "sales_person", label: "Sales person (inquiry came through)", type: "select", blank: "Select…", options: function () { return listOptions("sales", ""); }, required: true },
-      { key: "source", label: "Lead came from", type: "select", options: SOURCES, blank: "Select…", required: true },
+      { key: "source", label: "Lead came from", type: "select", options: function () { return listOptions("source", ""); }, blank: "Select…", required: true },
       { key: "handled_by", label: "Inquiry handling engineer", type: "select", blank: "Select…", options: function () { return peopleOptions(""); }, required: true },
-      { key: "interest", label: "Inquiry is for", type: "select", options: ["Product", "System"], required: true },
+      { key: "interest", label: "Inquiry is for", type: "select", blank: "Select…", options: function () { return listOptions("interest", ""); }, required: true },
       { key: "product_id", label: "Product / system (from list)", type: "select", blank: "— not in list —",
         options: function () { return products.filter(function (p) { return p.active; }).map(function (p) { return { value: p.id, label: p.name + " (" + p.category + ")" }; }); } },
       { key: "product_name", label: "Or type product / system name" },
       { key: "approx_value", label: "Approx. cost (₹)", type: "number", min: 0 },
-      { key: "temperature", label: "Lead type", type: "select", options: TEMPS, "default": "Medium", required: true },
-      { key: "stage", label: "Stage", type: "select", options: STAGES, "default": "New" },
+      { key: "temperature", label: "Lead type", type: "select", blank: "Select…", options: function () { return listOptions("temperature", ""); }, required: true },
+      { key: "stage", label: "Stage", type: "select", blank: "Select…", options: function () { return listOptions("stage", ""); }, required: true },
       { key: "next_followup", label: "Next follow-up", type: "date" },
       { key: "requirement", label: "Requirement / details", type: "textarea", full: true }
     ];
   }
   function prepLead(o) {
-    ["company", "country", "sales_person", "handled_by"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error({ company: "Choose the company.", country: "Choose the country.", sales_person: "Choose the sales person.", handled_by: "Choose the engineer handling this inquiry." }[k]); });
+    ["company", "country", "sales_person", "handled_by", "source", "interest", "temperature", "stage"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose: " + (KINDS[{ sales_person: "sales", handled_by: "engineer" }[k] || k]) + "."); });
+    if (o.product_id === ADD) o.product_id = "";
     if (String(o.phone || "").replace(/\D/g, "").length < 8) throw new Error("Enter a valid contact number (at least 8 digits).");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(o.email || "").trim())) throw new Error("Enter a valid email.");
     o.email = String(o.email).trim().toLowerCase();
@@ -144,12 +157,37 @@
     if (!o.product_id && !o.product_name) throw new Error("Choose a product / system or type its name.");
     return o;
   }
+  // product dropdown with "add new product"
+  function wireProductSelect(prefix, current) {
+    var old = $(prefix + "product_id"); if (!old) return;
+    var sel = old.cloneNode(false); old.parentNode.replaceChild(sel, old);
+    var fill = function (val) {
+      var opts = products.filter(function (p) { return p.active || p.id === val; }).map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.name + " (" + p.category + ")") + "</option>"; }).join("");
+      sel.innerHTML = '<option value="">— not in list —</option>' + opts + (canEditPeople() ? '<option value="' + ADD + '">＋ Add new product…</option>' : "");
+      sel.value = val || "";
+    };
+    var prev = current || "";
+    fill(prev);
+    sel.addEventListener("change", function () {
+      if (sel.value !== ADD) { prev = sel.value; return; }
+      var n = window.prompt("New product / system name:");
+      if (!n || !n.trim()) { sel.value = prev; return; }
+      var pr = window.prompt("Approx. price in ₹ (optional):", "") || "";
+      var it = $(prefix + "interest"), cat = it && (it.value === "System" || it.value === "Product") ? it.value : "Other";
+      M.insert("crm_products", { name: n.trim(), category: cat, price: M.num(pr) || 0, active: true })
+        .then(loadProducts).then(function () {
+          var p = products.filter(function (x) { return x.name.toLowerCase() === n.trim().toLowerCase(); })[0];
+          prev = p ? p.id : ""; fill(prev); M.toast(n.trim() + " added to products."); sel.dispatchEvent(new Event("change"));
+        }).catch(function (e) { sel.value = prev; M.toast(/duplicate|unique/i.test(M.msg(e)) ? "That product already exists in the list." : M.msg(e), true); });
+    });
+  }
   // choosing a product fills in price and product / system
   function wireProductPick(prefix) {
     var sel = $(prefix + "product_id"); if (!sel) return;
     sel.addEventListener("change", function () {
       var p = products.filter(function (x) { return x.id === sel.value; })[0];
       if (!p) return;
+      if (p.category !== "System" && p.category !== "Product") { var pn0 = $(prefix + "product_name"); if (pn0) pn0.value = ""; var v0 = $(prefix + "approx_value"); if (v0 && (!v0.value || +v0.value === 0)) v0.value = p.price || ""; return; }
       var v = $(prefix + "approx_value"); if (v && (!v.value || +v.value === 0)) v.value = p.price || "";
       var it = $(prefix + "interest"); if (it) it.value = p.category === "System" ? "System" : "Product";
       var pn = $(prefix + "product_name"); if (pn) pn.value = "";
@@ -182,8 +220,8 @@
     var f = [
       { key: "by_name", label: "Your name", "default": A.me.name, required: true },
       { key: "note", label: "What happened / what was discussed", type: "textarea", required: true, rows: 4 },
-      { key: "stage", label: "Change stage to", type: "select", options: STAGES, blank: "(no change)" },
-      { key: "temperature", label: "Change lead type to", type: "select", options: TEMPS, blank: "(no change)" },
+      { key: "stage", label: "Change stage to", type: "select", options: function () { return names("stage"); }, blank: "(no change)" },
+      { key: "temperature", label: "Change lead type to", type: "select", options: function () { return names("temperature"); }, blank: "(no change)" },
       { key: "next_followup", label: "Next follow-up", type: "date" }];
     M.modalForm("<h2>Update: " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " &middot; now " + esc(l.stage) + " / " + esc(l.temperature) + "</div>" + M.formHtml(f, {}, "u-"), "Save update", function () {
       var o = M.readForm(f, "u-");
@@ -218,6 +256,28 @@
     var w = max ? Math.round(v * 100 / max) : 0;
     return '<div style="display:flex;align-items:center;gap:6px"><div style="flex:1;min-width:70px;height:9px;background:var(--hover);border-radius:6px;overflow:hidden"><div style="width:' + w + "%;height:100%;background:" + color + '"></div></div><b>' + v + "</b></div>";
   }
+  function leadList(title, rows) {
+    M.openModal("<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + " lead(s) · live value " + M.money(rows.filter(OPEN).reduce(function (s, l) { return s + M.num(l.approx_value); }, 0)) + ' · click a lead to open it</div><div id="ll-t"></div><div class="foot"><button class="btn pri" id="ll-close">Close</button></div>', { wide: true, noFocus: true });
+    $("ll-close").onclick = M.closeModal;
+    M.table($("ll-t"), {
+      columns: [{ key: "lead_no", label: "Lead" }, { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
+        { key: "company", label: "Company" }, { key: "country", label: "Country" }, { key: "sales_person", label: "Sales person" }, { key: "handled_by", label: "Engineer" },
+        { key: "product_name", label: "Product / system" },
+        { key: "approx_value", label: "Value", num: true, fmt: function (l) { return M.money(l.approx_value); } },
+        { key: "temperature", label: "Type", fmt: function (l) { return M.pill(l.temperature, TEMP_KIND[l.temperature]); } },
+        { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } }],
+      rows: rows, empty: "No leads.",
+      actions: function () { return M.actBtn("view", "Open"); }, on: { view: function (l) { openLead(l, function () { leadList(title, rows); }); } }
+    });
+    document.querySelectorAll("#ll-t tbody tr").forEach(function (tr, i) { tr.style.cursor = "pointer"; tr.addEventListener("click", function (e) { if (e.target.closest("button")) return; var b = tr.querySelector("button[data-act=view]"); if (b) b.click(); }); });
+  }
+  function openLead(l, back) {
+    M.openModal("<h2>" + esc(l.company) + "</h2>" + leadView(l) + '<div class="foot">' + (back ? '<button class="btn" id="ol-back">← Back to list</button>' : "") + '<button class="btn pri" id="ol-close">Close</button></div>', { wide: true, noFocus: true });
+    loadTimeline(l);
+    if ($("crm-addupd")) $("crm-addupd").onclick = function () { updateModal(l, function () { A.show(A.cur, true); }); };
+    $("ol-close").onclick = M.closeModal;
+    if ($("ol-back")) $("ol-back").onclick = back;
+  }
   function dash(el) {
     return Promise.all([loadLeads(), loadProducts()]).then(function () {
       var open = leads.filter(OPEN), today = M.today();
@@ -227,7 +287,7 @@
       var expV = open.reduce(function (s, l) { return s + expected(l); }, 0);
       var rate = won.length + lost.length ? Math.round(won.length * 100 / (won.length + lost.length)) : 0;
       el.innerHTML = '<div id="crm-counts"></div>' +
-        '<div class="card"><h3>🎯 Inquiries worth working on now</h3><p class="hint" style="margin-top:0">Live inquiries ranked by expected business = approx. value × chance to win (chance comes from the stage, raised for Hot and lowered for Cold).</p><div id="c-focus"></div></div>' +
+        '<div class="card"><h3>🎯 Inquiries worth working on now</h3><p class="hint" style="margin-top:0">Live inquiries ranked by value × chance to win (chance comes from the stage, raised for Hot and lowered for Cold). Click a row to open it.</p><div id="c-focus"></div></div>' +
         '<div class="grid gap">' +
         '<div class="card"><h3>Inquiries by sales person</h3><div id="c-sales"></div></div>' +
         '<div class="card"><h3>Live inquiries per engineer (load)</h3><div id="c-eng"></div></div>' +
@@ -243,15 +303,14 @@
       M.counts("crm-counts", [
         { label: "Live inquiries", value: open.length, cls: "g1" }, { label: "Hot live", value: open.filter(function (l) { return l.temperature === "Hot"; }).length, cls: "g4" },
         { label: "Follow-ups overdue", value: open.filter(function (l) { return l.next_followup && l.next_followup < today; }).length, cls: "g3" },
-        { label: "Live pipeline", value: M.money(sum(open)), cls: "g5" }, { label: "Expected business", value: M.money(Math.round(expV)), cls: "g6" },
-        { label: "Won value", value: M.money(sum(won)), cls: "g2" }, { label: "Win rate", value: rate + "%", cls: "g2" }, { label: "Total leads", value: leads.length }]);
+        { label: "Live pipeline", value: M.money(sum(open)), cls: "g5" },
+        { label: "Won value", value: M.money(sum(won)), cls: "g2" }, { label: "Win rate", value: rate + "%", cls: "g6" }]);
       var focus = open.slice().sort(function (a, b) { return expected(b) - expected(a) || (a.next_followup || "9").localeCompare(b.next_followup || "9"); }).slice(0, 10);
       M.table($("c-focus"), {
         columns: [{ key: "lead_no", label: "Lead" }, { key: "company", label: "Company" }, { key: "country", label: "Country" },
           { key: "handled_by", label: "Engineer" }, { key: "sales_person", label: "Sales person" },
           { key: "approx_value", label: "Value", num: true, fmt: function (l) { return M.money(l.approx_value); } },
           { key: "chance", label: "Chance", num: true, fmt: function (l) { return winChance(l) + "%"; }, sort: winChance },
-          { key: "exp", label: "Expected", num: true, fmt: function (l) { return "<b>" + M.money(Math.round(expected(l))) + "</b>"; }, sort: expected },
           { key: "why", label: "Why now", fmt: function (l) {
             var c = [];
             if (l.temperature === "Hot") c.push(M.pill("Hot", "bad"));
@@ -259,17 +318,32 @@
             if (l.next_followup && l.next_followup < today) c.push(M.pill("Follow-up overdue", "warn"));
             else if (l.next_followup === today) c.push(M.pill("Follow-up today", "warn"));
             return c.join(" "); } }],
-        rows: focus, empty: "No live inquiries."
+        rows: focus, empty: "No live inquiries.",
+        actions: function () { return M.actBtn("view", "Open"); }, on: { view: function (l) { openLead(l); } }
       });
       var group = function (rows, key) { return M.groupSum(rows, function (l) { return l[key] || "(not set)"; }); };
-      M.pie("c-sales", group(leads, "sales_person"), { donut: true, centerLabel: "inquiries" });
-      M.bars("c-eng", group(open, "handled_by"));
-      M.pie("c-eng-all", group(leads, "handled_by"));
-      M.pie("c-country", group(leads, "country"));
-      M.pie("c-temp", M.groupSum(open, function (l) { return l.temperature; }), { colors: TEMP_COLORS });
-      M.pie("c-stage", M.groupSum(leads, function (l) { return l.stage; }), { donut: true, centerLabel: "leads" });
-      M.pie("c-src", M.groupSum(leads, function (l) { return l.source; }));
-      M.bars("c-prod", M.groupSum(open, productName, function (l) { return l.approx_value; }), { fmt: M.money });
+      var keyOf = function (key) { return function (l) { return key === "product" ? productName(l) || "(not set)" : l[key] || "(not set)"; }; };
+      // hover: numbers behind a slice; click: the leads in it
+      var seg = function (rows, key, title, extra) {
+        var kf = keyOf(key);
+        return Object.assign({
+          tip: function (label) {
+            var l = rows.filter(function (x) { return kf(x) === label; }), live = l.filter(OPEN);
+            var who = function (k, t) { if (k === key) return ""; var g = M.groupSum(l, function (x) { return x[k] || "(not set)"; }).slice(0, 3); return g.length ? "<tr><td>" + t + "</td><td>" + g.map(function (x) { return esc(x.label) + " (" + x.value + ")"; }).join(", ") + "</td></tr>" : ""; };
+            return "<table><tr><td>Leads</td><td><b>" + l.length + "</b> · live " + live.length + "</td></tr><tr><td>Won / Lost</td><td>" + l.filter(function (x) { return x.stage === "Won"; }).length + " / " + l.filter(function (x) { return x.stage === "Lost"; }).length +
+              "</td></tr><tr><td>Live value</td><td>" + M.money(sum(live)) + "</td></tr>" + who("handled_by", "Engineer") + who("sales_person", "Sales") + "</table>";
+          },
+          onClick: function (label) { leadList(title + ": " + label, rows.filter(function (x) { return kf(x) === label; })); }
+        }, extra || {});
+      };
+      M.pie("c-sales", group(leads, "sales_person"), seg(leads, "sales_person", "Sales person", { donut: true, centerLabel: "inquiries" }));
+      M.bars("c-eng", group(open, "handled_by"), seg(open, "handled_by", "Live inquiries of engineer"));
+      M.pie("c-eng-all", group(leads, "handled_by"), seg(leads, "handled_by", "Engineer"));
+      M.pie("c-country", group(leads, "country"), seg(leads, "country", "Country"));
+      M.pie("c-temp", M.groupSum(open, function (l) { return l.temperature; }), seg(open, "temperature", "Live leads", { colors: TEMP_COLORS }));
+      M.pie("c-stage", M.groupSum(leads, function (l) { return l.stage; }), seg(leads, "stage", "Stage", { donut: true, centerLabel: "leads" }));
+      M.pie("c-src", M.groupSum(leads, function (l) { return l.source; }), seg(leads, "source", "Source"));
+      M.bars("c-prod", M.groupSum(open, productName, function (l) { return l.approx_value; }), seg(open, "product", "Live leads for", { fmt: M.money, noPct: true }));
       var ep = perf("handled_by"), maxE = Math.max.apply(null, ep.map(function (x) { return x.live; }).concat([0]));
       var minE = ep.length > 1 ? Math.min.apply(null, ep.filter(function (x) { return x.name !== "(not set)"; }).map(function (x) { return x.live; })) : -1;
       M.table($("c-engp"), {
@@ -288,7 +362,6 @@
         columns: [{ key: "name", label: "Sales person", fmt: function (x) { return "<b>" + esc(x.name) + "</b>"; }, text: function (x) { return x.name; } },
           { key: "total", label: "Inquiries brought", num: true, fmt: function (x) { return loadBar(x.total, maxS, "#0891b2"); } },
           { key: "live", label: "Live", num: true }, { key: "liveV", label: "Live value", num: true, fmt: function (x) { return M.money(x.liveV); } },
-          { key: "expV", label: "Expected business", num: true, fmt: function (x) { return M.money(Math.round(x.expV)); } },
           { key: "won", label: "Won", num: true }, { key: "lost", label: "Lost", num: true },
           { key: "rate", label: "Win rate", num: true, fmt: function (x) { return x.rate == null ? "—" : x.rate + "%"; }, sort: function (x) { return x.rate == null ? -1 : x.rate; } },
           { key: "wonV", label: "Won value", num: true, fmt: function (x) { return M.money(x.wonV); } }],
@@ -310,13 +383,14 @@
       el.innerHTML = '<div class="card"><div class="bar"><h3 style="margin:0">New lead</h3><span class="grow"></span><button class="btn sm" id="nl-people">✎ Edit dropdown lists</button></div>' + M.formHtml(f, {}, "nl-") +
         '<div class="err" id="nl-err"></div><div class="foot"><button class="btn pri" id="nl-go">Save lead</button></div></div>' +
         '<div class="card gap"><h3>Recently added</h3><div id="nl-recent"></div></div>';
-      wireProductPick("nl-");
       wireLists("nl-");
+      wireProductSelect("nl-");
+      wireProductPick("nl-");
       $("nl-people").onclick = function () {
         peopleModal(function () {
-          var cur = {}; ["company", "country", "sales_person", "handled_by"].forEach(function (k) { var v = $("nl-" + k).value; cur[k] = v && v !== ADD ? v : null; });
-          wireList("nl-", "company", "company", cur.company, null); wireList("nl-", "country", "country", cur.country, "India");
-          wireList("nl-", "sales_person", "sales", cur.sales_person, A.me.name); wireList("nl-", "handled_by", "engineer", cur.handled_by, A.me.name);
+          var map = { company: "company", country: "country", sales_person: "sales", handled_by: "engineer", source: "source", interest: "interest", temperature: "temperature", stage: "stage" };
+          var dflt = { country: "India", sales_person: A.me.name, handled_by: A.me.name, interest: "Product", temperature: "Medium", stage: "New" };
+          Object.keys(map).forEach(function (k) { var v = $("nl-" + k).value; wireList("nl-", k, map[k], v && v !== ADD ? v : null, dflt[k] || null); });
         });
       };
       function recent() {
@@ -351,10 +425,10 @@
           { key: "country", label: "Country", options: function (rows) { return M.uniq(rows.map(function (l) { return l.country; })); } },
           { key: "product_name", label: "Product", options: function (rows) { return M.uniq(rows.map(productName)); } },
           { key: "approx_value", label: "Price", options: BANDS, match: function (l, v) { return inBand(l.approx_value, v); } },
-          { key: "temperature", label: "Type", options: TEMPS },
-          { key: "source", label: "Source", options: SOURCES },
-          { key: "stage", label: "Stage", options: STAGES },
-          { key: "interest", label: "Product/System", options: ["Product", "System"] }],
+          { key: "temperature", label: "Type", options: function (rows) { return M.uniq(names("temperature").concat(rows.map(function (l) { return l.temperature; }))); } },
+          { key: "source", label: "Source", options: function (rows) { return M.uniq(names("source").concat(rows.map(function (l) { return l.source; }))); } },
+          { key: "stage", label: "Stage", options: function (rows) { return M.uniq(names("stage").concat(rows.map(function (l) { return l.stage; }))); } },
+          { key: "interest", label: "Product/System", options: function (rows) { return M.uniq(names("interest").concat(rows.map(function (l) { return l.interest; }))); } }],
         columns: [
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
@@ -375,7 +449,7 @@
           loadTimeline(l);
           if ($("crm-addupd")) $("crm-addupd").onclick = function () { updateModal(l, function () { ctxReload(); }); };
         },
-        afterForm: function (r) { wireProductPick("cf-"); wireLists("cf-", r); },
+        afterForm: function (r) { wireLists("cf-", r); wireProductSelect("cf-", r ? r.product_id : null); wireProductPick("cf-"); },
         toolbar: canEditPeople() ? function (tb) { tb.innerHTML = '<button class="btn" id="ld-people">✎ Edit dropdown lists</button> '; $("ld-people").onclick = function () { peopleModal(); }; } : null,
         extraActions: function () { return canLeads() ? M.actBtn("upd", "+ Update") : ""; },
         on: { upd: function (l) { updateModal(l, function () { ctxReload(); }); } }

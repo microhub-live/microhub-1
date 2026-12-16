@@ -148,3 +148,15 @@ dl.view dd { margin:0; white-space:pre-wrap; word-break:break-word; }
   .app-head, .tabs, .bar, .btn, .portal-btn { display:none !important; }
   body { background:#fff; }
 }
+
+/* chart tooltip + clickable charts */
+.mh-tip { position:fixed; z-index:70; display:none; pointer-events:none; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:10px;
+  box-shadow:0 8px 24px rgba(20,30,70,.22); padding:8px 11px; font-size:13px; max-width:300px; }
+.mh-tip .h { font-weight:700; display:flex; align-items:center; gap:6px; margin-bottom:2px; } .mh-tip .h i { width:10px; height:10px; border-radius:3px; display:inline-block; }
+.mh-tip .hint { margin-top:4px; font-size:11px; }
+.mh-tip table { border-collapse:collapse; margin-top:4px; } .mh-tip td { padding:1px 6px 1px 0; font-size:12px; }
+.chart path, .chart circle { transition:opacity .15s, transform .15s; transform-origin:80px 80px; }
+.chart svg:hover path:not(.hov) { opacity:.55; }
+.chart path.hov { transform:scale(1.04); }
+.chart .legend div[data-i]:hover, .bars .row:hover { background:var(--hover); border-radius:6px; }
+.chart.clickable [data-i], .bars.clickable .row { cursor:pointer; }

@@ -258,24 +258,50 @@
     var C = 80, R = 74, r = opts.donut ? 44 : 0, svg = '<svg viewBox="0 0 160 160" role="img" aria-label="' + esc(opts.title || "chart") + '">';
     var fv = opts.fmt || function (v) { return fmtNum(v); };
     if (items.length === 1) {
-      svg += opts.donut ? '<circle cx="80" cy="80" r="' + ((R + r) / 2) + '" fill="none" stroke="' + items[0].color + '" stroke-width="' + (R - r) + '"><title>' + esc(items[0].label) + "</title></circle>"
-        : '<circle cx="80" cy="80" r="' + R + '" fill="' + items[0].color + '"><title>' + esc(items[0].label) + "</title></circle>";
+      svg += opts.donut ? '<circle data-i="0" cx="80" cy="80" r="' + ((R + r) / 2) + '" fill="none" stroke="' + items[0].color + '" stroke-width="' + (R - r) + '"></circle>'
+        : '<circle data-i="0" cx="80" cy="80" r="' + R + '" fill="' + items[0].color + '"></circle>';
     } else {
       var a0 = -Math.PI / 2;
-      items.forEach(function (it) {
+      items.forEach(function (it, ix) {
         var a1 = a0 + it.value / tot * 2 * Math.PI, big = (a1 - a0) > Math.PI ? 1 : 0;
         var p = function (rad, a) { return (C + rad * Math.cos(a)).toFixed(2) + " " + (C + rad * Math.sin(a)).toFixed(2); };
         var d = r ? "M" + p(R, a0) + " A" + R + " " + R + " 0 " + big + " 1 " + p(R, a1) + " L" + p(r, a1) + " A" + r + " " + r + " 0 " + big + " 0 " + p(r, a0) + " Z"
           : "M80 80 L" + p(R, a0) + " A" + R + " " + R + " 0 " + big + " 1 " + p(R, a1) + " Z";
-        svg += '<path d="' + d + '" fill="' + it.color + '" stroke="var(--card)" stroke-width="1.5"><title>' + esc(it.label) + ": " + esc(fv(it.value)) + "</title></path>";
+        svg += '<path data-i="' + ix + '" d="' + d + '" fill="' + it.color + '" stroke="var(--card)" stroke-width="1.5"></path>';
         a0 = a1;
       });
     }
     if (opts.donut) svg += '<text x="80" y="78" text-anchor="middle" font-size="15" font-weight="700" fill="currentColor">' + esc(opts.center != null ? opts.center : fv(tot)) + '</text><text x="80" y="95" text-anchor="middle" font-size="9" fill="currentColor" opacity=".6">' + esc(opts.centerLabel || "total") + "</text>";
     svg += "</svg>";
-    el.innerHTML = '<div class="chart">' + svg + '<div class="legend">' + items.map(function (it) {
-      return '<div><i style="background:' + it.color + '"></i>' + esc(it.label) + '<span class="v">' + esc(fv(it.value)) + " (" + Math.round(it.value / tot * 100) + "%)</span></div>";
+    el.innerHTML = '<div class="chart' + (opts.onClick ? " clickable" : "") + '">' + svg + '<div class="legend">' + items.map(function (it, ix) {
+      return '<div data-i="' + ix + '"><i style="background:' + it.color + '"></i>' + esc(it.label) + '<span class="v">' + esc(fv(it.value)) + " (" + Math.round(it.value / tot * 100) + "%)</span></div>";
     }).join("") + "</div></div>";
+    chartEvents(el, items, tot, fv, opts);
+  }
+  // hover tooltip (+ optional click) for pie / bar charts
+  function chartTip() {
+    var t = document.getElementById("mh-tip");
+    if (!t) { t = document.createElement("div"); t.id = "mh-tip"; t.className = "mh-tip"; document.body.appendChild(t); }
+    return t;
+  }
+  function chartEvents(el, items, tot, fv, opts) {
+    var tip = chartTip();
+    var show = function (e, it) {
+      var pct = tot ? Math.round(it.value / tot * 100) : 0;
+      tip.innerHTML = '<div class="h"><i style="background:' + (it.color || "var(--brand)") + '"></i>' + esc(it.label) + "</div><div><b>" + esc(fv(it.value)) + "</b>" + (tot ? " · " + pct + "%" : "") + "</div>" +
+        (opts.tip ? opts.tip(it.label, it) || "" : "") + (opts.onClick ? '<div class="hint">Click to see the list</div>' : "");
+      tip.style.display = "block";
+      var x = e.clientX + 14, y = e.clientY + 14, w = tip.offsetWidth, h = tip.offsetHeight;
+      if (x + w > window.innerWidth - 8) x = e.clientX - w - 14;
+      if (y + h > window.innerHeight - 8) y = e.clientY - h - 14;
+      tip.style.left = Math.max(4, x) + "px"; tip.style.top = Math.max(4, y) + "px";
+    };
+    el.querySelectorAll("[data-i]").forEach(function (n) {
+      var it = items[+n.getAttribute("data-i")]; if (!it) return;
+      n.addEventListener("mousemove", function (e) { show(e, it); n.classList.add("hov"); });
+      n.addEventListener("mouseleave", function () { tip.style.display = "none"; n.classList.remove("hov"); });
+      if (opts.onClick && it.label !== "Others") n.addEventListener("click", function () { tip.style.display = "none"; opts.onClick(it.label, it); });
+    });
   }
   function bars(el, items, opts) {
     opts = opts || {};
@@ -284,10 +310,11 @@
     if (!items.length) { el.innerHTML = '<div class="nodata">No data yet</div>'; return; }
     var max = Math.max.apply(null, items.map(function (i) { return i.value; }));
     var fv = opts.fmt || function (v) { return fmtNum(v); };
-    el.innerHTML = '<div class="bars">' + items.map(function (it) {
-      return '<div class="row"><span class="lab" title="' + esc(it.label) + '">' + esc(it.label) + '</span><span class="track"><span class="fill" style="display:block;width:' +
+    el.innerHTML = '<div class="bars' + (opts.onClick ? " clickable" : "") + '">' + items.map(function (it, ix) {
+      return '<div class="row" data-i="' + ix + '"><span class="lab" title="' + esc(it.label) + '">' + esc(it.label) + '</span><span class="track"><span class="fill" style="display:block;width:' +
         Math.max(2, it.value / max * 100).toFixed(1) + '%"></span></span><span class="val">' + esc(fv(it.value)) + "</span></div>";
     }).join("") + "</div>";
+    chartEvents(el, items, opts.noPct ? 0 : items.reduce(function (s, i) { return s + i.value; }, 0), fv, opts);
   }
   function counts(el, list) {
     if (typeof el === "string") el = $(el);
