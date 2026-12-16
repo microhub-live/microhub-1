@@ -283,3 +283,7 @@ create policy card_files_read on storage.objects for select to authenticated
   using (bucket_id = 'card-mail-files' and public.has_any_tab('cards', array['mail']));
 create policy card_files_upload on storage.objects for insert to authenticated
   with check (bucket_id = 'card-mail-files' and public.can_write('cards', array['mail']));
+
+-- (later) Sales CRM: editable "Handled by" list, applied as migration "crm_people_list".
+-- Table public.crm_people(name unique, active); anyone who can enter leads may add, rename or hide;
+-- seeded with the names already used on leads (leads themselves unchanged).

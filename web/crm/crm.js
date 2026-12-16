@@ -13,7 +13,69 @@
   var TEMP_COLORS = { Hot: "#ef4444", Medium: "#f59e0b", Cold: "#0ea5e9" };
   var OPEN = function (l) { return l.stage !== "Won" && l.stage !== "Lost"; };
 
-  var products = [], leads = [];
+  var products = [], leads = [], people = [];
+  var ADD = "__add__";
+  function loadPeople() { return M.all("crm_people", { order: "name" }).then(function (r) { people = r; return r; }).catch(function () { people = []; return people; }); }
+  function peopleOptions(current) {
+    var names = people.filter(function (p) { return p.active; }).map(function (p) { return p.name; });
+    if (current && names.indexOf(current) < 0) names.unshift(current);  // keep an old name on an old lead
+    return names.map(function (n) { return { value: n, label: n }; }).concat(canEditPeople() ? [{ value: ADD, label: "＋ Add new person…" }] : []);
+  }
+  var canEditPeople = function () { return A.canWrite() && (A.hasTab("new") || A.hasTab("leads")); };
+  async function addPerson(name) {
+    name = String(name || "").trim().replace(/\s+/g, " ");
+    if (!name) return null;
+    var same = people.filter(function (p) { return p.name.toLowerCase() === name.toLowerCase(); })[0];
+    if (same) { if (!same.active) await M.update("crm_people", same.id, { active: true }); await loadPeople(); return same.name; }
+    await M.insert("crm_people", { name: name });
+    await loadPeople(); return name;
+  }
+  // handled-by dropdown: pick a person, or add a new one right there
+  function wirePeople(prefix, current) {
+    var sel = $(prefix + "handled_by"); if (!sel) return;
+    var fill = function (val) {
+      sel.innerHTML = '<option value="">Select person…</option>' + peopleOptions(val).map(function (o) { return '<option value="' + esc(o.value) + '">' + esc(o.label) + "</option>"; }).join("");
+      sel.value = val || "";
+    };
+    var prev = current != null ? current : (people.some(function (p) { return p.active && p.name === A.me.name; }) ? A.me.name : "");
+    fill(prev);
+    sel.addEventListener("change", function () {
+      if (sel.value !== ADD) { prev = sel.value; return; }
+      var n = window.prompt("Name of the person handling leads:");
+      if (!n || !n.trim()) { sel.value = prev; return; }
+      addPerson(n).then(function (name) { prev = name; fill(name); M.toast(name + " added to the list."); })
+        .catch(function (e) { sel.value = prev; M.toast(M.msg(e), true); });
+    });
+  }
+  // manage the list: add, rename, hide / show (leads already saved keep their name)
+  function peopleModal(after) {
+    var draw = function () {
+      M.openModal('<h2>Handled-by list</h2><div class="sub">These names appear in the "Handled by" dropdown. Renaming or hiding a name does not change leads that are already saved.</div>' +
+        '<div class="bar" style="margin:10px 0"><input type="text" id="pp-new" placeholder="New person name" style="flex:1"><button class="btn pri" id="pp-add">+ Add</button></div>' +
+        '<div class="wrap"><table><thead><tr><th>Name</th><th>Leads</th><th>Show in dropdown</th><th></th></tr></thead><tbody>' +
+        people.map(function (p, i) {
+          var n = leads.filter(function (l) { return l.handled_by === p.name; }).length;
+          return '<tr><td><input type="text" data-n="' + i + '" value="' + esc(p.name) + '" style="width:100%"></td><td>' + n + '</td><td><label class="chk"><input type="checkbox" data-a="' + i + '"' + (p.active ? " checked" : "") +
+            '> shown</label></td><td><button class="btn sm" data-s="' + i + '">Save</button></td></tr>';
+        }).join("") + (people.length ? "" : '<tr><td colspan="4" class="hint">No names yet.</td></tr>') + '</tbody></table></div>' +
+        '<div class="err" id="pp-err"></div><div class="foot"><button class="btn pri" id="pp-close">Done</button></div>', { wide: true });
+      $("pp-close").onclick = function () { M.closeModal(); if (after) after(); };
+      $("pp-add").onclick = function () {
+        addPerson($("pp-new").value).then(function (n) { if (n) { M.toast(n + " added."); draw(); } }).catch(function (e) { $("pp-err").textContent = M.msg(e); });
+      };
+      $("pp-new").onkeydown = function (e) { if (e.key === "Enter") $("pp-add").click(); };
+      document.querySelectorAll("button[data-s]").forEach(function (b) {
+        b.onclick = function () {
+          var i = +b.dataset.s, p = people[i];
+          var name = document.querySelector('input[data-n="' + i + '"]').value.trim(), act = document.querySelector('input[data-a="' + i + '"]').checked;
+          if (!name) { $("pp-err").textContent = "The name cannot be empty."; return; }
+          M.update("crm_people", p.id, { name: name, active: act }).then(loadPeople).then(function () { M.toast("Saved."); draw(); })
+            .catch(function (e) { $("pp-err").textContent = /duplicate|unique/i.test(M.msg(e)) ? "That name is already in the list." : M.msg(e); });
+        };
+      });
+    };
+    loadPeople().then(draw);
+  }
   function loadProducts() { return M.all("crm_products", { order: "name" }).then(function (r) { products = r; return r; }); }
   function loadLeads() { return M.all("crm_leads", { order: "lead_date", asc: false }).then(function (r) { leads = r; return r; }); }
   function productName(l) { return l.product_name || ""; }
@@ -29,7 +91,7 @@
       { key: "email", label: "Email", type: "email" },
       { key: "city", label: "City" },
       { key: "source", label: "Lead came from", type: "select", options: SOURCES, blank: "Select…", required: true },
-      { key: "handled_by", label: "Handled by (person)", type: "datalist", list: M.uniq(leads.map(function (l) { return l.handled_by; }).concat([A.me.name])), "default": A.me.name, required: true },
+      { key: "handled_by", label: "Handled by (person)", type: "select", blank: "Select person…", options: function () { return peopleOptions(""); }, required: true },
       { key: "interest", label: "Inquiry is for", type: "select", options: ["Product", "System"], required: true },
       { key: "product_id", label: "Product / system (from list)", type: "select", blank: "— not in list —",
         options: function () { return products.filter(function (p) { return p.active; }).map(function (p) { return { value: p.id, label: p.name + " (" + p.category + ")" }; }); } },
@@ -42,6 +104,7 @@
     ];
   }
   function prepLead(o) {
+    if (!o.handled_by || o.handled_by === ADD) throw new Error("Choose who is handling this lead.");
     o.product_id = o.product_id || null;
     if (!o.product_id && !o.product_name) throw new Error("Choose a product / system or type its name.");
     return o;
@@ -131,12 +194,14 @@
 
   function newLead(el) {
     if (!A.canWrite()) { el.innerHTML = '<div class="card">You have view-only access.</div>'; return; }
-    return Promise.all([loadProducts(), loadLeads().catch(function () { leads = []; })]).then(function () {
+    return Promise.all([loadProducts(), loadPeople(), loadLeads().catch(function () { leads = []; })]).then(function () {
       var f = leadFields();
-      el.innerHTML = '<div class="card"><h3>New lead</h3>' + M.formHtml(f, {}, "nl-") +
+      el.innerHTML = '<div class="card"><div class="bar"><h3 style="margin:0">New lead</h3><span class="grow"></span><button class="btn sm" id="nl-people">👥 Edit handled-by list</button></div>' + M.formHtml(f, {}, "nl-") +
         '<div class="err" id="nl-err"></div><div class="foot"><button class="btn pri" id="nl-go">Save lead</button></div></div>' +
         '<div class="card gap"><h3>Recently added</h3><div id="nl-recent"></div></div>';
       wireProductPick("nl-");
+      wirePeople("nl-");
+      $("nl-people").onclick = function () { peopleModal(function () { var v = $("nl-handled_by").value; var sel = $("nl-handled_by"); var c = sel.cloneNode(false); sel.parentNode.replaceChild(c, sel); wirePeople("nl-", v && v !== ADD ? v : null); }); };
       function recent() {
         M.table($("nl-recent"), {
           columns: [{ key: "lead_no", label: "Lead" }, { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); } },
@@ -157,7 +222,7 @@
   }
 
   function leadsTab(el) {
-    return loadProducts().then(function () {
+    return Promise.all([loadProducts(), loadPeople()]).then(function () {
       return M.crud(el, {
         title: "Leads", itemName: "lead", table: "crm_leads", exportName: "CRM-Leads", wideView: true,
         load: loadLeads, fields: function () { return leadFields(); }, prepare: prepLead,
@@ -191,7 +256,8 @@
           loadTimeline(l);
           if ($("crm-addupd")) $("crm-addupd").onclick = function () { updateModal(l, function () { ctxReload(); }); };
         },
-        afterForm: function () { wireProductPick("cf-"); },
+        afterForm: function (r) { wireProductPick("cf-"); wirePeople("cf-", r ? r.handled_by : null); },
+        toolbar: canEditPeople() ? function (tb) { tb.innerHTML = '<button class="btn" id="ld-people">👥 Edit handled-by list</button> '; $("ld-people").onclick = function () { peopleModal(); }; } : null,
         extraActions: function () { return canLeads() ? M.actBtn("upd", "+ Update") : ""; },
         on: { upd: function (l) { updateModal(l, function () { ctxReload(); }); } }
       }).then(function (ctx) { ctxReload = ctx.reload; });
