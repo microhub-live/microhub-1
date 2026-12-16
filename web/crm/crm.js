@@ -409,11 +409,12 @@
     var total = function () { return lines.reduce(function (s, x) { return s + (M.num(x.qty) || 0) * M.num(x.cost); }, 0); };
     var drawLines = function () {
       $("q-lines").innerHTML = '<div class="wrap"><table class="qlines"><thead><tr><th>Microhub code</th><th>Description</th><th class="num">Qty</th><th class="num">Cost (₹)</th><th class="num">Total (₹)</th><th></th></tr></thead><tbody>' + lines.map(function (x, i) {
-        return '<tr><td><select data-l="' + i + '" data-k="code" style="min-width:150px"></select></td><td><input type="text" data-l="' + i + '" data-k="description" value="' + esc(x.description || "") + '" style="width:100%"></td>' +
+        return '<tr><td><select data-l="' + i + '" data-k="code" class="qcode"></select></td><td><input type="text" data-l="' + i + '" data-k="description" value="' + esc(x.description || "") + '" style="width:100%"></td>' +
           '<td class="num"><input type="number" min="0" step="any" data-l="' + i + '" data-k="qty" value="' + esc(x.qty == null ? 1 : x.qty) + '" style="width:70px"></td>' +
           '<td class="num"><input type="number" min="0" step="any" data-l="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '" style="width:120px"></td>' +
           '<td class="num" id="q-lt-' + i + '">' + M.money((M.num(x.qty) || 0) * M.num(x.cost)) + '</td><td><button class="btn sm" data-ldel="' + i + '" title="Remove">×</button></td></tr>';
       }).join("") + '</tbody><tfoot><tr><td colspan="4" class="num"><b>Grand total</b></td><td class="num"><b id="q-total">' + M.money(total()) + "</b></td><td></td></tr></tfoot></table></div>" +
+        '<div class="qgrand"><span>Grand total</span><b id="q-grand">' + M.money(total()) + "</b></div>" +
         (ro ? "" : '<button class="btn sm" id="q-line-add">+ Add code</button>');
       lines.forEach(function (x, i) {
         var s0 = $("q-lines").querySelector('select[data-l="' + i + '"]'); s0.id = "q-code-" + i;
@@ -430,7 +431,7 @@
         var t = e.target; if (t.dataset.l == null || t.tagName === "SELECT") return;
         lines[+t.dataset.l][t.dataset.k] = t.value;
         $("q-lt-" + t.dataset.l).textContent = M.money((M.num(lines[+t.dataset.l].qty) || 0) * M.num(lines[+t.dataset.l].cost));
-        $("q-total").textContent = M.money(total());
+        $("q-total").textContent = M.money(total()); $("q-grand").textContent = M.money(total());
       };
       $("q-lines").onclick = function (e) {
         var d = e.target.closest("button[data-ldel]"); if (d) { lines.splice(+d.dataset.ldel, 1); if (!lines.length) lines.push({ code: "", description: "", qty: 1, cost: "" }); drawLines(); }
@@ -482,10 +483,18 @@
     if ($("q-save")) $("q-save").onclick = save(null);
     if ($("q-sent")) $("q-sent").onclick = save("Sent");
   }
-  function quotePdf(l, q) {
+  var logoJpg = null;
+  function loadLogo() {
+    if (logoJpg) return Promise.resolve(logoJpg);
+    return fetch("/logo.jpg").then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); })
+      .then(function (b) { logoJpg = { bytes: new Uint8Array(b), w: 700, h: 122 }; return logoJpg; }).catch(function () { return null; });
+  }
+  function quotePdf(l, q) { loadLogo().then(function (lg) { quotePdfDoc(l, q, lg); }); }
+  function quotePdfDoc(l, q, lg) {
     var doc = new M.PDFDoc({}), y = 44;
+    if (lg) { doc.image(lg.bytes, lg.w, lg.h, 36, 26, 172, 172 * lg.h / lg.w); y = 26 + 172 * lg.h / lg.w + 22; }
     doc.text(36, y, "Quotation request " + q.quote_no, { size: 16, bold: true, color: "#1b2236" });
-    doc.text(doc.w - 36, y, "Generated " + M.fmtDateTime(new Date().toISOString()), { size: 8, color: "#888888", align: "right" }); y += 16;
+    doc.text(doc.w - 36, lg ? 40 : y, "Generated " + M.fmtDateTime(new Date().toISOString()), { size: 8, color: "#888888", align: "right" }); y += 16;
     doc.text(36, y, l.company + " · " + (l.contact_name || "") + " · " + (l.phone || "") + " · " + (l.email || "") + " · " + (l.country || ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 13;
     doc.text(36, y, "Lead " + l.lead_no + " · Engineer: " + (l.handled_by || "-") + " · Sales: " + (l.sales_person || "-") + " · Status: " + q.status + (q.project_code ? " · Project " + q.project_code + " (PO " + q.po_number + ")" : ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 18;
     var tpl = [["Top", q.tp_top], ["Bottom", q.tp_bottom], ["Side", q.tp_side]].filter(function (x) { return x[1] != null; }).map(function (x) { return x[0] + ": " + x[1]; }).join(", ");
@@ -499,7 +508,8 @@
     doc.text(36, y, "Microhub codes and cost", { size: 12, bold: true }); y += 8;
     var rows = (q.lines || []).map(function (x) { return [x.code, x.description || "", M.num(x.qty) || 1, M.num(x.cost), M.r2((M.num(x.qty) || 1) * M.num(x.cost))]; });
     rows.push(["Grand total", "", "", "", M.num(q.total)]);
-    doc.table(y, ["Code", "Description", "Qty", "Cost (Rs.)", "Total (Rs.)"], rows, { boldLast: true });
+    y = doc.table(y, ["Code", "Description", "Qty", "Cost (Rs.)", "Total (Rs.)"], rows, { boldLast: true }) + 16;
+    doc.text(doc.w - 36, y, "Grand total: Rs. " + M.num(q.total).toLocaleString("en-IN"), { size: 13, bold: true, color: "#2e3192", align: "right" });
     doc.footer("Microhub Portal - Quotation request " + q.quote_no);
     M.saveBlob(doc.blob(), M.safeName((q.quote_no || "quotation") + " " + l.company) + ".pdf");
   }
@@ -728,6 +738,7 @@
         canAdd: canLeads(), canEdit: canLeads(), canDelete: A.canDelete(),
         search: function (l) { return [l.lead_no, l.company, l.contact_name, l.phone, l.email, l.city, l.country, l.sales_person, l.handled_by, l.product_name, l.requirement].join(" "); },
         filters: [
+          { key: "company", label: "Company", options: function (rows) { return M.uniq(rows.map(function (l) { return l.company; })).sort(function (a, b) { return String(a).localeCompare(String(b)); }); } },
           { key: "handled_by", label: "Engineer", options: function (rows) { return M.uniq(rows.map(function (l) { return l.handled_by; })); } },
           { key: "sales_person", label: "Sales person", options: function (rows) { return M.uniq(rows.map(function (l) { return l.sales_person; })); } },
           { key: "country", label: "Country", options: function (rows) { return M.uniq(rows.map(function (l) { return l.country; })); } },

@@ -29,7 +29,7 @@ textarea { resize:vertical; }
   background:linear-gradient(135deg,#4f46e5,#06b6d4); box-shadow:0 2px 8px rgba(79,70,229,.3); white-space:nowrap; }
 .portal-btn:hover { filter:brightness(1.08); }
 .portal-btn .ic { font-size:20px; line-height:1; }
-.app-head .logo { height:32px; max-width:120px; object-fit:contain; }
+.app-head .logo { height:34px; max-width:200px; object-fit:contain; }
 .app-head h1 { margin:0; font-size:20px; background:linear-gradient(90deg,#4f46e5,#06b6d4 55%,#ec4899); -webkit-background-clip:text; background-clip:text; color:transparent; }
 .app-head .r { display:flex; align-items:center; gap:6px; flex-wrap:wrap; }
 .who { color:var(--mute); font-size:13px; }
