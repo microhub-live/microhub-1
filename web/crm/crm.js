@@ -161,13 +161,9 @@
       { key: "source", label: "Lead came from", type: "select", options: function () { return listOptions("source", ""); }, blank: "Select…", required: true },
       { key: "handled_by", label: "Inquiry handling engineer", type: "select", blank: "Select…", options: function () { return peopleOptions(""); }, required: true },
       { key: "interest", label: "Inquiry is for", type: "select", blank: "Select…", options: function () { return listOptions("interest", ""); }, required: true },
-      { key: "product_id", label: "Product / system (from list)", type: "select", blank: "— not in list —",
-        options: function () { return products.filter(function (p) { return p.active; }).map(function (p) { return { value: p.id, label: p.name + " (" + p.category + ")" }; }); } },
-      { key: "product_name", label: "Or type product / system name" },
       { key: "approx_value", label: "Approx. cost (₹)", type: "number", min: 0 },
       { key: "temperature", label: "Lead type", type: "select", blank: "Select…", options: function () { return listOptions("temperature", ""); }, required: true },
       { key: "stage", label: "Stage", type: "select", blank: "Select…", options: function () { return listOptions("stage", ""); }, required: true },
-      { key: "next_followup", label: "Next follow-up", type: "date" },
       { key: "requirement", label: "Requirement / details", type: "textarea", full: true }
     ];
   }
@@ -177,8 +173,7 @@
     if (String(o.phone || "").replace(/\D/g, "").length < 8) throw new Error("Enter a valid contact number (at least 8 digits).");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(o.email || "").trim())) throw new Error("Enter a valid email.");
     o.email = String(o.email).trim().toLowerCase();
-    o.product_id = o.product_id || null;
-    if (!o.product_id && !o.product_name) throw new Error("Choose a product / system or type its name.");
+    if ("product_id" in o) o.product_id = o.product_id || null;
     return o;
   }
   // product dropdown with "add new product"
