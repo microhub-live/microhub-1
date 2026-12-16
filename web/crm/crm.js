@@ -611,9 +611,7 @@
       var quoted = leads.filter(quoteSent).length;
       M.counts("crm-counts", [
         { label: "Total inquiries", value: leads.length, cls: "g1" },
-        { label: "Quotations sent", value: qcount.sent, cls: "g2" },
-        { label: "Inquiries quoted", value: quoted + " / " + leads.length + (leads.length ? " (" + Math.round(quoted * 100 / leads.length) + "%)" : ""), cls: "g5" },
-        { label: "Live, no quotation yet", value: open.filter(function (l) { return !quoteSent(l); }).length, cls: "g3" },
+        { label: "Inquiries quoted (of " + leads.length + ")", value: quoted, cls: "g2", sub: "Total quotations sent: " + qcount.sent },
         { label: "Live inquiries", value: open.length, cls: "g1" }, { label: "Hot live", value: open.filter(function (l) { return l.temperature === "Hot"; }).length, cls: "g4" },
         { label: "Follow-ups overdue", value: open.filter(function (l) { return l.next_followup && l.next_followup < today; }).length, cls: "g3" },
         { label: "Live pipeline", value: M.money(sum(open)), cls: "g5" },

@@ -319,7 +319,7 @@
   function counts(el, list) {
     if (typeof el === "string") el = $(el);
     el.innerHTML = '<div class="counts">' + list.map(function (c, i) {
-      return '<div class="count ' + (c.cls || "g" + (i % 6 + 1)) + '"><div class="n">' + esc(c.value) + '</div><div class="l">' + esc(c.label) + "</div></div>";
+      return '<div class="count ' + (c.cls || "g" + (i % 6 + 1)) + '"><div class="n">' + esc(c.value) + '</div><div class="l">' + esc(c.label) + "</div>" + (c.sub ? '<div class="s">' + esc(c.sub) + "</div>" : "") + "</div>";
     }).join("") + "</div>";
   }
 

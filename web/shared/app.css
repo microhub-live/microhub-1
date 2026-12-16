@@ -160,3 +160,5 @@ dl.view dd { margin:0; white-space:pre-wrap; word-break:break-word; }
 .chart path.hov { transform:scale(1.04); }
 .chart .legend div[data-i]:hover, .bars .row:hover { background:var(--hover); border-radius:6px; }
 .chart.clickable [data-i], .bars.clickable .row { cursor:pointer; }
+
+.count .s { font-size:12px; opacity:.85; margin-top:4px; }
