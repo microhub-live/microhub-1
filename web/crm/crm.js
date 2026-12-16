@@ -22,7 +22,7 @@
     source: "＋ Add new source…", interest: "＋ Add new option…", temperature: "＋ Add new lead type…", stage: "＋ Add new stage…",
     model: "＋ Add new model…", fixture_type: "＋ Add new type…", cavity: "＋ Add new option…", qcode: "＋ Add new code…" };
   var FALLBACK = { source: SOURCES, interest: ["Product", "System"], temperature: TEMPS, stage: STAGES,
-    fixture_type: ["Manual", "Semi automatic", "Full automatic"], cavity: ["Single cavity", "Dual cavity", "3 cavity", "4 cavity"] };
+    fixture_type: ["Toggle", "PSM", "Test Bench"], cavity: ["Single cavity", "Dual cavity", "3 cavity", "4 cavity"] };
   // active names of a list (falls back to the built-in list until the table is loaded)
   function names(kind) {
     var l = listOf(kind).filter(function (p) { return p.active; }).map(function (p) { return p.name; });
@@ -37,7 +37,8 @@
     var names = listOf(kind).filter(function (p) { return p.active; }).map(function (p) { return p.name; });
     if (!names.length && FALLBACK[kind]) names = FALLBACK[kind].slice();
     if (current && names.indexOf(current) < 0) names.unshift(current);
-    return names.map(function (n) { return { value: n, label: n }; }).concat(canEditPeople() ? [{ value: ADD, label: ADD_LABEL[kind] }] : []);
+    var det = {}; if (kind === "qcode") listOf(kind).forEach(function (p) { if (p.detail) det[p.name] = p.detail; });
+    return names.map(function (n) { return { value: n, label: det[n] ? n + " – " + det[n] : n }; }).concat(canEditPeople() ? [{ value: ADD, label: ADD_LABEL[kind] }] : []);
   }
   function peopleOptions(current) { return listOptions("engineer", current); }
   var canEditPeople = function () { return A.canWrite() && (A.hasTab("new") || A.hasTab("leads")); };
@@ -122,7 +123,27 @@
   }
   function expected(l) { return M.num(l.approx_value) * winChance(l) / 100; }
   function loadProducts() { return M.all("crm_products", { order: "name" }).then(function (r) { products = r; return r; }); }
-  function loadLeads() { return M.all("crm_leads", { order: "lead_date", asc: false }).then(function (r) { leads = r; return r; }); }
+  function loadLeads() {
+    return Promise.all([M.all("crm_leads", { order: "lead_date", asc: false }), loadQStat()]).then(function (r) { leads = r[0]; return leads; });
+  }
+  /* quotation status per lead: sent (green) / not sent (orange) */
+  var qstat = {}, qcount = { all: 0, sent: 0 };
+  function loadQStat() {
+    return M.all("crm_quotations", { select: "lead_id,status" }).then(function (qs) {
+      qstat = {}; qcount = { all: qs.length, sent: 0 };
+      qs.forEach(function (q) {
+        var s = qstat[q.lead_id] || (qstat[q.lead_id] = { n: 0, sent: 0 });
+        s.n++; if (q.status !== "Draft") { s.sent++; qcount.sent++; }
+      });
+    }).catch(function () { qstat = {}; qcount = { all: 0, sent: 0 }; });
+  }
+  function quoteSent(l) { var s = qstat[l.id]; return !!(s && s.sent); }
+  function qLabel(l) { return quoteSent(l) ? "Quotation sent" : "Quotation not sent"; }
+  function qPill(l) {
+    var s = qstat[l.id];
+    if (s && s.sent) return '<span class="pill qs-sent">Sent' + (s.sent > 1 ? " (" + s.sent + ")" : "") + "</span>";
+    return '<span class="pill qs-pend">' + (s && s.n ? "Draft only" : "Not sent") + "</span>";
+  }
   function productName(l) { return l.product_name || ""; }
   function inBand(v, band) { var p = band.split("-"); v = M.num(v); return v >= +p[0] && (p[1] === "" || v < +p[1]); }
   var canLeads = function () { return A.canWrite() && A.hasTab("leads"); };
@@ -227,7 +248,7 @@
       if (!qs.length && canLeads()) { quoteForm(l, null); return; }
       M.openModal("<h2>Quotations · " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " · " + esc(l.contact_name || "") + " · engineer " + esc(l.handled_by || "-") + '</div><div id="ql-t"></div>' +
         '<div class="foot">' + (canLeads() ? '<button class="btn pri" id="ql-new">+ New quotation</button>' : "") + '<button class="btn" id="ql-close">Close</button></div>', { wide: true, noFocus: true });
-      $("ql-close").onclick = M.closeModal;
+      $("ql-close").onclick = function () { M.closeModal(); if (A.cur === "leads") ctxReload(); };
       if ($("ql-new")) $("ql-new").onclick = function () { quoteForm(l, null); };
       M.table($("ql-t"), {
         columns: [{ key: "quote_no", label: "No." }, { key: "created_at", label: "Date", fmt: function (q) { return esc(M.fmtDate(q.created_at)); } },
@@ -266,7 +287,55 @@
         }).catch(function (e) { $("po-err").textContent = M.msg(e); b.disabled = false; });
     };
   }
+  /* model selection guide (Toggle TC51 / TC71, PSM100-300): PCB L x W must fit inside D x E,
+     max component height R above the TC51 limit (25 mm) moves to TC71 */
+  var guide = null;
+  function loadGuide() { return M.all("crm_model_guide", { order: "sort" }).then(function (r) { guide = r; return r; }).catch(function () { guide = []; return guide; }); }
+  function suggestModel(type, L, W, H) {
+    var rows = (guide || []).filter(function (g) { return g.active && String(g.family).toLowerCase() === String(type || "").toLowerCase(); });
+    if (!rows.length) return null;
+    if (!L || !W) return { need: "Enter the PCB length and width to pick the " + type + " model." };
+    var big = Math.max(L, W), small = Math.min(L, W), h = H || 0;
+    var fit = rows.filter(function (g) {
+      var gd = Math.max(M.num(g.max_d), M.num(g.max_e)), ge = Math.min(M.num(g.max_d), M.num(g.max_e));
+      return big <= gd && small <= ge && (g.max_h == null || g.max_h === "" || h <= M.num(g.max_h));
+    }).sort(function (a, b) { return M.num(a.max_d) * M.num(a.max_e) - M.num(b.max_d) * M.num(b.max_e) || (a.max_h == null ? 1e9 : +a.max_h) - (b.max_h == null ? 1e9 : +b.max_h) || (a.sort || 0) - (b.sort || 0); });
+    if (!fit.length) return { none: "PCB " + L + " x " + W + " mm" + (h ? ", height " + h + " mm" : "") + " is bigger than every standard " + type + " model – custom design needed." };
+    return { g: fit[0] };
+  }
+  function guideModal(after) {
+    var can = A.isAdmin ? A.isAdmin() : A.canDelete();
+    loadGuide().then(function () {
+      var rows = guide.slice();
+      var draw = function () {
+        M.openModal('<h2>Model selection guide</h2><p class="hint">The quotation picks the smallest model of the chosen fixture type whose D x E holds the PCB (either way round) and whose height limit (R) covers the max. component height. Empty height = no limit (TC71 is used when R is above 25 mm). All sizes in mm.</p>' +
+          '<div class="wrap"><table><thead><tr><th>Fixture type</th><th>Model</th><th class="num">D</th><th class="num">E</th><th class="num">Max height R</th><th>Fixture size / note</th><th>Active</th></tr></thead><tbody>' + rows.map(function (g, i) {
+            var inp = function (k, w, t) { return can ? '<input data-g="' + i + '" data-k="' + k + '" type="' + (t || "text") + '" value="' + esc(g[k] == null ? "" : g[k]) + '" style="width:' + w + 'px">' : esc(g[k] == null ? "–" : g[k]); };
+            return "<tr><td>" + inp("family", 90) + "</td><td>" + inp("model", 110) + '</td><td class="num">' + inp("max_d", 60, "number") + '</td><td class="num">' + inp("max_e", 60, "number") + '</td><td class="num">' + inp("max_h", 60, "number") + "</td><td>" + inp("dims", 220) + "</td><td>" +
+              (can ? '<input type="checkbox" data-g="' + i + '" data-k="active"' + (g.active ? " checked" : "") + ">" : g.active ? "Yes" : "No") + "</td></tr>";
+          }).join("") + "</tbody></table></div>" +
+          '<div class="err" id="gd-err"></div><div class="foot">' + (can ? '<button class="btn" id="gd-add">+ Add model</button><button class="btn pri" id="gd-save">Save</button>' : "") + '<button class="btn" id="gd-close">Close</button></div>', { wide: true, noFocus: true });
+        $("gd-close").onclick = function () { if (after) after(); else M.closeModal(); };
+        if (!can) return;
+        document.querySelectorAll("[data-g]").forEach(function (x) { x.oninput = x.onchange = function () { rows[+x.dataset.g][x.dataset.k] = x.type === "checkbox" ? x.checked : x.value; }; });
+        $("gd-add").onclick = function () { rows.push({ family: "", model: "", max_d: "", max_e: "", max_h: "", dims: "", active: true, sort: rows.length + 1 }); draw(); };
+        $("gd-save").onclick = function () {
+          var b = this; b.disabled = true;
+          var bad = rows.filter(function (g) { return g.family || g.model; }).filter(function (g) { return !g.family || !g.model || !M.num(g.max_d) || !M.num(g.max_e); });
+          if (bad.length) { $("gd-err").textContent = "Every model needs fixture type, model, D and E."; b.disabled = false; return; }
+          Promise.all(rows.filter(function (g) { return g.family && g.model; }).map(function (g, i) {
+            var o = { family: String(g.family).trim(), model: String(g.model).trim(), max_d: M.num(g.max_d), max_e: M.num(g.max_e), max_h: g.max_h === "" || g.max_h == null ? null : M.num(g.max_h), dims: g.dims || null, active: !!g.active, sort: g.sort || i + 1 };
+            return g.id ? M.update("crm_model_guide", g.id, o) : M.insert("crm_model_guide", o).then(function () { return addItem("model", o.model); });
+          })).then(loadGuide).then(function () { M.toast("Model guide saved."); if (after) after(); else M.closeModal(); })
+            .catch(function (e) { $("gd-err").textContent = M.msg(e); b.disabled = false; });
+        };
+      };
+      draw();
+    });
+  }
+  function codeDetail(code) { var p = listOf("qcode").filter(function (x) { return x.name === code; })[0]; return p && p.detail || ""; }
   function quoteForm(l, q) {
+    if (guide === null) { loadGuide().then(function () { quoteForm(l, q); }); return; }
     q = q || {};
     var ro = q.status === "Won" || q.status === "Lost" || !canLeads();
     var lines = (q.lines || []).map(function (x) { return Object.assign({}, x); });
@@ -279,7 +348,8 @@
     };
     M.openModal("<h2>" + (q.id ? "Quotation " + esc(q.quote_no) : "New quotation") + " · " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " · " + esc(l.contact_name || "") + " · " + esc(l.country || "") + " · engineer " + esc(l.handled_by || "-") + (q.status ? " · " + q.status : "") + "</div>" +
       '<div class="qform">' +
-      '<h3>1. Fixture</h3><div class="fgrid">' + sel("model", "Model number") + sel("fixture_type", "Type") + sel("cavities", "Cavities") + "</div>" +
+      '<h3>1. Fixture</h3><div class="fgrid">' + sel("fixture_type", "Fixture type") + sel("model", "Model number") + sel("cavities", "Cavities") + "</div>" +
+        '<div class="mguide" id="q-mg"></div>' +
       '<h3>2. PCB details</h3><div class="fgrid">' + num("pcb_length", "PCB length", q.pcb_length, "mm") + num("pcb_width", "PCB width", q.pcb_width, "mm") + num("pcb_thickness", "PCB thickness", q.pcb_thickness, "mm") +
         num("max_comp_height", "Max. component height", q.max_comp_height, "mm") + num("test_points", "Total test points", q.test_points) + "</div>" +
       '<h3>3. Test point location</h3><div class="tpbox">' + tp("top", "Top") + "<br>" + tp("bottom", "Bottom") + "<br>" + tp("side", "Side access") + "</div>" +
@@ -299,9 +369,35 @@
     var hintWire = function () {
       var t = $("q-fixture_type").value;
       if ((t === "Semi automatic" || t === "Full automatic") && !$("q-wiring").value) $("q-wiring").value = "Wired";
-      $("q-wire-hint").textContent = t === "Manual" ? "Manual fixture: choose wired by Microhub or open wires." : t ? "Semi / full automatic fixtures are wired by default." : "";
+      $("q-wire-hint").textContent = t === "Semi automatic" || t === "Full automatic" ? "Semi / full automatic fixtures are wired by default." : t ? "Choose wired by Microhub or open wires." : "";
     };
     $("q-fixture_type").addEventListener("change", hintWire); hintWire();
+    // automatic model from the selection guide (the person can still choose another model)
+    var autoModel = null;
+    var setModel = function (name) {
+      var m = $("q-model");
+      if (![].some.call(m.options, function (o) { return o.value === name; })) { var o = document.createElement("option"); o.value = o.textContent = name; m.insertBefore(o, m.options[1] || null); }
+      m.value = name;
+    };
+    var pickModel = function () {
+      if (ro) return;
+      var t = $("q-fixture_type").value, n = function (id) { var x = $("q-" + id).value; return x === "" ? 0 : +x; };
+      var r = suggestModel(t, n("pcb_length"), n("pcb_width"), n("max_comp_height"));
+      var box = $("q-mg");
+      if (!r) { box.innerHTML = t && t !== ADD ? "" : '<span class="hint">Choose the fixture type – Toggle and PSM models are picked automatically from the PCB size.</span>'; return; }
+      if (r.need || r.none) { box.innerHTML = '<span class="' + (r.none ? "mg-warn" : "hint") + '">' + esc(r.need || r.none) + '</span> <a href="#" id="q-gd">Model guide</a>'; }
+      else {
+        var g = r.g, cur = $("q-model").value;
+        if (!cur || cur === autoModel || cur === ADD) { setModel(g.model); autoModel = g.model; }
+        box.innerHTML = '✔ Suggested model <b>' + esc(g.model) + "</b> – PCB up to " + esc(g.max_d) + " x " + esc(g.max_e) + " mm" + (g.max_h != null && g.max_h !== "" ? ", component height up to " + esc(g.max_h) + " mm" : "") +
+          (g.dims ? " · " + esc(g.dims) : "") + ($("q-model").value !== g.model ? ' <span class="mg-warn">(you chose ' + esc($("q-model").value) + ")</span>" : "") + ' · <a href="#" id="q-gd">Model guide</a>';
+      }
+      if ($("q-gd")) $("q-gd").onclick = function (e) { e.preventDefault(); guideModal(function () { quoteForm(l, Object.assign({}, q, readLoose())); }); };
+    };
+    ["pcb_length", "pcb_width", "max_comp_height"].forEach(function (k) { $("q-" + k).addEventListener("input", pickModel); });
+    $("q-fixture_type").addEventListener("change", pickModel);
+    $("q-model").addEventListener("change", pickModel);
+    if (q.model) autoModel = null;
     ["top", "bottom", "side"].forEach(function (k) { $("q-has-" + k).onchange = function () { $("q-tp-" + k).style.display = this.checked ? "" : "none"; }; });
     $("q-high_amp").value = q.high_amp ? "yes" : "no";
     var drawPins = function () {
@@ -327,7 +423,13 @@
       lines.forEach(function (x, i) {
         var s0 = $("q-lines").querySelector('select[data-l="' + i + '"]'); s0.id = "q-code-" + i;
         wireList("q-", "code-" + i, "qcode", x.code || null, null);
-        $("q-code-" + i).addEventListener("change", function () { if (this.value && this.value !== ADD) lines[i].code = this.value; });
+        $("q-code-" + i).addEventListener("change", function () {
+          if (!this.value || this.value === ADD) return;
+          var prevDet = codeDetail(lines[i].code);
+          lines[i].code = this.value;
+          var inp = $("q-lines").querySelector('input[data-l="' + i + '"][data-k="description"]');
+          if (!lines[i].description || lines[i].description === prevDet) { lines[i].description = codeDetail(this.value); inp.value = lines[i].description; }
+        });
       });
       $("q-lines").oninput = function (e) {
         var t = e.target; if (t.dataset.l == null || t.tagName === "SELECT") return;
@@ -340,7 +442,14 @@
         if (e.target.id === "q-line-add") { lines.push({ code: "", description: "", qty: 1, cost: "" }); drawLines(); }
       };
     };
-    drawLines();
+    drawLines(); pickModel();
+    var readLoose = function () {
+      var v = function (id) { var x = $("q-" + id).value; return x === "" ? null : +x; };
+      return { model: $("q-model").value !== ADD ? $("q-model").value : q.model, fixture_type: $("q-fixture_type").value, cavities: $("q-cavities").value,
+        pcb_length: v("pcb_length"), pcb_width: v("pcb_width"), pcb_thickness: v("pcb_thickness"), max_comp_height: v("max_comp_height"), test_points: v("test_points"),
+        wiring: $("q-wiring").value, mech_addons: $("q-mech").value, elec_addons: $("q-elec").value, notes: $("q-notes").value, lines: lines, high_amp: $("q-high_amp").value === "yes", high_amp_pins: pins,
+        tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null };
+    };
     if (ro) document.querySelectorAll(".qform input, .qform select, .qform textarea").forEach(function (x) { x.disabled = true; });
     $("q-back").onclick = function () { quoteList(l); };
     if ($("q-pdf")) $("q-pdf").onclick = function () { quotePdf(l, q); };
@@ -353,8 +462,9 @@
         high_amp_pins: $("q-high_amp").value === "yes" ? pins.filter(function (p) { return p.amps || p.qty || p.type; }).map(function (p) { return { amps: M.num(p.amps), qty: M.num(p.qty), type: p.type || "" }; }) : [],
         mech_addons: $("q-mech").value.trim(), elec_addons: $("q-elec").value.trim(), notes: $("q-notes").value.trim(),
         lines: lines.filter(function (x) { return x.code || M.num(x.cost); }).map(function (x) { return { code: x.code || "", description: x.description || "", qty: M.num(x.qty) || 1, cost: M.num(x.cost) }; }) };
-      ["model", "fixture_type", "cavities"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose the " + { model: "model number", fixture_type: "type", cavities: "cavities" }[k] + "."); });
+      if (!o.fixture_type || o.fixture_type === ADD) throw new Error("Choose the fixture type.");
       if (!o.pcb_length || !o.pcb_width) throw new Error("Enter the PCB length and width.");
+      ["model", "cavities"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose the " + { model: "model number", cavities: "cavities" }[k] + "."); });
       if (o.tp_top == null && o.tp_bottom == null && o.tp_side == null) throw new Error("Tick where the test points are (top / bottom / side).");
       if (!o.wiring) throw new Error("Choose the wiring.");
       if (o.high_amp && !o.high_amp_pins.length) throw new Error("Enter the high ampere pins (ampere and number of pins).");
@@ -486,6 +596,7 @@
       el.innerHTML = '<div id="crm-counts"></div>' +
         '<div class="card"><h3>🎯 Inquiries worth working on now</h3><p class="hint" style="margin-top:0">Live inquiries ranked by value × chance to win (chance comes from the stage, raised for Hot and lowered for Cold). Click a row to open it.</p><div id="c-focus"></div></div>' +
         '<div class="grid gap">' +
+        '<div class="card"><h3>Quotation sent vs inquiries</h3><div id="c-quote"></div></div>' +
         '<div class="card"><h3>Inquiries by sales person</h3><div id="c-sales"></div></div>' +
         '<div class="card"><h3>Live inquiries per engineer (load)</h3><div id="c-eng"></div></div>' +
         '<div class="card"><h3>All inquiries by engineer</h3><div id="c-eng-all"></div></div>' +
@@ -497,7 +608,12 @@
         '<div class="card gap"><h3>👷 Engineer workload &amp; performance</h3><div id="c-engp"></div></div>' +
         '<div class="card gap"><h3>🤝 Sales person performance</h3><div id="c-salesp"></div></div>' +
         '<div class="card gap"><h3>Follow-ups due (' + due.length + ")</h3><div id=\"c-due\"></div></div>";
+      var quoted = leads.filter(quoteSent).length;
       M.counts("crm-counts", [
+        { label: "Total inquiries", value: leads.length, cls: "g1" },
+        { label: "Quotations sent", value: qcount.sent, cls: "g2" },
+        { label: "Inquiries quoted", value: quoted + " / " + leads.length + (leads.length ? " (" + Math.round(quoted * 100 / leads.length) + "%)" : ""), cls: "g5" },
+        { label: "Live, no quotation yet", value: open.filter(function (l) { return !quoteSent(l); }).length, cls: "g3" },
         { label: "Live inquiries", value: open.length, cls: "g1" }, { label: "Hot live", value: open.filter(function (l) { return l.temperature === "Hot"; }).length, cls: "g4" },
         { label: "Follow-ups overdue", value: open.filter(function (l) { return l.next_followup && l.next_followup < today; }).length, cls: "g3" },
         { label: "Live pipeline", value: M.money(sum(open)), cls: "g5" },
@@ -507,6 +623,7 @@
         columns: [{ key: "lead_no", label: "Lead" }, { key: "company", label: "Company" }, { key: "country", label: "Country" },
           { key: "handled_by", label: "Engineer" }, { key: "sales_person", label: "Sales person" },
           { key: "approx_value", label: "Value", num: true, fmt: function (l) { return M.money(l.approx_value); } },
+          { key: "qstat", label: "Quotation", fmt: qPill },
           { key: "chance", label: "Chance", num: true, fmt: function (l) { return winChance(l) + "%"; }, sort: winChance },
           { key: "why", label: "Why now", fmt: function (l) {
             var c = [];
@@ -519,7 +636,7 @@
         actions: function () { return M.actBtn("view", "Open"); }, on: { view: function (l) { openLead(l); } }
       });
       var group = function (rows, key) { return M.groupSum(rows, function (l) { return l[key] || "(not set)"; }); };
-      var keyOf = function (key) { return function (l) { return key === "product" ? productName(l) || "(not set)" : l[key] || "(not set)"; }; };
+      var keyOf = function (key) { return function (l) { return key === "product" ? productName(l) || "(not set)" : key === "qstat" ? qLabel(l) : l[key] || "(not set)"; }; };
       // hover: numbers behind a slice; click: the leads in it
       var seg = function (rows, key, title, extra) {
         var kf = keyOf(key);
@@ -533,6 +650,7 @@
           onClick: function (label) { leadList(title + ": " + label, rows.filter(function (x) { return kf(x) === label; })); }
         }, extra || {});
       };
+      M.pie("c-quote", M.groupSum(leads, qLabel), seg(leads, "qstat", "Inquiries", { donut: true, centerLabel: "inquiries", colors: { "Quotation sent": "#16a34a", "Quotation not sent": "#f97316" } }));
       M.pie("c-sales", group(leads, "sales_person"), seg(leads, "sales_person", "Sales person", { donut: true, centerLabel: "inquiries" }));
       M.bars("c-eng", group(open, "handled_by"), seg(open, "handled_by", "Live inquiries of engineer"));
       M.pie("c-eng-all", group(leads, "handled_by"), seg(leads, "handled_by", "Engineer"));
@@ -625,7 +743,8 @@
           { key: "temperature", label: "Type", options: function (rows) { return M.uniq(names("temperature").concat(rows.map(function (l) { return l.temperature; }))); } },
           { key: "source", label: "Source", options: function (rows) { return M.uniq(names("source").concat(rows.map(function (l) { return l.source; }))); } },
           { key: "stage", label: "Stage", options: function (rows) { return M.uniq(names("stage").concat(rows.map(function (l) { return l.stage; }))); } },
-          { key: "interest", label: "Product/System", options: function (rows) { return M.uniq(names("interest").concat(rows.map(function (l) { return l.interest; }))); } }],
+          { key: "interest", label: "Product/System", options: function (rows) { return M.uniq(names("interest").concat(rows.map(function (l) { return l.interest; }))); } },
+          { key: "qstat", label: "Quotation", options: ["Quotation sent", "Quotation not sent"], match: function (l, v) { return qLabel(l) === v; } }],
         columns: [
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
@@ -635,6 +754,7 @@
           { key: "approx_value", label: "Approx. cost", num: true, fmt: function (l) { return M.money(l.approx_value); }, text: function (l) { return M.num(l.approx_value); } },
           { key: "temperature", label: "Type", fmt: function (l) { return M.pill(l.temperature, TEMP_KIND[l.temperature]); } },
           { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } },
+          { key: "qstat", label: "Quotation", fmt: qPill, text: function (l) { return quoteSent(l) ? "Sent" : "Not sent"; }, sort: function (l) { return quoteSent(l) ? 1 : 0; } },
           { key: "next_followup", label: "Follow-up", fmt: function (l) { return esc(M.fmtDate(l.next_followup)); }, text: function (l) { return l.next_followup || ""; } }],
         summary: function (rows) {
           var tot = rows.reduce(function (s, l) { return s + M.num(l.approx_value); }, 0);
@@ -648,7 +768,7 @@
         },
         afterForm: function (r) { wireLists("cf-", r); wireProductSelect("cf-", r ? r.product_id : null); wireProductPick("cf-"); },
         toolbar: canEditPeople() ? function (tb) { tb.innerHTML = '<button class="btn" id="ld-people">✎ Edit dropdown lists</button> '; $("ld-people").onclick = function () { peopleModal(); }; } : null,
-        extraActions: function () { return (canLeads() ? M.actBtn("upd", "+ Update") : "") + M.actBtn("quote", "📄 Quotation"); },
+        extraActions: function (l) { return (canLeads() ? M.actBtn("upd", "+ Update") : "") + (quoteSent(l) ? M.actBtn("quote", "📄 Quotation ✔", "qsent") : M.actBtn("quote", "📄 Quotation", "qpend")); },
         on: { upd: function (l) { updateModal(l, function () { ctxReload(); }); }, quote: function (l) { quoteList(l); } }
       }).then(function (ctx) { ctxReload = ctx.reload; });
     });
