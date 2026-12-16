@@ -16,10 +16,13 @@
   var products = [], leads = [], people = [];
   var ADD = "__add__";
   // editable dropdown lists (one table, by kind); old leads keep whatever they had
-  var KINDS = { engineer: "Inquiry handling engineer", sales: "Sales person", country: "Country", company: "Company", source: "Lead came from", interest: "Inquiry is for", temperature: "Lead type", stage: "Stage" };
+  var KINDS = { engineer: "Inquiry handling engineer", sales: "Sales person", country: "Country", company: "Company", source: "Lead came from", interest: "Inquiry is for", temperature: "Lead type", stage: "Stage",
+    model: "Model number", fixture_type: "Fixture type", cavity: "Cavities", qcode: "Microhub code" };
   var ADD_LABEL = { engineer: "＋ Add new engineer…", sales: "＋ Add new sales person…", country: "＋ Add new country…", company: "＋ Add new company…",
-    source: "＋ Add new source…", interest: "＋ Add new option…", temperature: "＋ Add new lead type…", stage: "＋ Add new stage…" };
-  var FALLBACK = { source: SOURCES, interest: ["Product", "System"], temperature: TEMPS, stage: STAGES };
+    source: "＋ Add new source…", interest: "＋ Add new option…", temperature: "＋ Add new lead type…", stage: "＋ Add new stage…",
+    model: "＋ Add new model…", fixture_type: "＋ Add new type…", cavity: "＋ Add new option…", qcode: "＋ Add new code…" };
+  var FALLBACK = { source: SOURCES, interest: ["Product", "System"], temperature: TEMPS, stage: STAGES,
+    fixture_type: ["Manual", "Semi automatic", "Full automatic"], cavity: ["Single cavity", "Dual cavity", "3 cavity", "4 cavity"] };
   // active names of a list (falls back to the built-in list until the table is loaded)
   function names(kind) {
     var l = listOf(kind).filter(function (p) { return p.active; }).map(function (p) { return p.name; });
@@ -203,11 +206,205 @@
        ["Approx. cost", M.money(l.approx_value)], ["Lead type", l.temperature], ["Stage", l.stage],
        ["Next follow-up", M.fmtDate(l.next_followup)], ["Requirement", l.requirement], ["Created", M.fmtDateTime(l.created_at) + " by " + l.created_by]]
         .map(function (x) { return "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1] || "") + "</dd>"; }).join("") + "</dl>" +
+      '<h3 style="margin:16px 0 4px">Quotations</h3><div id="crm-quotes"><div class="hint">Loading…</div></div>' +
       '<h3 style="margin:16px 0 4px">Conversation updates</h3>' +
       (canLeads() ? '<button class="btn sm pri" id="crm-addupd">+ Add update</button>' : "") +
       '<div class="timeline" id="crm-tl"><div class="hint">Loading…</div></div>';
   }
+  /* ---------- quotations ---------- */
+  var Q_STATUS_KIND = { Draft: "", Sent: "info", Won: "ok", Lost: "bad" };
+  function loadQuotes(leadId) { return M.sb.from("crm_quotations").select("*").eq("lead_id", leadId).order("created_at", { ascending: false }).then(function (r) { if (r.error) throw r.error; return r.data || []; }); }
+  function quoteSummaryHtml(qs) {
+    if (!qs.length) return '<div class="hint">No quotation yet.</div>';
+    return '<div class="wrap"><table><thead><tr><th>No.</th><th>Date</th><th>Model / type</th><th class="num">Total</th><th>Status</th><th>Project</th></tr></thead><tbody>' + qs.map(function (q) {
+      return "<tr><td>" + esc(q.quote_no) + "</td><td>" + esc(M.fmtDate(q.created_at)) + "</td><td>" + esc([q.model, q.fixture_type].filter(Boolean).join(" · ")) + '</td><td class="num">' + M.money(q.total) + "</td><td>" + M.pill(q.status, Q_STATUS_KIND[q.status]) +
+        "</td><td>" + (q.project_code ? "<b>" + esc(q.project_code) + "</b> (PO " + esc(q.po_number) + ")" : "") + "</td></tr>";
+    }).join("") + "</tbody></table></div>";
+  }
+  // list of quotations for one lead, with New / Open / PDF / PO received / Lost
+  function quoteList(l) {
+    loadPeople().then(function () { return loadQuotes(l.id); }).then(function (qs) {
+      if (!qs.length && canLeads()) { quoteForm(l, null); return; }
+      M.openModal("<h2>Quotations · " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " · " + esc(l.contact_name || "") + " · engineer " + esc(l.handled_by || "-") + '</div><div id="ql-t"></div>' +
+        '<div class="foot">' + (canLeads() ? '<button class="btn pri" id="ql-new">+ New quotation</button>' : "") + '<button class="btn" id="ql-close">Close</button></div>', { wide: true, noFocus: true });
+      $("ql-close").onclick = M.closeModal;
+      if ($("ql-new")) $("ql-new").onclick = function () { quoteForm(l, null); };
+      M.table($("ql-t"), {
+        columns: [{ key: "quote_no", label: "No." }, { key: "created_at", label: "Date", fmt: function (q) { return esc(M.fmtDate(q.created_at)); } },
+          { key: "model", label: "Model" }, { key: "fixture_type", label: "Type" },
+          { key: "total", label: "Total", num: true, fmt: function (q) { return M.money(q.total); } },
+          { key: "status", label: "Status", fmt: function (q) { return M.pill(q.status, Q_STATUS_KIND[q.status]); } },
+          { key: "project_code", label: "Project", fmt: function (q) { return q.project_code ? "<b>" + esc(q.project_code) + "</b><div class=\"hint\">PO " + esc(q.po_number) + "</div>" : ""; } }],
+        rows: qs, empty: "No quotations.",
+        actions: function (q) {
+          var w = canLeads() && q.status !== "Won" && q.status !== "Lost";
+          return M.actBtn("open", w ? "Edit" : "View") + M.actBtn("pdf", "PDF") + (w ? M.actBtn("po", "✔ PO received", "pri") + M.actBtn("lost", "Lost") : "");
+        },
+        on: {
+          open: function (q) { quoteForm(l, q); }, pdf: function (q) { quotePdf(l, q); },
+          po: function (q) { poModal(l, q); },
+          lost: function (q) { if (!confirm("Mark " + q.quote_no + " as lost?")) return; M.update("crm_quotations", q.id, { status: "Lost" }).then(function () { quoteList(l); }).catch(function (e) { M.toast(M.msg(e), true); }); }
+        }
+      });
+    }).catch(function (e) { M.toast(M.msg(e), true); });
+  }
+  function poModal(l, q) {
+    M.openModal("<h2>PO received · " + esc(q.quote_no) + '</h2><div class="sub">' + esc(l.company) + " · " + M.money(q.total) + '</div>' +
+      '<p class="hint">Saving gives this order the next project code and creates the project for <b>' + esc(l.handled_by || "the engineer") + '</b> in Project Management. The lead becomes Won.</p>' +
+      M.formHtml([{ key: "po", label: "PO number / order ID", required: true }, { key: "po_date", label: "PO date", type: "date", "default": M.today() }, { key: "target", label: "Delivery target date", type: "date" }], {}, "po-") +
+      '<div class="err" id="po-err"></div><div class="foot"><button class="btn" id="po-cancel">Cancel</button><button class="btn pri" id="po-ok">Create project</button></div>', { wide: false });
+    $("po-cancel").onclick = function () { quoteList(l); };
+    $("po-ok").onclick = function () {
+      var b = this, po = $("po-po").value.trim();
+      if (!po) { $("po-err").textContent = "Enter the PO number."; return; }
+      b.disabled = true;
+      M.rpc("crm_quote_to_project", { p_quote: q.id, p_po: po, p_po_date: $("po-po_date").value || null, p_target: $("po-target").value || null })
+        .then(function (code) {
+          M.openModal('<h2>✔ Project created</h2><p style="font-size:18px">Project code <b>' + esc(code) + "</b> is assigned to PO " + esc(po) + ".</p><p class=\"hint\">It now appears in Project Management under " + esc(l.handled_by || "the engineer") + ".</p>" +
+            '<div class="foot"><a class="btn" href="/projects/" target="_blank">Open Project Management</a><button class="btn pri" id="po-done">Done</button></div>');
+          $("po-done").onclick = function () { M.closeModal(); A.show(A.cur, true); };
+        }).catch(function (e) { $("po-err").textContent = M.msg(e); b.disabled = false; });
+    };
+  }
+  function quoteForm(l, q) {
+    q = q || {};
+    var ro = q.status === "Won" || q.status === "Lost" || !canLeads();
+    var lines = (q.lines || []).map(function (x) { return Object.assign({}, x); });
+    var pins = (q.high_amp_pins || []).map(function (x) { return Object.assign({}, x); });
+    if (!lines.length) lines.push({ code: "", description: "", qty: 1, cost: "" });
+    var num = function (id, label, v, unit) { return '<div><label for="q-' + id + '">' + esc(label) + (unit ? ' <span class="hint">(' + unit + ")</span>" : "") + '</label><input type="number" step="any" min="0" id="q-' + id + '" value="' + (v == null ? "" : esc(v)) + '"></div>'; };
+    var sel = function (id, label) { return '<div><label for="q-' + id + '">' + esc(label) + ' <span class="req">*</span></label><select id="q-' + id + '"></select></div>'; };
+    var tp = function (k, label) {
+      var v = q["tp_" + k]; return '<label class="chk" style="margin-right:14px"><input type="checkbox" id="q-has-' + k + '"' + (v != null ? " checked" : "") + "> " + label + '</label><input type="number" min="0" id="q-tp-' + k + '" placeholder="no. of points" style="width:130px;' + (v != null ? "" : "display:none") + '" value="' + (v == null ? "" : v) + '">';
+    };
+    M.openModal("<h2>" + (q.id ? "Quotation " + esc(q.quote_no) : "New quotation") + " · " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " · " + esc(l.contact_name || "") + " · " + esc(l.country || "") + " · engineer " + esc(l.handled_by || "-") + (q.status ? " · " + q.status : "") + "</div>" +
+      '<div class="qform">' +
+      '<h3>1. Fixture</h3><div class="fgrid">' + sel("model", "Model number") + sel("fixture_type", "Type") + sel("cavities", "Cavities") + "</div>" +
+      '<h3>2. PCB details</h3><div class="fgrid">' + num("pcb_length", "PCB length", q.pcb_length, "mm") + num("pcb_width", "PCB width", q.pcb_width, "mm") + num("pcb_thickness", "PCB thickness", q.pcb_thickness, "mm") +
+        num("max_comp_height", "Max. component height", q.max_comp_height, "mm") + num("test_points", "Total test points", q.test_points) + "</div>" +
+      '<h3>3. Test point location</h3><div class="tpbox">' + tp("top", "Top") + "<br>" + tp("bottom", "Bottom") + "<br>" + tp("side", "Side access") + "</div>" +
+      '<h3>4. Wiring</h3><div class="fgrid"><div><label for="q-wiring">Wiring</label><select id="q-wiring"><option value="">Select…</option><option>Wired</option><option>Open wires</option><option>No wiring</option></select><div class="hint" id="q-wire-hint"></div></div></div>' +
+      '<h3>5. High ampere pogo pins</h3><div class="fgrid"><div><label for="q-high_amp">High ampere pins?</label><select id="q-high_amp"><option value="no">No</option><option value="yes">Yes</option></select></div></div>' +
+        '<div id="q-pins"></div>' +
+      '<h3>6. Add-ons</h3><div class="fgrid"><div class="full"><label for="q-mech">Mechanical add-ons</label><textarea id="q-mech" rows="3">' + esc(q.mech_addons || "") + '</textarea></div>' +
+        '<div class="full"><label for="q-elec">Electrical add-ons</label><textarea id="q-elec" rows="3">' + esc(q.elec_addons || "") + "</textarea></div></div>" +
+      '<h3>7. Microhub codes and cost</h3><div id="q-lines"></div>' +
+      '<div class="fgrid"><div class="full"><label for="q-notes">Notes for the quotation person</label><textarea id="q-notes" rows="2">' + esc(q.notes || "") + "</textarea></div></div>" +
+      '</div><div class="err" id="q-err"></div><div class="foot"><button class="btn" id="q-back">← Back</button>' + (q.id ? '<button class="btn" id="q-pdf">PDF</button>' : "") +
+      (ro ? "" : '<button class="btn" id="q-save">Save draft</button><button class="btn pri" id="q-sent">Save &amp; mark sent</button>') + "</div>", { wide: true });
+    wireList("q-", "model", "model", q.model || null, null);
+    wireList("q-", "fixture_type", "fixture_type", q.fixture_type || null, null);
+    wireList("q-", "cavities", "cavity", q.cavities || null, null);
+    $("q-wiring").value = q.wiring || "";
+    var hintWire = function () {
+      var t = $("q-fixture_type").value;
+      if ((t === "Semi automatic" || t === "Full automatic") && !$("q-wiring").value) $("q-wiring").value = "Wired";
+      $("q-wire-hint").textContent = t === "Manual" ? "Manual fixture: choose wired by Microhub or open wires." : t ? "Semi / full automatic fixtures are wired by default." : "";
+    };
+    $("q-fixture_type").addEventListener("change", hintWire); hintWire();
+    ["top", "bottom", "side"].forEach(function (k) { $("q-has-" + k).onchange = function () { $("q-tp-" + k).style.display = this.checked ? "" : "none"; }; });
+    $("q-high_amp").value = q.high_amp ? "yes" : "no";
+    var drawPins = function () {
+      if ($("q-high_amp").value !== "yes") { $("q-pins").innerHTML = ""; return; }
+      if (!pins.length) pins.push({ amps: "", qty: "", type: "" });
+      $("q-pins").innerHTML = '<div class="wrap"><table><thead><tr><th>Ampere rating</th><th>No. of pins</th><th>Pin type / part</th><th></th></tr></thead><tbody>' + pins.map(function (p, i) {
+        return '<tr><td><input type="number" step="any" min="0" data-p="' + i + '" data-k="amps" value="' + esc(p.amps) + '" style="width:110px"></td><td><input type="number" min="0" data-p="' + i + '" data-k="qty" value="' + esc(p.qty) + '" style="width:100px"></td>' +
+          '<td><input type="text" data-p="' + i + '" data-k="type" value="' + esc(p.type) + '" style="width:100%"></td><td><button class="btn sm" data-pdel="' + i + '">×</button></td></tr>';
+      }).join("") + '</tbody></table></div><button class="btn sm" id="q-pin-add">+ Add pin type</button>';
+      $("q-pins").oninput = function (e) { var t = e.target; if (t.dataset.p != null) pins[+t.dataset.p][t.dataset.k] = t.value; };
+      $("q-pins").onclick = function (e) { var d = e.target.closest("button[data-pdel]"); if (d) { pins.splice(+d.dataset.pdel, 1); drawPins(); } if (e.target.id === "q-pin-add") { pins.push({ amps: "", qty: "", type: "" }); drawPins(); } };
+    };
+    $("q-high_amp").onchange = drawPins; drawPins();
+    var total = function () { return lines.reduce(function (s, x) { return s + (M.num(x.qty) || 0) * M.num(x.cost); }, 0); };
+    var drawLines = function () {
+      $("q-lines").innerHTML = '<div class="wrap"><table class="qlines"><thead><tr><th>Microhub code</th><th>Description</th><th class="num">Qty</th><th class="num">Cost (₹)</th><th class="num">Total (₹)</th><th></th></tr></thead><tbody>' + lines.map(function (x, i) {
+        return '<tr><td><select data-l="' + i + '" data-k="code" style="min-width:150px"></select></td><td><input type="text" data-l="' + i + '" data-k="description" value="' + esc(x.description || "") + '" style="width:100%"></td>' +
+          '<td class="num"><input type="number" min="0" step="any" data-l="' + i + '" data-k="qty" value="' + esc(x.qty == null ? 1 : x.qty) + '" style="width:70px"></td>' +
+          '<td class="num"><input type="number" min="0" step="any" data-l="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '" style="width:120px"></td>' +
+          '<td class="num" id="q-lt-' + i + '">' + M.money((M.num(x.qty) || 0) * M.num(x.cost)) + '</td><td><button class="btn sm" data-ldel="' + i + '" title="Remove">×</button></td></tr>';
+      }).join("") + '</tbody><tfoot><tr><td colspan="4" class="num"><b>Grand total</b></td><td class="num"><b id="q-total">' + M.money(total()) + "</b></td><td></td></tr></tfoot></table></div>" +
+        (ro ? "" : '<button class="btn sm" id="q-line-add">+ Add code</button>');
+      lines.forEach(function (x, i) {
+        var s0 = $("q-lines").querySelector('select[data-l="' + i + '"]'); s0.id = "q-code-" + i;
+        wireList("q-", "code-" + i, "qcode", x.code || null, null);
+        $("q-code-" + i).addEventListener("change", function () { if (this.value && this.value !== ADD) lines[i].code = this.value; });
+      });
+      $("q-lines").oninput = function (e) {
+        var t = e.target; if (t.dataset.l == null || t.tagName === "SELECT") return;
+        lines[+t.dataset.l][t.dataset.k] = t.value;
+        $("q-lt-" + t.dataset.l).textContent = M.money((M.num(lines[+t.dataset.l].qty) || 0) * M.num(lines[+t.dataset.l].cost));
+        $("q-total").textContent = M.money(total());
+      };
+      $("q-lines").onclick = function (e) {
+        var d = e.target.closest("button[data-ldel]"); if (d) { lines.splice(+d.dataset.ldel, 1); if (!lines.length) lines.push({ code: "", description: "", qty: 1, cost: "" }); drawLines(); }
+        if (e.target.id === "q-line-add") { lines.push({ code: "", description: "", qty: 1, cost: "" }); drawLines(); }
+      };
+    };
+    drawLines();
+    if (ro) document.querySelectorAll(".qform input, .qform select, .qform textarea").forEach(function (x) { x.disabled = true; });
+    $("q-back").onclick = function () { quoteList(l); };
+    if ($("q-pdf")) $("q-pdf").onclick = function () { quotePdf(l, q); };
+    var read = function () {
+      var v = function (id) { var x = $("q-" + id).value; return x === "" ? null : +x; };
+      var o = { lead_id: l.id, model: $("q-model").value, fixture_type: $("q-fixture_type").value, cavities: $("q-cavities").value,
+        pcb_length: v("pcb_length"), pcb_width: v("pcb_width"), pcb_thickness: v("pcb_thickness"), max_comp_height: v("max_comp_height"), test_points: v("test_points"),
+        tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null,
+        wiring: $("q-wiring").value, high_amp: $("q-high_amp").value === "yes",
+        high_amp_pins: $("q-high_amp").value === "yes" ? pins.filter(function (p) { return p.amps || p.qty || p.type; }).map(function (p) { return { amps: M.num(p.amps), qty: M.num(p.qty), type: p.type || "" }; }) : [],
+        mech_addons: $("q-mech").value.trim(), elec_addons: $("q-elec").value.trim(), notes: $("q-notes").value.trim(),
+        lines: lines.filter(function (x) { return x.code || M.num(x.cost); }).map(function (x) { return { code: x.code || "", description: x.description || "", qty: M.num(x.qty) || 1, cost: M.num(x.cost) }; }) };
+      ["model", "fixture_type", "cavities"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose the " + { model: "model number", fixture_type: "type", cavities: "cavities" }[k] + "."); });
+      if (!o.pcb_length || !o.pcb_width) throw new Error("Enter the PCB length and width.");
+      if (o.tp_top == null && o.tp_bottom == null && o.tp_side == null) throw new Error("Tick where the test points are (top / bottom / side).");
+      if (!o.wiring) throw new Error("Choose the wiring.");
+      if (o.high_amp && !o.high_amp_pins.length) throw new Error("Enter the high ampere pins (ampere and number of pins).");
+      if (o.lines.some(function (x) { return !x.code || x.code === ADD; })) throw new Error("Choose a Microhub code on every cost line.");
+      return o;
+    };
+    var save = function (status) {
+      return function () {
+        var o; try { o = read(); } catch (e) { $("q-err").textContent = M.msg(e); return; }
+        if (status) o.status = status;
+        var b = this; b.disabled = true; $("q-err").textContent = "";
+        (q.id ? M.update("crm_quotations", q.id, o).then(function () { return q.id; }) : M.sb.from("crm_quotations").insert(o).select("id, quote_no").single().then(function (r) { if (r.error) throw r.error; return r.data.id; }))
+          .then(function (id) {
+            if (!q.id && status) return M.update("crm_quotations", id, { status: status });
+          })
+          .then(function () { M.toast(status === "Sent" ? "Quotation saved and marked sent." : "Quotation saved."); quoteList(l); })
+          .catch(function (e) { $("q-err").textContent = M.msg(e); b.disabled = false; });
+      };
+    };
+    if ($("q-save")) $("q-save").onclick = save(null);
+    if ($("q-sent")) $("q-sent").onclick = save("Sent");
+  }
+  function quotePdf(l, q) {
+    var doc = new M.PDFDoc({}), y = 44;
+    doc.text(36, y, "Quotation request " + q.quote_no, { size: 16, bold: true, color: "#1b2236" });
+    doc.text(doc.w - 36, y, "Generated " + M.fmtDateTime(new Date().toISOString()), { size: 8, color: "#888888", align: "right" }); y += 16;
+    doc.text(36, y, l.company + " · " + (l.contact_name || "") + " · " + (l.phone || "") + " · " + (l.email || "") + " · " + (l.country || ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 13;
+    doc.text(36, y, "Lead " + l.lead_no + " · Engineer: " + (l.handled_by || "-") + " · Sales: " + (l.sales_person || "-") + " · Status: " + q.status + (q.project_code ? " · Project " + q.project_code + " (PO " + q.po_number + ")" : ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 18;
+    var tpl = [["Top", q.tp_top], ["Bottom", q.tp_bottom], ["Side", q.tp_side]].filter(function (x) { return x[1] != null; }).map(function (x) { return x[0] + ": " + x[1]; }).join(", ");
+    var f = [["Model number", q.model], ["Type", q.fixture_type], ["Cavities", q.cavities],
+      ["PCB size (L x W)", (q.pcb_length || "-") + " x " + (q.pcb_width || "-") + " mm"], ["PCB thickness", q.pcb_thickness != null ? q.pcb_thickness + " mm" : "-"],
+      ["Total test points", q.test_points != null ? String(q.test_points) : "-"], ["Test point location", tpl || "-"], ["Wiring", q.wiring || "-"],
+      ["High ampere pogo pins", q.high_amp ? (q.high_amp_pins || []).map(function (p) { return p.qty + " pins x " + p.amps + " A" + (p.type ? " (" + p.type + ")" : ""); }).join("; ") : "No"],
+      ["Max. component height", q.max_comp_height != null ? q.max_comp_height + " mm" : "-"], ["Mechanical add-ons", q.mech_addons || "-"], ["Electrical add-ons", q.elec_addons || "-"], ["Notes", q.notes || "-"]];
+    y = doc.table(y, ["Detail", "Value"], f.map(function (x) { return [x[0], String(x[1] == null ? "" : x[1])]; })) + 18;
+    if (y > doc.h - 120) { doc.addPage(); y = 44; }
+    doc.text(36, y, "Microhub codes and cost", { size: 12, bold: true }); y += 8;
+    var rows = (q.lines || []).map(function (x) { return [x.code, x.description || "", M.num(x.qty) || 1, M.num(x.cost), M.r2((M.num(x.qty) || 1) * M.num(x.cost))]; });
+    rows.push(["Grand total", "", "", "", M.num(q.total)]);
+    doc.table(y, ["Code", "Description", "Qty", "Cost (Rs.)", "Total (Rs.)"], rows, { boldLast: true });
+    doc.footer("Microhub Portal - Quotation request " + q.quote_no);
+    M.saveBlob(doc.blob(), M.safeName((q.quote_no || "quotation") + " " + l.company) + ".pdf");
+  }
+
   function loadTimeline(l) {
+    loadQuotes(l.id).then(function (qs) {
+      if (!$("crm-quotes")) return;
+      $("crm-quotes").innerHTML = quoteSummaryHtml(qs) + '<button class="btn sm" id="crm-openq" style="margin-top:6px">📄 ' + (qs.length ? "Open quotations" : "Make a quotation") + "</button>";
+      $("crm-openq").onclick = function () { quoteList(l); };
+    }).catch(function () { if ($("crm-quotes")) $("crm-quotes").innerHTML = ""; });
     return M.all("crm_lead_updates", { eq: { lead_id: l.id }, order: "at", asc: false }).then(function (ups) {
       var el = $("crm-tl"); if (!el) return;
       el.innerHTML = ups.length ? ups.map(function (u) {
@@ -451,8 +648,8 @@
         },
         afterForm: function (r) { wireLists("cf-", r); wireProductSelect("cf-", r ? r.product_id : null); wireProductPick("cf-"); },
         toolbar: canEditPeople() ? function (tb) { tb.innerHTML = '<button class="btn" id="ld-people">✎ Edit dropdown lists</button> '; $("ld-people").onclick = function () { peopleModal(); }; } : null,
-        extraActions: function () { return canLeads() ? M.actBtn("upd", "+ Update") : ""; },
-        on: { upd: function (l) { updateModal(l, function () { ctxReload(); }); } }
+        extraActions: function () { return (canLeads() ? M.actBtn("upd", "+ Update") : "") + M.actBtn("quote", "📄 Quotation"); },
+        on: { upd: function (l) { updateModal(l, function () { ctxReload(); }); }, quote: function (l) { quoteList(l); } }
       }).then(function (ctx) { ctxReload = ctx.reload; });
     });
   }

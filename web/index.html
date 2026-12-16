@@ -323,14 +323,36 @@ function loadPortal() {
     }
   });
 }
+// Inventory is a group: General inventory + Pogo Pin stock (more stock systems can be added later)
+var GROUPS = { inventory: { name: "Inventory", tag: "INV", color: "teal", description: "Stock systems: Pogo Pin stock and general inventory", children: ["pogopin", "inventory"] } };
+function tileHtml(m, href, extra) {
+  return '<a class="tile" data-slug="' + esc(m.slug) + '" href="' + esc(href) + '"><div class="mono ' + colorClass(m.color) + '">' + esc(m.tag || m.name.slice(0, 2).toUpperCase()) + "</div>" +
+    '<div class="tname">' + esc(m.name) + '</div><div class="tdesc">' + esc(m.description) + "</div>" +
+    '<div class="tfoot">' + (extra || '<span class="badge">' + esc(m.role) + "</span>") + '<span class="open">Open &rarr;</span></div></a>';
+}
 function renderTiles() {
   var mods = P.me.modules || [];
   if (!mods.length) { $("tiles").innerHTML = '<div class="empty" style="grid-column:1/-1">No systems have been assigned to you yet. Please ask your administrator.</div>'; return; }
-  $("tiles").innerHTML = mods.map(function (m) {
-    return '<a class="tile" data-slug="' + esc(m.slug) + '" href="' + esc(safeHref(m.path)) + '"><div class="mono ' + colorClass(m.color) + '">' + esc(m.tag || m.name.slice(0, 2).toUpperCase()) + "</div>" +
-      '<div class="tname">' + esc(m.name) + '</div><div class="tdesc">' + esc(m.description) + "</div>" +
-      '<div class="tfoot"><span class="badge">' + esc(m.role) + '</span><span class="open">Open &rarr;</span></div></a>';
-  }).join("");
+  var inGroup = {}, html = [], done = {};
+  Object.keys(GROUPS).forEach(function (g) { GROUPS[g].children.forEach(function (c) { inGroup[c] = g; }); });
+  mods.forEach(function (m) {
+    var g = inGroup[m.slug];
+    if (!g) { html.push(tileHtml(m, safeHref(m.path))); return; }
+    if (done[g]) return; done[g] = true;
+    var kids = mods.filter(function (x) { return inGroup[x.slug] === g; });
+    html.push(tileHtml(Object.assign({ slug: "group-" + g }, GROUPS[g]), "#" + g, '<span class="badge">' + kids.length + " system" + (kids.length > 1 ? "s" : "") + "</span>"));
+  });
+  $("tiles").innerHTML = html.join("");
+  $("tiles").onclick = function (e) {
+    var t = e.target.closest('a.tile[data-slug^="group-"]'); if (!t) return;
+    e.preventDefault(); showGroup(t.dataset.slug.slice(6));
+  };
+}
+function showGroup(g) {
+  var G = GROUPS[g], mods = (P.me.modules || []).filter(function (m) { return G.children.indexOf(m.slug) >= 0; });
+  $("tiles").innerHTML = '<div style="grid-column:1/-1;display:flex;align-items:center;gap:10px"><button class="btn" id="grp-back">&larr; All systems</button><h2 style="margin:0">' + esc(G.name) + "</h2></div>" +
+    mods.map(function (m) { return tileHtml(m.slug === "inventory" ? Object.assign({}, m, { name: "General Inventory", description: "Items, stock in / out, reorder and reports" }) : m, safeHref(m.path)); }).join("");
+  $("grp-back").onclick = function () { renderTiles(); };
 }
 
 /* ---------- administration ---------- */
