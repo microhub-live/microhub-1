@@ -820,7 +820,7 @@
       return M.crud(el, {
         title: "Leads", itemName: "lead", table: "crm_leads", exportName: "CRM-Leads", wideView: true,
         load: loadLeads, fields: function () { return leadFields(); }, prepare: prepLead,
-        canAdd: canLeads(), canEdit: canLeads(), canDelete: A.canDelete(),
+        canAdd: canLeads(), canEdit: canLeads(), canDelete: A.isPortalAdmin(),
         search: function (l) { return [l.lead_no, l.company, l.contact_name, l.phone, l.email, l.city, l.country, l.sales_person, l.handled_by, l.product_name, l.requirement].join(" "); },
         filters: [
           { key: "company", label: "Company", options: function (rows) { return M.uniq(rows.map(function (l) { return l.company; })).sort(function (a, b) { return String(a).localeCompare(String(b)); }); } },
@@ -872,7 +872,7 @@
     var can = A.canWrite() && A.hasTab("products");
     return M.crud(el, {
       title: "Products", itemName: "product", table: "crm_products", exportName: "CRM-Products",
-      load: loadProducts, canAdd: can, canEdit: can, canDelete: A.canDelete(),
+      load: loadProducts, canAdd: can, canEdit: can, canDelete: A.isPortalAdmin(),
       fields: [
         { key: "name", label: "Product / system name", required: true },
         { key: "category", label: "Category", type: "select", options: CATS, required: true },

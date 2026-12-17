@@ -690,6 +690,7 @@
     sb: sb, me: null, cfg: null, cur: null, sections: {},
     canWrite: function () { return !!App.me && (App.me.role === "admin" || App.me.role === "editor"); },
     canDelete: function () { return !!App.me && App.me.role === "admin"; },
+    isPortalAdmin: function () { return !!App.me && App.me.is_admin === true; },
     hasTab: function (k) { return !!App.me && (!App.me.tabs || App.me.tabs.indexOf(k) >= 0); },
     start: function (cfg) {
       App.cfg = cfg;

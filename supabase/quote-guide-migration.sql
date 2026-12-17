@@ -100,3 +100,13 @@ create policy crm_lead_images_read on storage.objects for select to authenticate
   using (bucket_id = 'crm-lead-images' and public.has_any_tab('crm', array['dash','new','leads','products','reports']));
 create policy crm_lead_images_upload on storage.objects for insert to authenticated
   with check (bucket_id = 'crm-lead-images' and public.can_write('crm', array['new','leads']));
+
+-- (later) CRM deletes: portal admin only, applied as migration "crm_delete_portal_admin_only"
+drop policy if exists crm_leads_delete on public.crm_leads;
+create policy crm_leads_delete on public.crm_leads for delete to authenticated using (public.is_portal_admin());
+drop policy if exists crm_lead_updates_delete on public.crm_lead_updates;
+create policy crm_lead_updates_delete on public.crm_lead_updates for delete to authenticated using (public.is_portal_admin());
+drop policy if exists crm_quotations_delete on public.crm_quotations;
+create policy crm_quotations_delete on public.crm_quotations for delete to authenticated using (public.is_portal_admin());
+drop policy if exists crm_products_delete on public.crm_products;
+create policy crm_products_delete on public.crm_products for delete to authenticated using (public.is_portal_admin());
