@@ -14,7 +14,7 @@
   var OPEN = function (l) { return l.stage !== "Won" && l.stage !== "Lost"; };
 
   var products = [], leads = [], people = [];
-  var ADD = "__add__";
+  var ADD = "__add__", DEL = "__del__";
   // editable dropdown lists (one table, by kind); old leads keep whatever they had
   var KINDS = { engineer: "Inquiry handling engineer", sales: "Sales person", country: "Country", company: "Company", source: "Lead came from", interest: "Inquiry is for", temperature: "Lead type", stage: "Stage",
     model: "Model number", fixture_type: "Fixture type", cavity: "Cavities", qcode: "Microhub code" };
@@ -38,7 +38,7 @@
     if (!names.length && FALLBACK[kind]) names = FALLBACK[kind].slice();
     if (current && names.indexOf(current) < 0) names.unshift(current);
     var det = {}; if (kind === "qcode") listOf(kind).forEach(function (p) { if (p.detail) det[p.name] = p.detail; });
-    return names.map(function (n) { return { value: n, label: det[n] ? n + " – " + det[n] : n }; }).concat(canEditPeople() ? [{ value: ADD, label: ADD_LABEL[kind] }] : []);
+    return names.map(function (n) { return { value: n, label: det[n] ? n + " – " + det[n] : n }; }).concat(canEditPeople() ? [{ value: ADD, label: ADD_LABEL[kind] }].concat(listOf(kind).some(function (p) { return p.active; }) ? [{ value: DEL, label: "－ Remove a name from this list…" }] : []) : []);
   }
   function peopleOptions(current) { return listOptions("engineer", current); }
   var canEditPeople = function () { return A.canWrite() && (A.hasTab("new") || A.hasTab("leads")); };
@@ -61,12 +61,47 @@
     var prev = current != null && current !== "" ? current : (dflt && names(kind).indexOf(dflt) >= 0 ? dflt : "");
     fill(prev);
     sel.addEventListener("change", function () {
+      if (sel.value === DEL) {
+        sel.value = prev;
+        removePicker(sel, kind, function (removed) {
+          if (removed.indexOf(prev) >= 0) prev = "";
+          fill(prev); sel.dispatchEvent(new Event("change"));
+        });
+        return;
+      }
       if (sel.value !== ADD) { prev = sel.value; return; }
       var n = window.prompt(KINDS[kind] + " - name to add:");
       if (!n || !n.trim()) { sel.value = prev; return; }
       addItem(kind, n).then(function (name) { prev = name; fill(name); M.toast(name + " added to the list."); sel.dispatchEvent(new Event("change")); })
         .catch(function (e) { sel.value = prev; M.toast(M.msg(e), true); });
     });
+  }
+  // small panel under the dropdown: remove (hide) wrong names right there; saved leads keep their value
+  function removePicker(sel, kind, done) {
+    var old = document.getElementById("rm-pop"); if (old) old.remove();
+    var removed = [];
+    var pop = document.createElement("div"); pop.id = "rm-pop"; pop.className = "rm-pop";
+    var close = function () { pop.remove(); document.removeEventListener("mousedown", outside, true); done(removed); };
+    var outside = function (e) { if (!pop.contains(e.target)) close(); };
+    var draw = function () {
+      var items = listOf(kind).filter(function (p) { return p.active; });
+      pop.innerHTML = '<div class="rm-h"><b>Remove from ' + esc(KINDS[kind].toLowerCase()) + ' list</b><button type="button" class="btn sm" data-x="1">Done</button></div>' +
+        '<div class="hint" style="margin:2px 0 6px">Leads already saved keep the name. You can bring it back with “＋ Add” or “✎ Edit dropdown lists”.</div><div class="rm-list">' +
+        (items.length ? items.map(function (p) { return '<div class="rm-row"><span>' + esc(p.name) + '</span><button type="button" class="btn sm bad" data-id="' + esc(p.id) + '" data-n="' + esc(p.name) + '">✕ Remove</button></div>'; }).join("") : '<div class="hint">No names left.</div>') + "</div>";
+    };
+    pop.onclick = function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.x) { close(); return; }
+      if (!window.confirm("Remove “" + b.dataset.n + "” from the list?")) return;
+      b.disabled = true;
+      M.update("crm_people", b.dataset.id, { active: false }).then(loadPeople).then(function () { removed.push(b.dataset.n); M.toast(b.dataset.n + " removed from the list."); draw(); })
+        .catch(function (err) { b.disabled = false; M.toast(M.msg(err), true); });
+    };
+    draw();
+    var r = sel.getBoundingClientRect();
+    pop.style.top = (r.bottom + 4) + "px"; pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 330)) + "px";
+    document.body.appendChild(pop);
+    setTimeout(function () { document.addEventListener("mousedown", outside, true); }, 0);
   }
   function wireLists(prefix, r) {
     r = r || {};
@@ -967,6 +1002,89 @@
       build();
     });
   }
+
+  /* ---------- version history (add a new entry on top for every update) ---------- */
+  var CHANGELOG = [
+    { v: "MH003", date: "2026-12-17", items: [
+      "Dropdowns in New Lead / Edit lead: “－ Remove a name from this list…” to take out a wrong or mistyped name right there",
+      "Version number in the CRM header – click it to see this history of changes",
+      "CRM master file: one Excel download with all CRM data (leads, updates, quotations with code lines, products, dropdown lists, model guide, projects from PO) for weekly / monthly backup",
+      "Quotation colours: orange = pending, yellow = sent, green = PO received",
+      "Delete of leads, quotations, updates and products only for the portal admin",
+      "Demo data removed; login page shows only the Microhub logo"] },
+    { v: "MH002", date: "2026-12-16", items: [
+      "Quotation per lead: fixture type (Toggle / PSM / Test Bench), PCB size, cavities, test points (top / bottom / side), wiring, high-amp pins, max component height, add-ons, MH code lines with cost and grand total, PDF",
+      "Toggle (TC51 / TC71) and PSM model picked automatically from PCB size and component height (editable model guide)",
+      "MH code list with descriptions in the quotation dropdown",
+      "PO received → project code (MH series) and project in Project Management for the inquiry engineer",
+      "Dashboard: inquiries quoted vs total inquiries, total quotations sent",
+      "Requirement photos on new / edit lead, shown in the lead view",
+      "Company filter on leads; Microhub logo in header and quotation PDF",
+      "New Lead form: product list, product name and next follow-up date removed"] },
+    { v: "MH001", date: "2026-12-15", items: [
+      "Leads with conversation updates, follow-ups, stages and lead type (hot / medium / cold)",
+      "Dropdown lists you can add to: company, country, sales person, inquiry engineer, source, product/system, stage",
+      "Contact number and email compulsory",
+      "Interactive dashboard: pies by sales person / engineer / country / stage (hover for details, click for the list), inquiries worth working on, engineer load and performance, sales person performance",
+      "Products master with Excel upload, reports with Excel / PDF export"] }
+  ];
+  var VERSION = CHANGELOG[0].v;
+  function versionModal() {
+    M.openModal('<h2>Sales CRM – version history</h2><div class="sub">Current version <b>' + esc(VERSION) + "</b></div>" +
+      CHANGELOG.map(function (c, i) {
+        return '<div class="ver-box' + (i ? "" : " cur") + '"><div class="ver-h"><b>' + esc(c.v) + "</b><span>" + esc(M.fmtDate(c.date)) + (i ? "" : " · current") + "</span></div><ul>" +
+          c.items.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>";
+      }).join("") +
+      '<div class="foot">' + (canMaster() ? '<button class="btn" id="vm-master">⬇ CRM master file</button>' : "") + '<button class="btn pri" id="vm-close">Close</button></div>', { wide: true });
+    $("vm-close").onclick = M.closeModal;
+    if ($("vm-master")) $("vm-master").onclick = function () { masterFile(this); };
+  }
+  var canMaster = function () { return A.isPortalAdmin() || A.canDelete(); };
+  // every column of every CRM table, so the file can be kept as a full backup
+  function sheetOf(name, rows, first) {
+    var keys = (first || []).slice();
+    rows.forEach(function (r) { Object.keys(r).forEach(function (k) { if (keys.indexOf(k) < 0) keys.push(k); }); });
+    return { name: name, header: keys, rows: rows.map(function (r) {
+      return keys.map(function (k) { var v = r[k]; return v == null ? "" : Array.isArray(v) || typeof v === "object" ? JSON.stringify(v) : v; });
+    }) };
+  }
+  async function masterFile(btn) {
+    if (btn) { btn.disabled = true; btn.dataset.t = btn.textContent; btn.textContent = "Preparing…"; }
+    try {
+      var safe = function (t, o) { return M.all(t, o).catch(function () { return []; }); };
+      var r = await Promise.all([M.all("crm_leads", { order: "lead_date", asc: true }), M.all("crm_lead_updates", { order: "at", asc: true }), safe("crm_quotations", { order: "created_at", asc: true }),
+        safe("crm_products", { order: "name" }), safe("crm_people", { order: "kind" }), safe("crm_model_guide", { order: "sort" }), safe("pm_projects", { order: "created_at", asc: true })]);
+      var L = r[0], U = r[1], Q = r[2], P = r[3], LS = r[4], G = r[5], PR = r[6].filter(function (p) { return p.lead_id; });
+      await loadQStat();
+      var byId = {}; L.forEach(function (l) { byId[l.id] = l; });
+      var leadRows = L.map(function (l) { return Object.assign({ quotation_status: qLabel(l), photo_count: (l.photos || []).length }, l); });
+      var updRows = U.map(function (u) { var l = byId[u.lead_id] || {}; return Object.assign({ lead_no: l.lead_no, company: l.company }, u); });
+      var qRows = Q.map(function (q) { var l = byId[q.lead_id] || {}; return Object.assign({ lead_no: l.lead_no, company: l.company }, q); });
+      var lines = [];
+      Q.forEach(function (q) { var l = byId[q.lead_id] || {}; (q.lines || []).forEach(function (x, i) {
+        lines.push({ quote_no: q.quote_no, lead_no: l.lead_no, company: l.company, status: q.status, line: i + 1, code: x.code, description: x.description, qty: M.num(x.qty || 1), cost: M.num(x.cost), line_total: M.num(x.qty || 1) * M.num(x.cost) }); }); });
+      var info = { name: "Info", header: ["Item", "Value"], rows: [["File", "Microhub Sales CRM – master file"], ["CRM version", VERSION], ["Downloaded on", M.fmtDateTime(new Date().toISOString())], ["Downloaded by", A.me.email],
+        ["Leads", L.length], ["Lead updates", U.length], ["Quotations", Q.length], ["Quotation lines", lines.length], ["Products", P.length], ["Dropdown list entries", LS.length], ["Model guide rows", G.length], ["Projects from PO", PR.length],
+        ["Note", "Every column of every table is included (lists are kept as JSON text) so this file works as a full backup. Photos stay in the portal; the Leads sheet lists their storage paths."]] };
+      var sheets = [info, sheetOf("Leads", leadRows, ["lead_no", "lead_date", "company", "quotation_status"]), sheetOf("Lead updates", updRows, ["lead_no", "company", "at"]),
+        sheetOf("Quotations", qRows, ["quote_no", "lead_no", "company", "status", "total"]), sheetOf("Quotation lines", lines, ["quote_no"]),
+        sheetOf("Products", P), sheetOf("Dropdown lists", LS, ["kind", "name", "active"]), sheetOf("Model guide", G, ["family", "model"]), sheetOf("Projects from PO", PR, ["project_code"])];
+      M.saveBlob(M.xlsxBlob(sheets), "Microhub-CRM-Master-" + M.today() + ".xlsx");
+      M.toast("CRM master file downloaded.");
+    } catch (e) { M.toast(M.msg(e), true); }
+    if (btn) { btn.disabled = false; btn.textContent = btn.dataset.t; }
+  }
+  (function headerBits() {
+    var h = document.querySelector(".app-head h1");
+    if (!h || !A.me) { setTimeout(headerBits, 300); return; }
+    if (document.getElementById("crm-ver")) return;
+    h.insertAdjacentHTML("afterend", '<button class="ver-btn" id="crm-ver" title="Version history – what changed">' + esc(VERSION) + "</button>");
+    $("crm-ver").onclick = versionModal;
+    if (canMaster()) {
+      var r = document.querySelector(".app-head .r");
+      if (r) { r.insertAdjacentHTML("afterbegin", '<button class="btn sm" id="crm-master" title="Download all CRM data as one Excel file">⬇ CRM master file</button>'); $("crm-master").onclick = function () { masterFile(this); }; }
+    }
+  })();
 
   A.start({
     module: "crm", title: "Sales CRM",
