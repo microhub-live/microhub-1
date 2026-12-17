@@ -127,20 +127,24 @@
     return Promise.all([M.all("crm_leads", { order: "lead_date", asc: false }), loadQStat()]).then(function (r) { leads = r[0]; return leads; });
   }
   /* quotation status per lead: sent (green) / not sent (orange) */
-  var qstat = {}, qcount = { all: 0, sent: 0 };
+  /* orange = quotation pending, yellow = quotation sent, green = PO received (quotation won) */
+  var qstat = {}, qcount = { all: 0, sent: 0, po: 0 };
   function loadQStat() {
     return M.all("crm_quotations", { select: "lead_id,status" }).then(function (qs) {
-      qstat = {}; qcount = { all: qs.length, sent: 0 };
+      qstat = {}; qcount = { all: qs.length, sent: 0, po: 0 };
       qs.forEach(function (q) {
-        var s = qstat[q.lead_id] || (qstat[q.lead_id] = { n: 0, sent: 0 });
+        var s = qstat[q.lead_id] || (qstat[q.lead_id] = { n: 0, sent: 0, po: 0 });
         s.n++; if (q.status !== "Draft") { s.sent++; qcount.sent++; }
+        if (q.status === "Won") { s.po++; qcount.po++; }
       });
-    }).catch(function () { qstat = {}; qcount = { all: 0, sent: 0 }; });
+    }).catch(function () { qstat = {}; qcount = { all: 0, sent: 0, po: 0 }; });
   }
   function quoteSent(l) { var s = qstat[l.id]; return !!(s && s.sent); }
-  function qLabel(l) { return quoteSent(l) ? "Quotation sent" : "Quotation not sent"; }
+  function poGot(l) { var s = qstat[l.id]; return !!(s && s.po); }
+  function qLabel(l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Quotation sent" : "Quotation pending"; }
   function qPill(l) {
     var s = qstat[l.id];
+    if (s && s.po) return '<span class="pill qs-po">PO received</span>';
     if (s && s.sent) return '<span class="pill qs-sent">Sent' + (s.sent > 1 ? " (" + s.sent + ")" : "") + "</span>";
     return '<span class="pill qs-pend">' + (s && s.n ? "Draft only" : "Not sent") + "</span>";
   }
@@ -696,7 +700,7 @@
       var quoted = leads.filter(quoteSent).length;
       M.counts("crm-counts", [
         { label: "Total inquiries", value: leads.length, cls: "g1" },
-        { label: "Inquiries quoted (of " + leads.length + ")", value: quoted, cls: "g2", sub: "Total quotations sent: " + qcount.sent },
+        { label: "Inquiries quoted (of " + leads.length + ")", value: quoted, cls: "g2", sub: "Total quotations sent: " + qcount.sent + " · PO received: " + leads.filter(poGot).length },
         { label: "Live inquiries", value: open.length, cls: "g1" }, { label: "Hot live", value: open.filter(function (l) { return l.temperature === "Hot"; }).length, cls: "g4" },
         { label: "Follow-ups overdue", value: open.filter(function (l) { return l.next_followup && l.next_followup < today; }).length, cls: "g3" },
         { label: "Live pipeline", value: M.money(sum(open)), cls: "g5" },
@@ -733,7 +737,7 @@
           onClick: function (label) { leadList(title + ": " + label, rows.filter(function (x) { return kf(x) === label; })); }
         }, extra || {});
       };
-      M.pie("c-quote", M.groupSum(leads, qLabel), seg(leads, "qstat", "Inquiries", { donut: true, centerLabel: "inquiries", colors: { "Quotation sent": "#16a34a", "Quotation not sent": "#f97316" } }));
+      M.pie("c-quote", M.groupSum(leads, qLabel), seg(leads, "qstat", "Inquiries", { donut: true, centerLabel: "inquiries", colors: { "PO received": "#16a34a", "Quotation sent": "#eab308", "Quotation pending": "#f97316" } }));
       M.pie("c-sales", group(leads, "sales_person"), seg(leads, "sales_person", "Sales person", { donut: true, centerLabel: "inquiries" }));
       M.bars("c-eng", group(open, "handled_by"), seg(open, "handled_by", "Live inquiries of engineer"));
       M.pie("c-eng-all", group(leads, "handled_by"), seg(leads, "handled_by", "Engineer"));
@@ -829,7 +833,7 @@
           { key: "source", label: "Source", options: function (rows) { return M.uniq(names("source").concat(rows.map(function (l) { return l.source; }))); } },
           { key: "stage", label: "Stage", options: function (rows) { return M.uniq(names("stage").concat(rows.map(function (l) { return l.stage; }))); } },
           { key: "interest", label: "Product/System", options: function (rows) { return M.uniq(names("interest").concat(rows.map(function (l) { return l.interest; }))); } },
-          { key: "qstat", label: "Quotation", options: ["Quotation sent", "Quotation not sent"], match: function (l, v) { return qLabel(l) === v; } }],
+          { key: "qstat", label: "Quotation", options: ["Quotation pending", "Quotation sent", "PO received"], match: function (l, v) { return qLabel(l) === v; } }],
         columns: [
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
@@ -839,7 +843,7 @@
           { key: "approx_value", label: "Approx. cost", num: true, fmt: function (l) { return M.money(l.approx_value); }, text: function (l) { return M.num(l.approx_value); } },
           { key: "temperature", label: "Type", fmt: function (l) { return M.pill(l.temperature, TEMP_KIND[l.temperature]); } },
           { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } },
-          { key: "qstat", label: "Quotation", fmt: qPill, text: function (l) { return quoteSent(l) ? "Sent" : "Not sent"; }, sort: function (l) { return quoteSent(l) ? 1 : 0; } },
+          { key: "qstat", label: "Quotation", fmt: qPill, text: function (l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Sent" : "Not sent"; }, sort: function (l) { return poGot(l) ? 2 : quoteSent(l) ? 1 : 0; } },
           { key: "next_followup", label: "Follow-up", fmt: function (l) { return esc(M.fmtDate(l.next_followup)); }, text: function (l) { return l.next_followup || ""; } }],
         summary: function (rows) {
           var tot = rows.reduce(function (s, l) { return s + M.num(l.approx_value); }, 0);
@@ -857,7 +861,7 @@
         },
         afterForm: function (r) { editPh = photoPicker("cf-", r ? r.photos : []); wireLists("cf-", r); wireProductSelect("cf-", r ? r.product_id : null); wireProductPick("cf-"); },
         toolbar: canEditPeople() ? function (tb) { tb.innerHTML = '<button class="btn" id="ld-people">✎ Edit dropdown lists</button> '; $("ld-people").onclick = function () { peopleModal(); }; } : null,
-        extraActions: function (l) { return (canLeads() ? M.actBtn("upd", "+ Update") : "") + (quoteSent(l) ? M.actBtn("quote", "📄 Quotation ✔", "qsent") : M.actBtn("quote", "📄 Quotation", "qpend")); },
+        extraActions: function (l) { return (canLeads() ? M.actBtn("upd", "+ Update") : "") + (poGot(l) ? M.actBtn("quote", "📄 Quotation ✔ PO", "qpo") : quoteSent(l) ? M.actBtn("quote", "📄 Quotation ✔", "qsent") : M.actBtn("quote", "📄 Quotation", "qpend")); },
         on: { upd: function (l) { updateModal(l, function () { ctxReload(); }); }, quote: function (l) { quoteList(l); } }
       }).then(function (ctx) { ctxReload = ctx.reload; });
     });
