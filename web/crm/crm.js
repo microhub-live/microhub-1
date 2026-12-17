@@ -1005,14 +1005,14 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
-    { v: "MH003", date: "2026-12-17", items: [
+    { v: "R3.0", date: "2026-12-17", items: [
       "Dropdowns in New Lead / Edit lead: “－ Remove a name from this list…” to take out a wrong or mistyped name right there",
-      "Version number in the CRM header – click it to see this history of changes",
-      "CRM master file: one Excel download with all CRM data (leads, updates, quotations with code lines, products, dropdown lists, model guide, projects from PO) for weekly / monthly backup",
+      "Revision number in the CRM header (R1.0, R2.0, R3.0 …) – click it to see this history of changes",
+      "CRM master file (portal admin only): one Excel download with all CRM data (leads, updates, quotations with code lines, products, dropdown lists, model guide, projects from PO) for weekly / monthly backup",
       "Quotation colours: orange = pending, yellow = sent, green = PO received",
       "Delete of leads, quotations, updates and products only for the portal admin",
       "Demo data removed; login page shows only the Microhub logo"] },
-    { v: "MH002", date: "2026-12-16", items: [
+    { v: "R2.0", date: "2026-12-16", items: [
       "Quotation per lead: fixture type (Toggle / PSM / Test Bench), PCB size, cavities, test points (top / bottom / side), wiring, high-amp pins, max component height, add-ons, MH code lines with cost and grand total, PDF",
       "Toggle (TC51 / TC71) and PSM model picked automatically from PCB size and component height (editable model guide)",
       "MH code list with descriptions in the quotation dropdown",
@@ -1021,7 +1021,7 @@
       "Requirement photos on new / edit lead, shown in the lead view",
       "Company filter on leads; Microhub logo in header and quotation PDF",
       "New Lead form: product list, product name and next follow-up date removed"] },
-    { v: "MH001", date: "2026-12-15", items: [
+    { v: "R1.0", date: "2026-12-15", items: [
       "Leads with conversation updates, follow-ups, stages and lead type (hot / medium / cold)",
       "Dropdown lists you can add to: company, country, sales person, inquiry engineer, source, product/system, stage",
       "Contact number and email compulsory",
@@ -1030,7 +1030,7 @@
   ];
   var VERSION = CHANGELOG[0].v;
   function versionModal() {
-    M.openModal('<h2>Sales CRM – version history</h2><div class="sub">Current version <b>' + esc(VERSION) + "</b></div>" +
+    M.openModal('<h2>Sales CRM – revision history</h2><div class="sub">Current revision <b>' + esc(VERSION) + "</b></div>" +
       CHANGELOG.map(function (c, i) {
         return '<div class="ver-box' + (i ? "" : " cur") + '"><div class="ver-h"><b>' + esc(c.v) + "</b><span>" + esc(M.fmtDate(c.date)) + (i ? "" : " · current") + "</span></div><ul>" +
           c.items.map(function (x) { return "<li>" + esc(x) + "</li>"; }).join("") + "</ul></div>";
@@ -1039,7 +1039,7 @@
     $("vm-close").onclick = M.closeModal;
     if ($("vm-master")) $("vm-master").onclick = function () { masterFile(this); };
   }
-  var canMaster = function () { return A.isPortalAdmin() || A.canDelete(); };
+  var canMaster = function () { return A.isPortalAdmin(); };  // master file: portal admin only
   // every column of every CRM table, so the file can be kept as a full backup
   function sheetOf(name, rows, first) {
     var keys = (first || []).slice();
@@ -1063,7 +1063,7 @@
       var lines = [];
       Q.forEach(function (q) { var l = byId[q.lead_id] || {}; (q.lines || []).forEach(function (x, i) {
         lines.push({ quote_no: q.quote_no, lead_no: l.lead_no, company: l.company, status: q.status, line: i + 1, code: x.code, description: x.description, qty: M.num(x.qty || 1), cost: M.num(x.cost), line_total: M.num(x.qty || 1) * M.num(x.cost) }); }); });
-      var info = { name: "Info", header: ["Item", "Value"], rows: [["File", "Microhub Sales CRM – master file"], ["CRM version", VERSION], ["Downloaded on", M.fmtDateTime(new Date().toISOString())], ["Downloaded by", A.me.email],
+      var info = { name: "Info", header: ["Item", "Value"], rows: [["File", "Microhub Sales CRM – master file"], ["CRM revision", VERSION], ["Downloaded on", M.fmtDateTime(new Date().toISOString())], ["Downloaded by", A.me.email],
         ["Leads", L.length], ["Lead updates", U.length], ["Quotations", Q.length], ["Quotation lines", lines.length], ["Products", P.length], ["Dropdown list entries", LS.length], ["Model guide rows", G.length], ["Projects from PO", PR.length],
         ["Note", "Every column of every table is included (lists are kept as JSON text) so this file works as a full backup. Photos stay in the portal; the Leads sheet lists their storage paths."]] };
       var sheets = [info, sheetOf("Leads", leadRows, ["lead_no", "lead_date", "company", "quotation_status"]), sheetOf("Lead updates", updRows, ["lead_no", "company", "at"]),
@@ -1078,7 +1078,7 @@
     var h = document.querySelector(".app-head h1");
     if (!h || !A.me) { setTimeout(headerBits, 300); return; }
     if (document.getElementById("crm-ver")) return;
-    h.insertAdjacentHTML("afterend", '<button class="ver-btn" id="crm-ver" title="Version history – what changed">' + esc(VERSION) + "</button>");
+    h.insertAdjacentHTML("afterend", '<button class="ver-btn" id="crm-ver" title="Revision history – what changed">' + esc(VERSION) + "</button>");
     $("crm-ver").onclick = versionModal;
     if (canMaster()) {
       var r = document.querySelector(".app-head .r");
