@@ -175,6 +175,8 @@
     }).catch(function () { qstat = {}; qcount = { all: 0, sent: 0, po: 0 }; });
   }
   function quoteSent(l) { var s = qstat[l.id]; return !!(s && s.sent); }
+  // rupee totals (pipeline, won value) are for the portal admin only
+  function seeMoney() { return A.isPortalAdmin(); }
   function poGot(l) { var s = qstat[l.id]; return !!(s && s.po); }
   function qLabel(l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Quotation sent" : "Quotation pending"; }
   function qPill(l) {
@@ -691,7 +693,7 @@
     return '<div style="display:flex;align-items:center;gap:6px"><div style="flex:1;min-width:70px;height:9px;background:var(--hover);border-radius:6px;overflow:hidden"><div style="width:' + w + "%;height:100%;background:" + color + '"></div></div><b>' + v + "</b></div>";
   }
   function leadList(title, rows) {
-    M.openModal("<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + " lead(s) · live value " + M.money(rows.filter(OPEN).reduce(function (s, l) { return s + M.num(l.approx_value); }, 0)) + ' · click a lead to open it</div><div id="ll-t"></div><div class="foot"><button class="btn pri" id="ll-close">Close</button></div>', { wide: true, noFocus: true });
+    M.openModal("<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + " lead(s)" + (seeMoney() ? " · live value " + M.money(rows.filter(OPEN).reduce(function (s, l) { return s + M.num(l.approx_value); }, 0)) : "") + ' · click a lead to open it</div><div id="ll-t"></div><div class="foot"><button class="btn pri" id="ll-close">Close</button></div>', { wide: true, noFocus: true });
     $("ll-close").onclick = M.closeModal;
     M.table($("ll-t"), {
       columns: [{ key: "lead_no", label: "Lead" }, { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
@@ -731,7 +733,7 @@
         '<div class="card"><h3>Hot / medium / cold (live)</h3><div id="c-temp"></div></div>' +
         '<div class="card"><h3>Leads by stage</h3><div id="c-stage"></div></div>' +
         '<div class="card"><h3>Leads by source</h3><div id="c-src"></div></div>' +
-        '<div class="card"><h3>Live value by product / system (₹)</h3><div id="c-prod"></div></div></div>' +
+        (seeMoney() ? '<div class="card"><h3>Live value by product / system (₹)</h3><div id="c-prod"></div></div>' : "") + "</div>" +
         '<div class="card gap"><h3>👷 Engineer workload &amp; performance</h3><div id="c-engp"></div></div>' +
         '<div class="card gap"><h3>🤝 Sales person performance</h3><div id="c-salesp"></div></div>' +
         '<div class="card gap"><h3>Follow-ups due (' + due.length + ")</h3><div id=\"c-due\"></div></div>";
@@ -741,8 +743,9 @@
         { label: "Inquiries quoted (of " + leads.length + ")", value: quoted, cls: "g2", sub: "Total quotations sent: " + qcount.sent + " · PO received: " + leads.filter(poGot).length },
         { label: "Live inquiries", value: open.length, cls: "g1" }, { label: "Hot live", value: open.filter(function (l) { return l.temperature === "Hot"; }).length, cls: "g4" },
         { label: "Follow-ups overdue", value: open.filter(function (l) { return l.next_followup && l.next_followup < today; }).length, cls: "g3" },
+        { label: "Win rate", value: rate + "%", cls: "g6" }].concat(seeMoney() ? [
         { label: "Live pipeline", value: M.money(sum(open)), cls: "g5" },
-        { label: "Won value", value: M.money(sum(won)), cls: "g2" }, { label: "Win rate", value: rate + "%", cls: "g6" }]);
+        { label: "Won value", value: M.money(sum(won)), cls: "g2" }] : []));
       var focus = open.slice().sort(function (a, b) { return expected(b) - expected(a) || (a.next_followup || "9").localeCompare(b.next_followup || "9"); }).slice(0, 10);
       M.table($("c-focus"), {
         columns: [{ key: "lead_no", label: "Lead" }, { key: "company", label: "Company" }, { key: "country", label: "Country" },
@@ -770,7 +773,7 @@
             var l = rows.filter(function (x) { return kf(x) === label; }), live = l.filter(OPEN);
             var who = function (k, t) { if (k === key) return ""; var g = M.groupSum(l, function (x) { return x[k] || "(not set)"; }).slice(0, 3); return g.length ? "<tr><td>" + t + "</td><td>" + g.map(function (x) { return esc(x.label) + " (" + x.value + ")"; }).join(", ") + "</td></tr>" : ""; };
             return "<table><tr><td>Leads</td><td><b>" + l.length + "</b> · live " + live.length + "</td></tr><tr><td>Won / Lost</td><td>" + l.filter(function (x) { return x.stage === "Won"; }).length + " / " + l.filter(function (x) { return x.stage === "Lost"; }).length +
-              "</td></tr><tr><td>Live value</td><td>" + M.money(sum(live)) + "</td></tr>" + who("handled_by", "Engineer") + who("sales_person", "Sales") + "</table>";
+              "</td></tr>" + (seeMoney() ? "<tr><td>Live value</td><td>" + M.money(sum(live)) + "</td></tr>" : "") + who("handled_by", "Engineer") + who("sales_person", "Sales") + "</table>";
           },
           onClick: function (label) { leadList(title + ": " + label, rows.filter(function (x) { return kf(x) === label; })); }
         }, extra || {});
@@ -783,7 +786,7 @@
       M.pie("c-temp", M.groupSum(open, function (l) { return l.temperature; }), seg(open, "temperature", "Live leads", { colors: TEMP_COLORS }));
       M.pie("c-stage", M.groupSum(leads, function (l) { return l.stage; }), seg(leads, "stage", "Stage", { donut: true, centerLabel: "leads" }));
       M.pie("c-src", M.groupSum(leads, function (l) { return l.source; }), seg(leads, "source", "Source"));
-      M.bars("c-prod", M.groupSum(open, productName, function (l) { return l.approx_value; }), seg(open, "product", "Live leads for", { fmt: M.money, noPct: true }));
+      if (seeMoney()) M.bars("c-prod", M.groupSum(open, productName, function (l) { return l.approx_value; }), seg(open, "product", "Live leads for", { fmt: M.money, noPct: true }));
       var ep = perf("handled_by"), maxE = Math.max.apply(null, ep.map(function (x) { return x.live; }).concat([0]));
       var minE = ep.length > 1 ? Math.min.apply(null, ep.filter(function (x) { return x.name !== "(not set)"; }).map(function (x) { return x.live; })) : -1;
       M.table($("c-engp"), {
@@ -791,20 +794,20 @@
           { key: "live", label: "Live (load)", num: true, fmt: function (x) { return loadBar(x.live, maxE, "#4f46e5"); } },
           { key: "hot", label: "Hot live", num: true }, { key: "overdue", label: "Overdue follow-ups", num: true, fmt: function (x) { return x.overdue ? '<b style="color:var(--bad)">' + x.overdue + "</b>" : "0"; } },
           { key: "age", label: "Avg days open", num: true },
-          { key: "liveV", label: "Live value", num: true, fmt: function (x) { return M.money(x.liveV); } },
+          { key: "liveV", label: "Live value", num: true, money: true, fmt: function (x) { return M.money(x.liveV); } },
           { key: "total", label: "Total handled", num: true }, { key: "won", label: "Won", num: true }, { key: "lost", label: "Lost", num: true },
           { key: "rate", label: "Win rate", num: true, fmt: function (x) { return x.rate == null ? "—" : x.rate + "%"; }, sort: function (x) { return x.rate == null ? -1 : x.rate; } },
-          { key: "wonV", label: "Won value", num: true, fmt: function (x) { return M.money(x.wonV); } }],
+          { key: "wonV", label: "Won value", num: true, money: true, fmt: function (x) { return M.money(x.wonV); } }].filter(function (c) { return !c.money || seeMoney(); }),
         rows: ep, empty: "No inquiries yet."
       });
       var sp = perf("sales_person"), maxS = Math.max.apply(null, sp.map(function (x) { return x.total; }).concat([0]));
       M.table($("c-salesp"), {
         columns: [{ key: "name", label: "Sales person", fmt: function (x) { return "<b>" + esc(x.name) + "</b>"; }, text: function (x) { return x.name; } },
           { key: "total", label: "Inquiries brought", num: true, fmt: function (x) { return loadBar(x.total, maxS, "#0891b2"); } },
-          { key: "live", label: "Live", num: true }, { key: "liveV", label: "Live value", num: true, fmt: function (x) { return M.money(x.liveV); } },
+          { key: "live", label: "Live", num: true }, { key: "liveV", label: "Live value", num: true, money: true, fmt: function (x) { return M.money(x.liveV); } },
           { key: "won", label: "Won", num: true }, { key: "lost", label: "Lost", num: true },
           { key: "rate", label: "Win rate", num: true, fmt: function (x) { return x.rate == null ? "—" : x.rate + "%"; }, sort: function (x) { return x.rate == null ? -1 : x.rate; } },
-          { key: "wonV", label: "Won value", num: true, fmt: function (x) { return M.money(x.wonV); } }],
+          { key: "wonV", label: "Won value", num: true, money: true, fmt: function (x) { return M.money(x.wonV); } }].filter(function (c) { return !c.money || seeMoney(); }),
         rows: sp.sort(function (a, b) { return b.wonV - a.wonV || b.total - a.total; }), empty: "No inquiries yet."
       });
       M.table($("c-due"), {
@@ -877,7 +880,8 @@
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
           { key: "company", label: "Company", fmt: function (l) { return "<b>" + esc(l.company || "") + "</b>"; }, text: function (l) { return l.company || ""; } },
-          { key: "project_name", label: "Project name", fmt: function (l) { return l.project_name ? esc(l.project_name) : '<span class="hint">–</span>'; }, text: function (l) { return l.project_name || ""; } }],
+          { key: "project_name", label: "Project name", fmt: function (l) { return l.project_name ? esc(l.project_name) : '<span class="hint">–</span>'; }, text: function (l) { return l.project_name || ""; } },
+          { key: "handled_by", label: "Engineer", fmt: function (l) { return l.handled_by ? "👷 " + esc(l.handled_by) : '<span class="hint">–</span>'; }, text: function (l) { return l.handled_by || ""; } }],
         exportCols: [
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
@@ -896,7 +900,7 @@
         summary: function (rows) {
           var tot = rows.reduce(function (s, l) { return s + M.num(l.approx_value); }, 0);
           var c = function (t) { return rows.filter(function (l) { return l.temperature === t; }).length; };
-          return '<p class="summary"><b>' + rows.length + "</b> lead(s) &middot; Total approx. value <b>" + M.money(tot) + "</b> &middot; Hot <b>" + c("Hot") + "</b> &middot; Medium <b>" + c("Medium") + "</b> &middot; Cold <b>" + c("Cold") + "</b></p>";
+          return '<p class="summary"><b>' + rows.length + "</b> lead(s)" + (seeMoney() ? " &middot; Total approx. value <b>" + M.money(tot) + "</b>" : "") + " &middot; Hot <b>" + c("Hot") + "</b> &middot; Medium <b>" + c("Medium") + "</b> &middot; Cold <b>" + c("Cold") + "</b></p>";
         },
         viewTitle: function (l) { return l.company; }, view: leadView,
         afterView: function (l) {
@@ -1018,6 +1022,9 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R5.0", date: "2026-12-18", items: [
+      "Leads list: engineer handling the lead shown next to the project name",
+      "Rupee totals (live pipeline, won value, live value by product, value columns in engineer / sales performance, total value in the leads summary) only for the admin"] },
     { v: "R4.0", date: "2026-12-18", items: [
       "New Lead / Edit lead: “Project name” right after the company (compulsory – one company can have several projects)",
       "Leads list shows only Lead no., Date, Company, Project name and the buttons View · Update · Quotation · Edit · Delete; all other details are in View",
