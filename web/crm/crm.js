@@ -191,6 +191,7 @@
     return [
       { key: "lead_date", label: "Date", type: "date", "default": M.today(), required: true },
       { key: "company", label: "Company / customer", type: "select", blank: "Select…", options: function () { return listOptions("company", ""); }, required: true },
+      { key: "project_name", label: "Project name", required: true, placeholder: "e.g. Inverter control board ICT" },
       { key: "contact_name", label: "Contact person" },
       { key: "phone", label: "Contact number", type: "tel", required: true },
       { key: "email", label: "Email", type: "email", required: true },
@@ -209,6 +210,8 @@
   function prepLead(o) {
     ["company", "country", "sales_person", "handled_by", "source", "interest", "temperature", "stage"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose: " + (KINDS[{ sales_person: "sales", handled_by: "engineer" }[k] || k]) + "."); });
     if (o.product_id === ADD) o.product_id = "";
+    o.project_name = String(o.project_name || "").trim();
+    if (!o.project_name) throw new Error("Enter the project name (one company can have several projects).");
     if (String(o.phone || "").replace(/\D/g, "").length < 8) throw new Error("Enter a valid contact number (at least 8 digits).");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(o.email || "").trim())) throw new Error("Enter a valid email.");
     o.email = String(o.email).trim().toLowerCase();
@@ -334,7 +337,7 @@
   function leadView(l) {
     return '<div class="sub">' + esc(l.lead_no) + " &middot; " + M.fmtDate(l.lead_date) + "</div>" +
       '<dl class="view">' +
-      [["Company", l.company], ["Contact", l.contact_name], ["Contact number", l.phone], ["Email", l.email], ["Country", l.country], ["City", l.city],
+      [["Company", l.company], ["Project name", l.project_name], ["Contact", l.contact_name], ["Contact number", l.phone], ["Email", l.email], ["Country", l.country], ["City", l.city],
        ["Lead came from", l.source], ["Sales person", l.sales_person], ["Inquiry handling engineer", l.handled_by], ["Chance to win (estimate)", l.stage === "Won" || l.stage === "Lost" ? l.stage : winChance(l) + "%"], ["Inquiry for", l.interest], ["Product / system", productName(l)],
        ["Approx. cost", M.money(l.approx_value)], ["Lead type", l.temperature], ["Stage", l.stage],
        ["Next follow-up", M.fmtDate(l.next_followup)], ["Requirement", l.requirement], ["Created", M.fmtDateTime(l.created_at) + " by " + l.created_by]]
@@ -613,7 +616,7 @@
     if (lg) { doc.image(lg.bytes, lg.w, lg.h, 36, 26, 172, 172 * lg.h / lg.w); y = 26 + 172 * lg.h / lg.w + 22; }
     doc.text(36, y, "Quotation request " + q.quote_no, { size: 16, bold: true, color: "#1b2236" });
     doc.text(doc.w - 36, lg ? 40 : y, "Generated " + M.fmtDateTime(new Date().toISOString()), { size: 8, color: "#888888", align: "right" }); y += 16;
-    doc.text(36, y, l.company + " · " + (l.contact_name || "") + " · " + (l.phone || "") + " · " + (l.email || "") + " · " + (l.country || ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 13;
+    doc.text(36, y, l.company + (l.project_name ? " · Project: " + l.project_name : "") + " · " + (l.contact_name || "") + " · " + (l.phone || "") + " · " + (l.email || "") + " · " + (l.country || ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 13;
     doc.text(36, y, "Lead " + l.lead_no + " · Engineer: " + (l.handled_by || "-") + " · Sales: " + (l.sales_person || "-") + " · Status: " + q.status + (q.project_code ? " · Project " + q.project_code + " (PO " + q.po_number + ")" : ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 18;
     var tpl = [["Top", q.tp_top], ["Bottom", q.tp_bottom], ["Side", q.tp_side]].filter(function (x) { return x[1] != null; }).map(function (x) { return x[0] + ": " + x[1]; }).join(", ");
     var f = [["Model number", q.model], ["Type", q.fixture_type], ["Cavities", q.cavities],
@@ -856,7 +859,7 @@
         title: "Leads", itemName: "lead", table: "crm_leads", exportName: "CRM-Leads", wideView: true,
         load: loadLeads, fields: function () { return leadFields(); }, prepare: prepLead,
         canAdd: canLeads(), canEdit: canLeads(), canDelete: A.isPortalAdmin(),
-        search: function (l) { return [l.lead_no, l.company, l.contact_name, l.phone, l.email, l.city, l.country, l.sales_person, l.handled_by, l.product_name, l.requirement].join(" "); },
+        search: function (l) { return [l.lead_no, l.company, l.project_name, l.contact_name, l.phone, l.email, l.city, l.country, l.sales_person, l.handled_by, l.product_name, l.requirement].join(" "); },
         filters: [
           { key: "company", label: "Company", options: function (rows) { return M.uniq(rows.map(function (l) { return l.company; })).sort(function (a, b) { return String(a).localeCompare(String(b)); }); } },
           { key: "handled_by", label: "Engineer", options: function (rows) { return M.uniq(rows.map(function (l) { return l.handled_by; })); } },
@@ -869,10 +872,16 @@
           { key: "stage", label: "Stage", options: function (rows) { return M.uniq(names("stage").concat(rows.map(function (l) { return l.stage; }))); } },
           { key: "interest", label: "Product/System", options: function (rows) { return M.uniq(names("interest").concat(rows.map(function (l) { return l.interest; }))); } },
           { key: "qstat", label: "Quotation", options: ["Quotation pending", "Quotation sent", "PO received"], match: function (l, v) { return qLabel(l) === v; } }],
+        // front: only what is needed to pick the lead; everything else is in View (and in the Excel export)
         columns: [
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
-          { key: "company", label: "Company" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" },
+          { key: "company", label: "Company", fmt: function (l) { return "<b>" + esc(l.company || "") + "</b>"; }, text: function (l) { return l.company || ""; } },
+          { key: "project_name", label: "Project name", fmt: function (l) { return l.project_name ? esc(l.project_name) : '<span class="hint">–</span>'; }, text: function (l) { return l.project_name || ""; } }],
+        exportCols: [
+          { key: "lead_no", label: "Lead" },
+          { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
+          { key: "company", label: "Company" }, { key: "project_name", label: "Project name" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" }, { key: "email", label: "Email" },
           { key: "country", label: "Country" }, { key: "source", label: "Source" }, { key: "sales_person", label: "Sales person" }, { key: "handled_by", label: "Engineer" },
           { key: "interest", label: "For" }, { key: "product_name", label: "Product / system" },
           { key: "approx_value", label: "Approx. cost", num: true, fmt: function (l) { return M.money(l.approx_value); }, text: function (l) { return M.num(l.approx_value); } },
@@ -880,6 +889,10 @@
           { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } },
           { key: "qstat", label: "Quotation", fmt: qPill, text: function (l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Sent" : "Not sent"; }, sort: function (l) { return poGot(l) ? 2 : quoteSent(l) ? 1 : 0; } },
           { key: "next_followup", label: "Follow-up", fmt: function (l) { return esc(M.fmtDate(l.next_followup)); }, text: function (l) { return l.next_followup || ""; } }],
+        pdfCols: [{ key: "lead_no", label: "Lead" }, { key: "lead_date", label: "Date", text: function (l) { return M.fmtDate(l.lead_date); } },
+          { key: "company", label: "Company" }, { key: "project_name", label: "Project name" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" },
+          { key: "sales_person", label: "Sales person" }, { key: "handled_by", label: "Engineer" },
+          { key: "stage", label: "Stage" }, { key: "qstat", label: "Quotation", text: function (l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Sent" : "Pending"; } }],
         summary: function (rows) {
           var tot = rows.reduce(function (s, l) { return s + M.num(l.approx_value); }, 0);
           var c = function (t) { return rows.filter(function (l) { return l.temperature === t; }).length; };
@@ -1005,6 +1018,11 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R4.0", date: "2026-12-18", items: [
+      "New Lead / Edit lead: “Project name” right after the company (compulsory – one company can have several projects)",
+      "Leads list shows only Lead no., Date, Company, Project name and the buttons View · Update · Quotation · Edit · Delete; all other details are in View",
+      "Search finds the project name; Excel export still has every detail, the PDF export uses a shorter, readable set of columns",
+      "PO received → the new project in Project Management is named after the lead’s project name"] },
     { v: "R3.0", date: "2026-12-17", items: [
       "Dropdowns in New Lead / Edit lead: “－ Remove a name from this list…” to take out a wrong or mistyped name right there",
       "Revision number in the CRM header (R1.0, R2.0, R3.0 …) – click it to see this history of changes",

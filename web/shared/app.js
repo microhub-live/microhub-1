@@ -760,7 +760,7 @@
     setTimeout(function () {
       var a = $(id + "-x"), b = $(id + "-p");
       if (a) a.onclick = function () { try { var r = get(); exportExcel(filename(), r.sheets || [{ name: r.title, header: r.header, rows: r.rows }]); } catch (e) { toast(msg(e), true); } };
-      if (b) b.onclick = function () { try { exportPdf(filename(), get()); } catch (e) { toast(msg(e), true); } };
+      if (b) b.onclick = function () { try { exportPdf(filename(), get("pdf")); } catch (e) { toast(msg(e), true); } };
     }, 0);
     return '<button class="btn" id="' + id + '-x">⬇ Excel</button> <button class="btn" id="' + id + '-p">⬇ PDF</button>';
   }
@@ -768,7 +768,7 @@
   /* ======================= generic list with view / edit / delete ======================= */
   // cfg: {title, table, fields, columns, load(), filters:[{key,label,options(rows),match(row,v)}], search(row),
   //       canAdd, canEdit, canDelete, addLabel, view(row)->html, prepare(obj,row), save(obj,row), remove(row),
-  //       extraActions(row)->html, on:{}, summary(rows)->html, exportName, exportCols, empty, toolbar(el, ctx)}
+  //       extraActions(row)->html, on:{}, summary(rows)->html, exportName, exportCols, pdfCols, empty, toolbar(el, ctx)}
   function crud(el, cfg) {
     var ctx = { rows: [], filtered: [] };
     var fid = "c" + Math.random().toString(36).slice(2, 7);
@@ -779,11 +779,11 @@
         return '<select id="' + fid + "-f" + i + '"></select>';
       }).join("") +
       '<span class="grow"></span><span id="' + fid + '-tb"></span>' +
-      exportBar(function () { return exportData(); }, function () { return (cfg.exportName || cfg.title) + "-" + today(); }) +
+      exportBar(function (kind) { return exportData(kind); }, function () { return (cfg.exportName || cfg.title) + "-" + today(); }) +
       (cfg.canAdd ? ' <button class="btn pri" id="' + fid + '-add">' + esc(cfg.addLabel || "+ Add") + "</button>" : "") + "</div>" +
       '<div id="' + fid + '-sum"></div><div id="' + fid + '-tbl"></div>';
-    function exportData() {
-      var cols = cfg.exportCols || cfg.columns.filter(function (c) { return c.key !== "_act"; });
+    function exportData(kind) {
+      var cols = (kind === "pdf" && cfg.pdfCols) || cfg.exportCols || cfg.columns.filter(function (c) { return c.key !== "_act"; });
       return {
         title: cfg.title, subtitle: activeFilterText(),
         header: cols.map(function (c) { return c.label; }),
