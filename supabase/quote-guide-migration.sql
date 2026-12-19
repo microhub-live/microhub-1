@@ -113,3 +113,7 @@ create policy crm_products_delete on public.crm_products for delete to authentic
 
 -- (later) project name on leads, applied as migration "crm_lead_project_name":
 -- alter table public.crm_leads add column project_name text;  crm_quote_to_project now titles the project with the lead's project name
+
+-- (later) quotation add-on lines, applied as migration "quote_addon_lines":
+-- crm_quotations.mech_lines / elec_lines (jsonb [{description, qty, cost}]), codes_total / mech_total / elec_total;
+-- internal.crm_quote_before() now sets total = codes + mechanical + electrical.

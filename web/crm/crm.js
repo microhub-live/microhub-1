@@ -474,9 +474,10 @@
       '<h3>4. Wiring</h3><div class="fgrid"><div><label for="q-wiring">Wiring</label><select id="q-wiring"><option value="">Select…</option><option>Wired</option><option>Open wires</option><option>No wiring</option></select><div class="hint" id="q-wire-hint"></div></div></div>' +
       '<h3>5. High ampere pogo pins</h3><div class="fgrid"><div><label for="q-high_amp">High ampere pins?</label><select id="q-high_amp"><option value="no">No</option><option value="yes">Yes</option></select></div></div>' +
         '<div id="q-pins"></div>' +
-      '<h3>6. Add-ons</h3><div class="fgrid"><div class="full"><label for="q-mech">Mechanical add-ons</label><textarea id="q-mech" rows="3">' + esc(q.mech_addons || "") + '</textarea></div>' +
-        '<div class="full"><label for="q-elec">Electrical add-ons</label><textarea id="q-elec" rows="3">' + esc(q.elec_addons || "") + "</textarea></div></div>" +
-      '<h3>7. Microhub codes and cost</h3><div id="q-lines"></div>' +
+      '<h3>6. Microhub codes and cost</h3><div id="q-lines"></div>' +
+      '<h3>7. Mechanical add-ons</h3><div id="q-mech"></div>' +
+      '<h3>8. Electrical add-ons</h3><div id="q-elec"></div>' +
+      '<div class="qgrand" id="q-sum"></div>' +
       '<div class="fgrid"><div class="full"><label for="q-notes">Notes for the quotation person</label><textarea id="q-notes" rows="2">' + esc(q.notes || "") + "</textarea></div></div>" +
       '</div><div class="err" id="q-err"></div><div class="foot"><button class="btn" id="q-back">← Back</button>' + (q.id ? '<button class="btn" id="q-pdf">PDF</button>' : "") +
       (ro ? "" : '<button class="btn" id="q-save">Save draft</button><button class="btn pri" id="q-sent">Save &amp; mark sent</button>') + "</div>", { wide: true });
@@ -529,15 +530,50 @@
       $("q-pins").onclick = function (e) { var d = e.target.closest("button[data-pdel]"); if (d) { pins.splice(+d.dataset.pdel, 1); drawPins(); } if (e.target.id === "q-pin-add") { pins.push({ amps: "", qty: "", type: "" }); drawPins(); } };
     };
     $("q-high_amp").onchange = drawPins; drawPins();
-    var total = function () { return lines.reduce(function (s, x) { return s + (M.num(x.qty) || 0) * M.num(x.cost); }, 0); };
+    var lineSum = function (arr) { return arr.reduce(function (s, x) { return s + (M.num(x.qty) || 0) * M.num(x.cost); }, 0); };
+    var total = function () { return lineSum(lines); };
+    // add-on lines: description, qty, cost (old quotations had free text – it becomes the first line)
+    var addonInit = function (arr, oldText) {
+      var a = (arr || []).map(function (x) { return { description: x.description || "", qty: x.qty == null ? 1 : x.qty, cost: x.cost == null ? "" : x.cost }; });
+      if (!a.length && oldText) a.push({ description: oldText, qty: 1, cost: "" });
+      if (!a.length && !ro) a.push({ description: "", qty: 1, cost: "" });
+      return a;
+    };
+    var mech = addonInit(q.mech_lines, q.mech_addons), elec = addonInit(q.elec_lines, q.elec_addons);
+    var drawSum = function () {
+      var c = total(), m = lineSum(mech), e = lineSum(elec);
+      $("q-sum").innerHTML = '<span class="qsum-parts">Microhub codes <b>' + M.money(c) + "</b> + Mechanical <b>" + M.money(m) + "</b> + Electrical <b>" + M.money(e) + '</b></span><span>Grand total</span><b id="q-grand">' + M.money(c + m + e) + "</b>";
+    };
+    var addonTable = function (host, arr, what) {
+      var draw = function () {
+        $(host).innerHTML = '<div class="wrap"><table class="qlines qaddon"><thead><tr><th>' + what + ' add-on</th><th class="num">Qty</th><th class="num">Cost (₹)</th><th class="num">Total (₹)</th><th></th></tr></thead><tbody>' + arr.map(function (x, i) {
+          return '<tr><td><input type="text" data-a="' + i + '" data-k="description" value="' + esc(x.description || "") + '" style="width:100%" placeholder="e.g. ' + (what === "Mechanical" ? "Extra guide pins, acrylic cover" : "Relay card, indicator lamps") + '"></td>' +
+            '<td class="num"><input type="number" min="0" step="any" data-a="' + i + '" data-k="qty" value="' + esc(x.qty == null ? 1 : x.qty) + '" style="width:70px"></td>' +
+            '<td class="num"><input type="number" min="0" step="any" data-a="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '" style="width:120px"></td>' +
+            '<td class="num" data-at="' + i + '">' + M.money((M.num(x.qty) || 0) * M.num(x.cost)) + '</td><td>' + (ro ? "" : '<button class="btn sm" data-adel="' + i + '" title="Remove">×</button>') + "</td></tr>";
+        }).join("") + '</tbody><tfoot><tr><td colspan="3" class="num"><b>' + what + ' add-ons total</b></td><td class="num"><b data-atot="1">' + M.money(lineSum(arr)) + "</b></td><td></td></tr></tfoot></table></div>" +
+          (ro ? "" : '<button class="btn sm" data-aadd="1">+ Add ' + what.toLowerCase() + " add-on</button>");
+      };
+      $(host).oninput = function (e) {
+        var t = e.target; if (t.dataset.a == null) return;
+        arr[+t.dataset.a][t.dataset.k] = t.value;
+        $(host).querySelector('[data-at="' + t.dataset.a + '"]').textContent = M.money((M.num(arr[+t.dataset.a].qty) || 0) * M.num(arr[+t.dataset.a].cost));
+        $(host).querySelector("[data-atot]").textContent = M.money(lineSum(arr)); drawSum();
+      };
+      $(host).onclick = function (e) {
+        var d = e.target.closest("button[data-adel]"); if (d) { arr.splice(+d.dataset.adel, 1); if (!arr.length) arr.push({ description: "", qty: 1, cost: "" }); draw(); drawSum(); }
+        if (e.target.closest("button[data-aadd]")) { arr.push({ description: "", qty: 1, cost: "" }); draw(); }
+      };
+      draw();
+    };
+    var cleanAddons = function (arr) { return arr.filter(function (x) { return String(x.description || "").trim() || M.num(x.cost); }).map(function (x) { return { description: String(x.description || "").trim(), qty: M.num(x.qty) || 1, cost: M.num(x.cost) }; }); };
     var drawLines = function () {
       $("q-lines").innerHTML = '<div class="wrap"><table class="qlines"><thead><tr><th>Microhub code</th><th>Description</th><th class="num">Qty</th><th class="num">Cost (₹)</th><th class="num">Total (₹)</th><th></th></tr></thead><tbody>' + lines.map(function (x, i) {
         return '<tr><td><select data-l="' + i + '" data-k="code" class="qcode"></select></td><td><input type="text" data-l="' + i + '" data-k="description" value="' + esc(x.description || "") + '" style="width:100%"></td>' +
           '<td class="num"><input type="number" min="0" step="any" data-l="' + i + '" data-k="qty" value="' + esc(x.qty == null ? 1 : x.qty) + '" style="width:70px"></td>' +
           '<td class="num"><input type="number" min="0" step="any" data-l="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '" style="width:120px"></td>' +
           '<td class="num" id="q-lt-' + i + '">' + M.money((M.num(x.qty) || 0) * M.num(x.cost)) + '</td><td><button class="btn sm" data-ldel="' + i + '" title="Remove">×</button></td></tr>';
-      }).join("") + '</tbody><tfoot><tr><td colspan="4" class="num"><b>Grand total</b></td><td class="num"><b id="q-total">' + M.money(total()) + "</b></td><td></td></tr></tfoot></table></div>" +
-        '<div class="qgrand"><span>Grand total</span><b id="q-grand">' + M.money(total()) + "</b></div>" +
+      }).join("") + '</tbody><tfoot><tr><td colspan="4" class="num"><b>Microhub codes total</b></td><td class="num"><b id="q-total">' + M.money(total()) + "</b></td><td></td></tr></tfoot></table></div>" +
         (ro ? "" : '<button class="btn sm" id="q-line-add">+ Add code</button>');
       lines.forEach(function (x, i) {
         var s0 = $("q-lines").querySelector('select[data-l="' + i + '"]'); s0.id = "q-code-" + i;
@@ -554,19 +590,19 @@
         var t = e.target; if (t.dataset.l == null || t.tagName === "SELECT") return;
         lines[+t.dataset.l][t.dataset.k] = t.value;
         $("q-lt-" + t.dataset.l).textContent = M.money((M.num(lines[+t.dataset.l].qty) || 0) * M.num(lines[+t.dataset.l].cost));
-        $("q-total").textContent = M.money(total()); $("q-grand").textContent = M.money(total());
+        $("q-total").textContent = M.money(total()); drawSum();
       };
       $("q-lines").onclick = function (e) {
-        var d = e.target.closest("button[data-ldel]"); if (d) { lines.splice(+d.dataset.ldel, 1); if (!lines.length) lines.push({ code: "", description: "", qty: 1, cost: "" }); drawLines(); }
+        var d = e.target.closest("button[data-ldel]"); if (d) { lines.splice(+d.dataset.ldel, 1); if (!lines.length) lines.push({ code: "", description: "", qty: 1, cost: "" }); drawLines(); drawSum(); }
         if (e.target.id === "q-line-add") { lines.push({ code: "", description: "", qty: 1, cost: "" }); drawLines(); }
       };
     };
-    drawLines(); pickModel();
+    drawLines(); addonTable("q-mech", mech, "Mechanical"); addonTable("q-elec", elec, "Electrical"); drawSum(); pickModel();
     var readLoose = function () {
       var v = function (id) { var x = $("q-" + id).value; return x === "" ? null : +x; };
       return { model: $("q-model").value !== ADD ? $("q-model").value : q.model, fixture_type: $("q-fixture_type").value, cavities: $("q-cavities").value,
         pcb_length: v("pcb_length"), pcb_width: v("pcb_width"), pcb_thickness: v("pcb_thickness"), max_comp_height: v("max_comp_height"), test_points: v("test_points"),
-        wiring: $("q-wiring").value, mech_addons: $("q-mech").value, elec_addons: $("q-elec").value, notes: $("q-notes").value, lines: lines, high_amp: $("q-high_amp").value === "yes", high_amp_pins: pins,
+        wiring: $("q-wiring").value, mech_lines: mech, elec_lines: elec, mech_addons: "", elec_addons: "", notes: $("q-notes").value, lines: lines, high_amp: $("q-high_amp").value === "yes", high_amp_pins: pins,
         tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null };
     };
     if (ro) document.querySelectorAll(".qform input, .qform select, .qform textarea").forEach(function (x) { x.disabled = true; });
@@ -579,7 +615,7 @@
         tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null,
         wiring: $("q-wiring").value, high_amp: $("q-high_amp").value === "yes",
         high_amp_pins: $("q-high_amp").value === "yes" ? pins.filter(function (p) { return p.amps || p.qty || p.type; }).map(function (p) { return { amps: M.num(p.amps), qty: M.num(p.qty), type: p.type || "" }; }) : [],
-        mech_addons: $("q-mech").value.trim(), elec_addons: $("q-elec").value.trim(), notes: $("q-notes").value.trim(),
+        mech_lines: cleanAddons(mech), elec_lines: cleanAddons(elec), notes: $("q-notes").value.trim(),
         lines: lines.filter(function (x) { return x.code || M.num(x.cost); }).map(function (x) { return { code: x.code || "", description: x.description || "", qty: M.num(x.qty) || 1, cost: M.num(x.cost) }; }) };
       if (!o.fixture_type || o.fixture_type === ADD) throw new Error("Choose the fixture type.");
       if (!o.pcb_length || !o.pcb_width) throw new Error("Enter the PCB length and width.");
@@ -588,6 +624,10 @@
       if (!o.wiring) throw new Error("Choose the wiring.");
       if (o.high_amp && !o.high_amp_pins.length) throw new Error("Enter the high ampere pins (ampere and number of pins).");
       if (o.lines.some(function (x) { return !x.code || x.code === ADD; })) throw new Error("Choose a Microhub code on every cost line.");
+      if (o.mech_lines.concat(o.elec_lines).some(function (x) { return !x.description; })) throw new Error("Write what the add-on is on every add-on line that has a cost.");
+      // short text copy for lists, the agent and older screens
+      o.mech_addons = o.mech_lines.map(function (x) { return x.description + (x.qty !== 1 ? " x" + x.qty : ""); }).join("; ");
+      o.elec_addons = o.elec_lines.map(function (x) { return x.description + (x.qty !== 1 ? " x" + x.qty : ""); }).join("; ");
       return o;
     };
     var save = function (status) {
@@ -625,14 +665,31 @@
       ["PCB size (L x W)", (q.pcb_length || "-") + " x " + (q.pcb_width || "-") + " mm"], ["PCB thickness", q.pcb_thickness != null ? q.pcb_thickness + " mm" : "-"],
       ["Total test points", q.test_points != null ? String(q.test_points) : "-"], ["Test point location", tpl || "-"], ["Wiring", q.wiring || "-"],
       ["High ampere pogo pins", q.high_amp ? (q.high_amp_pins || []).map(function (p) { return p.qty + " pins x " + p.amps + " A" + (p.type ? " (" + p.type + ")" : ""); }).join("; ") : "No"],
-      ["Max. component height", q.max_comp_height != null ? q.max_comp_height + " mm" : "-"], ["Mechanical add-ons", q.mech_addons || "-"], ["Electrical add-ons", q.elec_addons || "-"], ["Notes", q.notes || "-"]];
+      ["Max. component height", q.max_comp_height != null ? q.max_comp_height + " mm" : "-"], ["Notes", q.notes || "-"]];
     y = doc.table(y, ["Detail", "Value"], f.map(function (x) { return [x[0], String(x[1] == null ? "" : x[1])]; })) + 18;
     if (y > doc.h - 120) { doc.addPage(); y = 44; }
-    doc.text(36, y, "Microhub codes and cost", { size: 12, bold: true }); y += 8;
-    var rows = (q.lines || []).map(function (x) { return [x.code, x.description || "", M.num(x.qty) || 1, M.num(x.cost), M.r2((M.num(x.qty) || 1) * M.num(x.cost))]; });
-    rows.push(["Grand total", "", "", "", M.num(q.total)]);
-    y = doc.table(y, ["Code", "Description", "Qty", "Cost (Rs.)", "Total (Rs.)"], rows, { boldLast: true }) + 16;
-    doc.text(doc.w - 36, y, "Grand total: Rs. " + M.num(q.total).toLocaleString("en-IN"), { size: 13, bold: true, color: "#2e3192", align: "right" });
+    var lt = function (x) { return M.r2((M.num(x.qty) || 1) * M.num(x.cost)); };
+    var sumL = function (a) { return (a || []).reduce(function (s, x) { return s + lt(x); }, 0); };
+    var room = function (need) { if (y > doc.h - need) { doc.addPage(); y = 44; } };
+    var rs = function (n) { return "Rs. " + M.num(n).toLocaleString("en-IN"); };
+    room(120); doc.text(36, y, "Microhub codes and cost", { size: 12, bold: true }); y += 8;
+    var rows = (q.lines || []).map(function (x) { return [x.code, x.description || "", M.num(x.qty) || 1, M.num(x.cost), lt(x)]; });
+    var codesT = sumL(q.lines);
+    rows.push(["Microhub codes total", "", "", "", codesT]);
+    y = doc.table(y, ["Code", "Description", "Qty", "Cost (Rs.)", "Total (Rs.)"], rows, { boldLast: true }) + 18;
+    // legacy quotations kept their add-ons as text only
+    var mL = (q.mech_lines || []).length ? q.mech_lines : q.mech_addons ? [{ description: q.mech_addons, qty: 1, cost: 0 }] : [];
+    var eL = (q.elec_lines || []).length ? q.elec_lines : q.elec_addons ? [{ description: q.elec_addons, qty: 1, cost: 0 }] : [];
+    [["Mechanical add-ons", mL], ["Electrical add-ons", eL]].forEach(function (sec) {
+      room(100); doc.text(36, y, sec[0], { size: 12, bold: true }); y += 8;
+      var r = sec[1].map(function (x) { return [x.description || "", M.num(x.qty) || 1, M.num(x.cost), lt(x)]; });
+      if (!r.length) r.push(["None", "", "", 0]);
+      r.push([sec[0] + " total", "", "", sumL(sec[1])]);
+      y = doc.table(y, ["Add-on", "Qty", "Cost (Rs.)", "Total (Rs.)"], r, { boldLast: true }) + 18;
+    });
+    room(70);
+    doc.text(doc.w - 36, y, "Microhub codes " + rs(codesT) + "  +  Mechanical " + rs(sumL(mL)) + "  +  Electrical " + rs(sumL(eL)), { size: 9, color: "#555555", align: "right" }); y += 18;
+    doc.text(doc.w - 36, y, "Grand total: " + rs(q.total), { size: 13, bold: true, color: "#2e3192", align: "right" });
     doc.footer("Microhub Portal - Quotation request " + q.quote_no);
     M.saveBlob(doc.blob(), M.safeName((q.quote_no || "quotation") + " " + l.company) + ".pdf");
   }
@@ -1022,6 +1079,10 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R6.0", date: "2026-12-19", items: [
+      "Quotation: mechanical and electrical add-ons are now lines with description, quantity and cost, each section with its own total",
+      "Grand total = Microhub codes + mechanical add-ons + electrical add-ons (shown as a breakdown in the form and in the PDF)",
+      "Quotation PDF has separate tables for codes, mechanical and electrical add-ons; master file lists add-on lines too"] },
     { v: "R5.0", date: "2026-12-18", items: [
       "Leads list: engineer handling the lead shown next to the project name",
       "Rupee totals (live pipeline, won value, live value by product, value columns in engineer / sales performance, total value in the leads summary) only for the admin"] },
@@ -1087,7 +1148,9 @@
       var qRows = Q.map(function (q) { var l = byId[q.lead_id] || {}; return Object.assign({ lead_no: l.lead_no, company: l.company }, q); });
       var lines = [];
       Q.forEach(function (q) { var l = byId[q.lead_id] || {}; (q.lines || []).forEach(function (x, i) {
-        lines.push({ quote_no: q.quote_no, lead_no: l.lead_no, company: l.company, status: q.status, line: i + 1, code: x.code, description: x.description, qty: M.num(x.qty || 1), cost: M.num(x.cost), line_total: M.num(x.qty || 1) * M.num(x.cost) }); }); });
+        lines.push({ quote_no: q.quote_no, lead_no: l.lead_no, company: l.company, status: q.status, section: "Microhub code", line: i + 1, code: x.code, description: x.description, qty: M.num(x.qty || 1), cost: M.num(x.cost), line_total: M.num(x.qty || 1) * M.num(x.cost) }); });
+        [["Mechanical add-on", q.mech_lines], ["Electrical add-on", q.elec_lines]].forEach(function (sec) { (sec[1] || []).forEach(function (x, i) {
+          lines.push({ quote_no: q.quote_no, lead_no: l.lead_no, company: l.company, status: q.status, section: sec[0], line: i + 1, code: "", description: x.description, qty: M.num(x.qty || 1), cost: M.num(x.cost), line_total: M.num(x.qty || 1) * M.num(x.cost) }); }); }); });
       var info = { name: "Info", header: ["Item", "Value"], rows: [["File", "Microhub Sales CRM – master file"], ["CRM revision", VERSION], ["Downloaded on", M.fmtDateTime(new Date().toISOString())], ["Downloaded by", A.me.email],
         ["Leads", L.length], ["Lead updates", U.length], ["Quotations", Q.length], ["Quotation lines", lines.length], ["Products", P.length], ["Dropdown list entries", LS.length], ["Model guide rows", G.length], ["Projects from PO", PR.length],
         ["Note", "Every column of every table is included (lists are kept as JSON text) so this file works as a full backup. Photos stay in the portal; the Leads sheet lists their storage paths."]] };

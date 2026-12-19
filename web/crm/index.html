@@ -44,6 +44,12 @@
   .qgrand { display:flex; justify-content:flex-end; align-items:baseline; gap:14px; margin:8px 0; padding:10px 16px; border-radius:12px; background:#eef0ff; border:1px solid #c7cbff; }
   .qgrand span { font-weight:600; color:#2e3192; }
   .qgrand b { font-size:22px; color:#2e3192; }
+  .qgrand { flex-wrap:wrap; }
+  .qlines.qaddon { width:100%; }
+  .qlines.qaddon th:first-child, .qlines.qaddon td:first-child { width:60%; }
+  .qlines.qaddon td:nth-child(2) input { min-width:0; width:70px; }
+  .qgrand .qsum-parts { margin-right:auto; font-weight:400; color:var(--mute); font-size:13px; }
+  .qgrand .qsum-parts b { font-size:13px; color:var(--text); }
   .mg-warn { color:#c2410c; font-weight:600; }
   .qlines input, .qlines select { padding:6px 8px; }
 </style>
