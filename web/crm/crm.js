@@ -474,9 +474,9 @@
       '<h3>4. Wiring</h3><div class="fgrid"><div><label for="q-wiring">Wiring</label><select id="q-wiring"><option value="">Select…</option><option>Wired</option><option>Open wires</option><option>No wiring</option></select><div class="hint" id="q-wire-hint"></div></div></div>' +
       '<h3>5. High ampere pogo pins</h3><div class="fgrid"><div><label for="q-high_amp">High ampere pins?</label><select id="q-high_amp"><option value="no">No</option><option value="yes">Yes</option></select></div></div>' +
         '<div id="q-pins"></div>' +
-      '<h3>6. Microhub codes and cost</h3><div id="q-lines"></div>' +
-      '<h3>7. Mechanical add-ons</h3><div id="q-mech"></div>' +
-      '<h3>8. Electrical add-ons</h3><div id="q-elec"></div>' +
+      '<h3>6. Mechanical add-ons</h3><div id="q-mech"></div>' +
+      '<h3>7. Electrical add-ons</h3><div id="q-elec"></div>' +
+      '<h3>8. Microhub codes and cost</h3><div id="q-lines"></div>' +
       '<div class="qgrand" id="q-sum"></div>' +
       '<div class="fgrid"><div class="full"><label for="q-notes">Notes for the quotation person</label><textarea id="q-notes" rows="2">' + esc(q.notes || "") + "</textarea></div></div>" +
       '</div><div class="err" id="q-err"></div><div class="foot"><button class="btn" id="q-back">← Back</button>' + (q.id ? '<button class="btn" id="q-pdf">PDF</button>' : "") +
@@ -542,7 +542,7 @@
     var mech = addonInit(q.mech_lines, q.mech_addons), elec = addonInit(q.elec_lines, q.elec_addons);
     var drawSum = function () {
       var c = total(), m = lineSum(mech), e = lineSum(elec);
-      $("q-sum").innerHTML = '<span class="qsum-parts">Microhub codes <b>' + M.money(c) + "</b> + Mechanical <b>" + M.money(m) + "</b> + Electrical <b>" + M.money(e) + '</b></span><span>Grand total</span><b id="q-grand">' + M.money(c + m + e) + "</b>";
+      $("q-sum").innerHTML = '<span class="qsum-parts">Mechanical <b>' + M.money(m) + "</b> + Electrical <b>" + M.money(e) + "</b> + Microhub codes <b>" + M.money(c) + '</b></span><span>Grand total</span><b id="q-grand">' + M.money(c + m + e) + "</b>";
     };
     var addonTable = function (host, arr, what) {
       var draw = function () {
@@ -672,11 +672,6 @@
     var sumL = function (a) { return (a || []).reduce(function (s, x) { return s + lt(x); }, 0); };
     var room = function (need) { if (y > doc.h - need) { doc.addPage(); y = 44; } };
     var rs = function (n) { return "Rs. " + M.num(n).toLocaleString("en-IN"); };
-    room(120); doc.text(36, y, "Microhub codes and cost", { size: 12, bold: true }); y += 8;
-    var rows = (q.lines || []).map(function (x) { return [x.code, x.description || "", M.num(x.qty) || 1, M.num(x.cost), lt(x)]; });
-    var codesT = sumL(q.lines);
-    rows.push(["Microhub codes total", "", "", "", codesT]);
-    y = doc.table(y, ["Code", "Description", "Qty", "Cost (Rs.)", "Total (Rs.)"], rows, { boldLast: true }) + 18;
     // legacy quotations kept their add-ons as text only
     var mL = (q.mech_lines || []).length ? q.mech_lines : q.mech_addons ? [{ description: q.mech_addons, qty: 1, cost: 0 }] : [];
     var eL = (q.elec_lines || []).length ? q.elec_lines : q.elec_addons ? [{ description: q.elec_addons, qty: 1, cost: 0 }] : [];
@@ -687,8 +682,13 @@
       r.push([sec[0] + " total", "", "", sumL(sec[1])]);
       y = doc.table(y, ["Add-on", "Qty", "Cost (Rs.)", "Total (Rs.)"], r, { boldLast: true }) + 18;
     });
+    room(120); doc.text(36, y, "Microhub codes and cost", { size: 12, bold: true }); y += 8;
+    var rows = (q.lines || []).map(function (x) { return [x.code, x.description || "", M.num(x.qty) || 1, M.num(x.cost), lt(x)]; });
+    var codesT = sumL(q.lines);
+    rows.push(["Microhub codes total", "", "", "", codesT]);
+    y = doc.table(y, ["Code", "Description", "Qty", "Cost (Rs.)", "Total (Rs.)"], rows, { boldLast: true }) + 18;
     room(70);
-    doc.text(doc.w - 36, y, "Microhub codes " + rs(codesT) + "  +  Mechanical " + rs(sumL(mL)) + "  +  Electrical " + rs(sumL(eL)), { size: 9, color: "#555555", align: "right" }); y += 18;
+    doc.text(doc.w - 36, y, "Mechanical " + rs(sumL(mL)) + "  +  Electrical " + rs(sumL(eL)) + "  +  Microhub codes " + rs(codesT), { size: 9, color: "#555555", align: "right" }); y += 18;
     doc.text(doc.w - 36, y, "Grand total: " + rs(q.total), { size: 13, bold: true, color: "#2e3192", align: "right" });
     doc.footer("Microhub Portal - Quotation request " + q.quote_no);
     M.saveBlob(doc.blob(), M.safeName((q.quote_no || "quotation") + " " + l.company) + ".pdf");
@@ -1079,6 +1079,8 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R6.1", date: "2026-12-19", items: [
+      "Quotation order: mechanical add-ons first, then electrical add-ons, Microhub codes and cost last (form, grand total breakdown and PDF)"] },
     { v: "R6.0", date: "2026-12-19", items: [
       "Quotation: mechanical and electrical add-ons are now lines with description, quantity and cost, each section with its own total",
       "Grand total = Microhub codes + mechanical add-ons + electrical add-ons (shown as a breakdown in the form and in the PDF)",
