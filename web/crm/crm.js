@@ -87,7 +87,12 @@
     if (!pf) return null;
     if (!/^[A-Z]{2,4}$/.test(pf)) throw new Error("The prefix must be 2 to 4 letters (A–Z).");
     if (customers.some(function (c) { return c.prefix === pf; })) throw new Error("Prefix " + pf + " is already used.");
-    await M.insert("customers", { company_name: name, prefix: pf, status: "Prospect", country: "India", created_by: A.me.email });
+    var tc = function (v) { return String(v || "").trim().replace(/\s+/g, " ").replace(/(^|[\s\-\/])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); };
+    var city = tc(window.prompt("City of " + name + ":") || "");
+    if (!city) throw new Error("City is needed to add the customer.");
+    var state = tc(window.prompt("State of " + name + " (e.g. Gujarat):") || "");
+    if (!state) throw new Error("State is needed to add the customer.");
+    await M.insert("customers", { company_name: name, prefix: pf, status: "Prospect", country: "India", city: city, state: state, created_by: A.me.email });
     await loadCustomers();
     M.toast(pf + " – " + name + " added. Fill segment, type and address later in Customer Master.");
     return customers.filter(function (c) { return c.prefix === pf; })[0];
@@ -1204,6 +1209,8 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R8.1", date: "2026-12-19", items: [
+      "“＋ Add new customer…” also asks for the city and state (needed for zone-wise filters in Customer Master)"] },
     { v: "R8.0", date: "2026-12-19", items: [
       "New Lead / Edit lead: the customer is picked from the new Customer Master; its prefix (customer code) shows next to it and fills empty contact, GST, address and country fields",
       "“＋ Add new customer…” in the dropdown creates the customer with a suggested 2–4 letter prefix; “－ Remove” sets it inactive",

@@ -8,6 +8,8 @@
   var KIND_LABEL = { segment: "Segment", customer_type: "Customer type", payment_terms: "Payment terms" };
   var FALLBACK = { segment: ["EMS", "Design", "Manufacturing", "Aviation"], customer_type: ["OEM", "EMS provider", "Design house"], payment_terms: ["100% advance"] };
   var COUNTRIES = ["India", "USA", "Canada", "Germany", "Romania", "UAE (Dubai)", "UK", "Singapore", "China", "Japan", "Mexico", "Vietnam"];
+  var STATES = ["Gujarat", "Maharashtra", "Karnataka", "Tamil Nadu", "Telangana", "Andhra Pradesh", "Delhi", "Haryana", "Uttar Pradesh", "Uttarakhand", "Punjab", "Rajasthan", "Madhya Pradesh",
+    "West Bengal", "Kerala", "Goa", "Himachal Pradesh", "Odisha", "Bihar", "Jharkhand", "Chhattisgarh", "Assam", "Jammu and Kashmir", "Chandigarh", "Puducherry", "Dadra and Nagar Haveli and Daman and Diu"];
   var SOURCES = ["Existing customer", "Exhibition", "Referral", "Website", "Email", "LinkedIn", "Cold call", "Card scanner"];
 
   var safe = function (p) { return p.catch(function () { return []; }); };
@@ -97,8 +99,8 @@
       contact: [{ key: "contact_name", label: "Customer / contact person" }, { key: "designation", label: "Designation" },
         { key: "phone", label: "Phone" }, { key: "email", label: "Email", type: "email" },
         { key: "alt_contact", label: "Other contact (name, phone, email)" }, { key: "website", label: "Website" }],
-      place: [{ key: "country", label: "Country", required: true, list: COUNTRIES, "default": "India" }, { key: "state", label: "State" },
-        { key: "city", label: "City" }, { key: "pincode", label: "Pincode / ZIP" }, { key: "address", label: "Address", type: "textarea" }],
+      place: [{ key: "country", label: "Country", required: true, list: COUNTRIES, "default": "India" }, { key: "state", label: "State", required: true, list: STATES, placeholder: "e.g. Gujarat" },
+        { key: "city", label: "City", required: true, placeholder: "e.g. Vadodara" }, { key: "pincode", label: "Pincode / ZIP" }, { key: "address", label: "Address", type: "textarea" }],
       tax: [{ key: "gst_number", label: "GST number", placeholder: "15 characters, optional" }, { key: "pan", label: "PAN", placeholder: "optional" },
         { key: "payment_terms", label: "Payment terms", type: "select", options: [] }, { key: "currency", label: "Usual quotation currency", type: "select", options: ["INR", "USD"], "default": "INR" }],
       notes: [{ key: "remarks", label: "Remarks", type: "textarea" }]
@@ -145,6 +147,12 @@
     if (!o.customer_type) throw new Error("Choose the customer type.");
     if (!o.segment) throw new Error("Choose the segment.");
     if (!o.country) throw new Error("Enter the country.");
+    if (!o.state) throw new Error("Enter the state (needed for zone-wise filters).");
+    if (!o.city) throw new Error("Enter the city (needed for zone-wise filters).");
+    // same spelling for the filters: "vadodara " -> "Vadodara"
+    var tc = function (v) { return v.replace(/\s+/g, " ").replace(/(^|[\s\-\/])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); };
+    o.state = tc(o.state); o.city = tc(o.city); o.country = tc(o.country);
+    var known = STATES.filter(function (x) { return x.toLowerCase() === o.state.toLowerCase(); })[0]; if (known) o.state = known;
     if (o.gst_number) { o.gst_number = o.gst_number.replace(/\s+/g, "").toUpperCase(); if (!/^[0-9A-Z]{15}$/.test(o.gst_number)) throw new Error("GST number should be 15 letters / digits, or leave it empty."); }
     if (o.pan) o.pan = o.pan.replace(/\s+/g, "").toUpperCase();
     if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) throw new Error("Check the email address.");
@@ -209,47 +217,115 @@
   }
 
   /* ---------- Dashboard ---------- */
+  /* inquiry numbers per customer (from Sales CRM) */
+  var OPEN = function (l) { return ["Won", "Lost"].indexOf(l.stage) < 0; };
+  function inqStats(c) { var L = leadsOf(c); return { n: L.length, live: L.filter(OPEN).length, won: L.filter(function (l) { return l.stage === "Won"; }).length, lost: L.filter(function (l) { return l.stage === "Lost"; }).length, last: L.map(function (l) { return l.lead_date || ""; }).sort().pop() || "" }; }
+  var INQ = ["With inquiries", "No inquiry yet", "Live inquiries", "Won (PO)"];
+  function inqMatch(c, v) { var x = inqStats(c); return v === "With inquiries" ? x.n > 0 : v === "No inquiry yet" ? x.n === 0 : v === "Live inquiries" ? x.live > 0 : v === "Won (PO)" ? x.won > 0 : true; }
+
+  /* ---------- Dashboard (with filters) ---------- */
+  var DF = {};   // dashboard filter values, kept while the page is open
+  var DFILT = [{ k: "segment", l: "Segment (industry)" }, { k: "company_name", l: "Customer" }, { k: "customer_type", l: "Customer type" },
+    { k: "state", l: "State" }, { k: "city", l: "City" }, { k: "country", l: "Country" }, { k: "status", l: "Status" }, { k: "_inq", l: "Inquiries" }];
   function dash(el) {
     return loadAll().then(function () {
-      var cs = C.customers, act = cs.filter(function (c) { return c.status === "Active"; });
-      var withLeads = cs.filter(function (c) { return leadsOf(c).length; }), withProj = cs.filter(function (c) { return projectsOf(c).length; });
-      el.innerHTML = '<div id="cd-c"></div><div class="grid">' +
-        '<div class="card"><h3>Customers by segment</h3><div id="cd-seg"></div></div>' +
-        '<div class="card"><h3>Customers by type</h3><div id="cd-type"></div></div>' +
-        '<div class="card"><h3>Customers by country</h3><div id="cd-country"></div></div>' +
-        '<div class="card"><h3>Customers by status</h3><div id="cd-status"></div></div>' +
-        '<div class="card"><h3>Inquiries by segment</h3><div id="cd-lseg"></div></div>' +
-        '<div class="card"><h3>Projects by segment</h3><div id="cd-pseg"></div></div></div>' +
-        '<div class="card gap"><h3>Customers with the most inquiries and projects</h3><div id="cd-top"></div></div>';
-      M.counts("cd-c", [{ label: "Customers", value: cs.length, cls: "g1" }, { label: "Active", value: act.length, cls: "g2" },
-        { label: "Prospects", value: cs.filter(function (c) { return c.status === "Prospect"; }).length, cls: "g3" },
-        { label: "Segments", value: M.uniq(cs.map(function (c) { return c.segment; }).filter(Boolean)).length, cls: "g5" },
-        { label: "Countries", value: M.uniq(cs.map(function (c) { return c.country; }).filter(Boolean)).length, cls: "g6" },
-        { label: "With inquiries / projects", value: withLeads.length + " / " + withProj.length, cls: "g4" }]);
-      var seg = function (kf, title, extra) {
-        return Object.assign({
-          tip: function (label) { var l = cs.filter(function (c) { return kf(c) === label; }); return "<table><tr><td>Customers</td><td><b>" + l.length + "</b></td></tr><tr><td>Prefixes</td><td>" + esc(l.slice(0, 8).map(function (c) { return c.prefix; }).join(", ") + (l.length > 8 ? "…" : "")) + "</td></tr></table>"; },
-          onClick: function (label) { custList(title + ": " + label, cs.filter(function (c) { return kf(c) === label; })); }
-        }, extra || {});
+      var all = C.customers;
+      var optsFor = function (k) {
+        if (k === "_inq") return INQ;
+        if (k === "status") return STATUS;
+        // a choice narrows the next lists (state -> its cities)
+        var base = all.filter(function (c) { return DFILT.every(function (f) { return f.k === k || f.k === "_inq" || !DF[f.k] || c[f.k] === DF[f.k]; }); });
+        return M.uniq(base.map(function (c) { return c[k]; }).filter(Boolean)).sort(function (a, b) { return String(a).localeCompare(String(b)); });
       };
-      var k = function (f) { return function (c) { return c[f] || "(not set)"; }; };
-      M.pie("cd-seg", M.groupSum(cs, k("segment")), seg(k("segment"), "Segment", { donut: true, centerLabel: "customers" }));
-      M.pie("cd-type", M.groupSum(cs, k("customer_type")), seg(k("customer_type"), "Type"));
-      M.bars("cd-country", M.groupSum(cs, k("country")), seg(k("country"), "Country"));
-      M.pie("cd-status", M.groupSum(cs, k("status")), seg(k("status"), "Status", { colors: { Active: "#16a34a", Prospect: "#3b82f6", Inactive: "#94a3b8" } }));
-      var byId = {}; cs.forEach(function (c) { byId[c.id] = c; });
-      var segOf = function (x) { var c = byId[x.customer_id]; return c ? c.segment || "(not set)" : null; };
-      var L = C.leads.filter(function (l) { return segOf(l); }), P = C.projects.filter(function (p) { return segOf(p); });
-      var custSeg = function (rows, title) { return { tip: function (label) { return "<table><tr><td>" + title + "</td><td><b>" + rows.filter(function (x) { return segOf(x) === label; }).length + "</b></td></tr></table>"; },
-        onClick: function (label) { custList("Segment " + label, cs.filter(function (c) { return (c.segment || "(not set)") === label && rows.some(function (x) { return x.customer_id === c.id; }); })); } }; };
-      if (L.length) M.bars("cd-lseg", M.groupSum(L, segOf), custSeg(L, "Inquiries")); else $("cd-lseg").innerHTML = '<div class="hint">No inquiry linked to a customer yet.</div>';
-      if (P.length) M.bars("cd-pseg", M.groupSum(P, segOf), custSeg(P, "Projects")); else $("cd-pseg").innerHTML = '<div class="hint">No project linked to a customer yet.</div>';
-      var top = cs.map(function (c) { return { c: c, l: leadsOf(c).length, p: projectsOf(c).length }; }).filter(function (x) { return x.l || x.p; })
-        .sort(function (a, b) { return b.p - a.p || b.l - a.l; }).slice(0, 15);
-      M.table($("cd-top"), { columns: [{ key: "prefix", label: "Prefix", fmt: function (x) { return pfx(x.c.prefix); }, sort: function (x) { return x.c.prefix; } }, { key: "company", label: "Company", fmt: function (x) { return esc(x.c.company_name); }, sort: function (x) { return x.c.company_name; } },
-        { key: "segment", label: "Segment", fmt: function (x) { return esc(x.c.segment || ""); } }, { key: "l", label: "Inquiries", num: true }, { key: "p", label: "Projects", num: true },
-        { key: "_act", label: "", fmt: function () { return M.actBtn("open", "Open"); } }], rows: top, empty: "No customer has inquiries or projects yet.",
-        on: { open: function (x) { openCust(x.c); } } });
+      el.innerHTML = '<div class="card dfilt"><div class="bar" id="cd-f"></div><div class="hint" id="cd-fh"></div></div><div id="cd-body"></div>';
+      var drawFilters = function () {
+        $("cd-f").innerHTML = DFILT.map(function (f) {
+          var o = optsFor(f.k); if (DF[f.k] && o.indexOf(DF[f.k]) < 0) o.unshift(DF[f.k]);
+          return '<select data-f="' + f.k + '"><option value="">' + esc(f.l) + ": all</option>" + o.map(function (v) { return '<option value="' + esc(v) + '"' + (DF[f.k] === v ? " selected" : "") + ">" + esc(v) + "</option>"; }).join("") + "</select>";
+        }).join("") + '<button class="btn" id="cd-clear">Clear filters</button>';
+        $("cd-f").querySelectorAll("select").forEach(function (sel) { sel.onchange = function () { DF[sel.dataset.f] = sel.value; drawFilters(); body(); }; });
+        $("cd-clear").onclick = function () { DF = {}; drawFilters(); body(); };
+        var on = DFILT.filter(function (f) { return DF[f.k]; }).map(function (f) { return f.l + " = " + DF[f.k]; });
+        $("cd-fh").textContent = on.length ? "Showing: " + on.join(" · ") : "Showing all customers. Pick a filter to look at one segment, zone (state / city), type or customer.";
+      };
+      var body = function () {
+        var cs = all.filter(function (c) { return DFILT.every(function (f) { return !DF[f.k] || (f.k === "_inq" ? inqMatch(c, DF[f.k]) : c[f.k] === DF[f.k]); }); });
+        var ids = {}; cs.forEach(function (c) { ids[c.id] = c; });
+        var L = C.leads.filter(function (l) { return ids[l.customer_id]; }), P = C.projects.filter(function (p) { return ids[p.customer_id]; });
+        var withLeads = cs.filter(function (c) { return leadsOf(c).length; });
+        $("cd-body").innerHTML = '<div id="cd-c"></div><div class="grid">' +
+          '<div class="card"><h3>Customers by segment</h3><div id="cd-seg"></div></div>' +
+          '<div class="card"><h3>Customers by type</h3><div id="cd-type"></div></div>' +
+          '<div class="card"><h3>Customers by status</h3><div id="cd-status"></div></div>' +
+          '<div class="card"><h3>Customers by state (zone)</h3><div id="cd-state"></div></div>' +
+          '<div class="card"><h3>Customers by city</h3><div id="cd-city"></div></div>' +
+          '<div class="card"><h3>Customers by country</h3><div id="cd-country"></div></div>' +
+          '<div class="card"><h3>Inquiries by state (zone)</h3><div id="cd-lstate"></div></div>' +
+          '<div class="card"><h3>Inquiries by city</h3><div id="cd-lcity"></div></div>' +
+          '<div class="card"><h3>Inquiries by segment</h3><div id="cd-lseg"></div></div>' +
+          '<div class="card"><h3>Projects by segment</h3><div id="cd-pseg"></div></div></div>' +
+          '<div class="card gap"><h3>📍 Zone-wise: where to work more</h3><div class="hint">Per state: customers, how many of them already send inquiries, live inquiries and won orders. A zone with many customers but few inquiries – or many inquiries but few wins – needs more work.</div><div id="cd-zone"></div></div>' +
+          '<div class="card gap"><h3>Customer-wise inquiries</h3><div id="cd-top"></div></div>';
+        M.counts("cd-c", [{ label: "Customers", value: cs.length, cls: "g1" },
+          { label: "Active / prospects", value: cs.filter(function (c) { return c.status === "Active"; }).length + " / " + cs.filter(function (c) { return c.status === "Prospect"; }).length, cls: "g2" },
+          { label: "States / cities", value: M.uniq(cs.map(function (c) { return c.state; }).filter(Boolean)).length + " / " + M.uniq(cs.map(function (c) { return c.city; }).filter(Boolean)).length, cls: "g5" },
+          { label: "Customers with inquiries", value: withLeads.length + " of " + cs.length, cls: "g6" },
+          { label: "Inquiries (live)", value: L.length + " (" + L.filter(OPEN).length + ")", cls: "g3" },
+          { label: "Won inquiries / projects", value: L.filter(function (l) { return l.stage === "Won"; }).length + " / " + P.length, cls: "g4" }]);
+        var seg = function (kf, title, extra) {
+          return Object.assign({
+            tip: function (label) { var l = cs.filter(function (c) { return kf(c) === label; }); var lq = L.filter(function (x) { return l.some(function (c) { return c.id === x.customer_id; }); });
+              return "<table><tr><td>Customers</td><td><b>" + l.length + "</b></td></tr><tr><td>Inquiries</td><td>" + lq.length + " · live " + lq.filter(OPEN).length + "</td></tr><tr><td>Prefixes</td><td>" + esc(l.slice(0, 8).map(function (c) { return c.prefix; }).join(", ") + (l.length > 8 ? "…" : "")) + "</td></tr></table>"; },
+            onClick: function (label) { custList(title + ": " + label, cs.filter(function (c) { return kf(c) === label; })); }
+          }, extra || {});
+        };
+        var k = function (f) { return function (c) { return c[f] || "(not set)"; }; };
+        var none = function (id, t) { $(id).innerHTML = '<div class="nodata">' + t + "</div>"; };
+        if (!cs.length) { ["cd-seg", "cd-type", "cd-status", "cd-state", "cd-city", "cd-country", "cd-lstate", "cd-lcity", "cd-lseg", "cd-pseg"].forEach(function (id) { none(id, "No customer for these filters"); }); }
+        else {
+          M.pie("cd-seg", M.groupSum(cs, k("segment")), seg(k("segment"), "Segment", { donut: true, centerLabel: "customers" }));
+          M.pie("cd-type", M.groupSum(cs, k("customer_type")), seg(k("customer_type"), "Type"));
+          M.pie("cd-status", M.groupSum(cs, k("status")), seg(k("status"), "Status", { colors: { Active: "#16a34a", Prospect: "#3b82f6", Inactive: "#94a3b8" } }));
+          M.bars("cd-state", M.groupSum(cs, k("state")), seg(k("state"), "State"));
+          M.bars("cd-city", M.groupSum(cs, k("city")), seg(k("city"), "City"));
+          M.bars("cd-country", M.groupSum(cs, k("country")), seg(k("country"), "Country"));
+          var cf = function (f) { return function (x) { var c = ids[x.customer_id]; return c[f] || "(not set)"; }; };
+          var lseg = function (f, title) { return { tip: function (label) { var r = L.filter(function (x) { return cf(f)(x) === label; }); return "<table><tr><td>Inquiries</td><td><b>" + r.length + "</b> · live " + r.filter(OPEN).length + " · won " + r.filter(function (x) { return x.stage === "Won"; }).length + "</td></tr><tr><td>Customers</td><td>" + esc(M.uniq(r.map(function (x) { return ids[x.customer_id].prefix; })).join(", ")) + "</td></tr></table>"; },
+            onClick: function (label) { custList(title + ": " + label, cs.filter(function (c) { return (c[f] || "(not set)") === label && L.some(function (x) { return x.customer_id === c.id; }); })); } }; };
+          if (L.length) { M.bars("cd-lstate", M.groupSum(L, cf("state")), lseg("state", "Inquiries from state")); M.bars("cd-lcity", M.groupSum(L, cf("city")), lseg("city", "Inquiries from city")); M.bars("cd-lseg", M.groupSum(L, cf("segment")), lseg("segment", "Inquiries in segment")); }
+          else { none("cd-lstate", "No inquiry linked yet"); none("cd-lcity", "No inquiry linked yet"); none("cd-lseg", "No inquiry linked yet"); }
+          if (P.length) M.bars("cd-pseg", M.groupSum(P, cf("segment")), { tip: function (label) { return "<table><tr><td>Projects</td><td><b>" + P.filter(function (x) { return cf("segment")(x) === label; }).length + "</b></td></tr></table>"; } });
+          else none("cd-pseg", "No project linked yet");
+        }
+        // zone table
+        var zones = {};
+        cs.forEach(function (c) {
+          var z = zones[c.state || "(not set)"] || (zones[c.state || "(not set)"] = { state: c.state || "(not set)", cust: 0, withInq: 0, inq: 0, live: 0, won: 0, cities: {} });
+          var x = inqStats(c); z.cust++; if (x.n) z.withInq++; z.inq += x.n; z.live += x.live; z.won += x.won; if (c.city) z.cities[c.city] = 1;
+        });
+        var zr = Object.keys(zones).map(function (k) { var z = zones[k]; z.cityN = Object.keys(z.cities).length; z.conv = z.inq ? Math.round(z.won * 100 / z.inq) : 0; z.reach = z.cust ? Math.round(z.withInq * 100 / z.cust) : 0; return z; })
+          .sort(function (a, b) { return b.inq - a.inq || b.cust - a.cust; });
+        M.table($("cd-zone"), { columns: [{ key: "state", label: "State" }, { key: "cityN", label: "Cities", num: true }, { key: "cust", label: "Customers", num: true },
+          { key: "withInq", label: "Sending inquiries", num: true, fmt: function (z) { return z.withInq + ' <span class="hint">(' + z.reach + "%)</span>"; } },
+          { key: "inq", label: "Inquiries", num: true }, { key: "live", label: "Live", num: true }, { key: "won", label: "Won", num: true },
+          { key: "conv", label: "Win rate", num: true, fmt: function (z) { return z.inq ? z.conv + "%" : "–"; } },
+          { key: "hint", label: "Look at", fmt: function (z) { return z.cust >= 2 && z.reach < 50 ? M.pill("Many customers, few inquiries", "warn") : z.inq >= 3 && z.conv < 25 ? M.pill("Inquiries but few wins", "bad") : z.inq && z.conv >= 50 ? M.pill("Strong zone", "ok") : ""; } },
+],
+          actions: function () { return M.actBtn("zf", "Filter"); },
+          rows: zr, empty: "No customer for these filters.", on: { zf: function (z) { DF.state = z.state === "(not set)" ? "" : z.state; drawFilters(); body(); window.scrollTo(0, 0); } } });
+        // customer-wise inquiries
+        var top = cs.map(function (c) { var x = inqStats(c); return { c: c, n: x.n, live: x.live, won: x.won, lost: x.lost, last: x.last, p: projectsOf(c).length }; })
+          .sort(function (a, b) { return b.n - a.n || b.p - a.p || a.c.prefix.localeCompare(b.c.prefix); }).slice(0, 50);
+        M.table($("cd-top"), { columns: [{ key: "prefix", label: "Prefix", fmt: function (x) { return pfx(x.c.prefix); }, sort: function (x) { return x.c.prefix; } },
+          { key: "company", label: "Customer", fmt: function (x) { return esc(x.c.company_name); }, sort: function (x) { return x.c.company_name; } },
+          { key: "segment", label: "Segment", fmt: function (x) { return esc(x.c.segment || ""); }, sort: function (x) { return x.c.segment || ""; } },
+          { key: "zone", label: "City, state", fmt: function (x) { return esc([x.c.city, x.c.state].filter(Boolean).join(", ")); }, sort: function (x) { return (x.c.state || "") + (x.c.city || ""); } },
+          { key: "n", label: "Inquiries", num: true }, { key: "live", label: "Live", num: true }, { key: "won", label: "Won", num: true }, { key: "p", label: "Projects", num: true },
+          { key: "last", label: "Last inquiry", fmt: function (x) { return x.last ? esc(M.fmtDate(x.last)) : '<span class="hint">–</span>'; } },
+], actions: function () { return M.actBtn("open", "Open"); }, rows: top, empty: "No customer for these filters.",
+          on: { open: function (x) { openCust(x.c); } } });
+      };
+      drawFilters(); body();
     });
   }
 
@@ -258,15 +334,15 @@
     return loadAll().then(function () {
       var cols = [{ key: "prefix", label: "Prefix", fmt: function (c) { return pfx(c.prefix); }, text: function (c) { return c.prefix; } },
         { key: "company_name", label: "Company" }, { key: "segment", label: "Segment" }, { key: "customer_type", label: "Type" },
-        { key: "city", label: "City" }, { key: "country", label: "Country" },
+        { key: "city", label: "City" }, { key: "state", label: "State" },
         { key: "status", label: "Status", fmt: function (c) { return M.pill(c.status, STATUS_KIND[c.status]); }, text: function (c) { return c.status; } },
-        { key: "leads", label: "Leads", num: true, fmt: function (c) { return String(leadsOf(c).length); }, text: function (c) { return leadsOf(c).length; }, sort: function (c) { return leadsOf(c).length; } },
+        { key: "leads", label: "Inquiries", num: true, fmt: function (c) { var x = inqStats(c); return x.n ? x.n + (x.live ? ' <span class="hint">(' + x.live + " live)</span>" : "") : "0"; }, text: function (c) { return leadsOf(c).length; }, sort: function (c) { return leadsOf(c).length; } },
         { key: "projects", label: "Projects", num: true, fmt: function (c) { return String(projectsOf(c).length); }, text: function (c) { return projectsOf(c).length; }, sort: function (c) { return projectsOf(c).length; } }];
       var exp = [{ key: "prefix", label: "Prefix" }, { key: "company_name", label: "Company" }, { key: "customer_type", label: "Customer type" }, { key: "segment", label: "Segment" }, { key: "status", label: "Status" },
         { key: "contact_name", label: "Contact person" }, { key: "designation", label: "Designation" }, { key: "phone", label: "Phone" }, { key: "email", label: "Email" }, { key: "alt_contact", label: "Other contact" }, { key: "website", label: "Website" },
         { key: "address", label: "Address" }, { key: "city", label: "City" }, { key: "state", label: "State" }, { key: "pincode", label: "Pincode" }, { key: "country", label: "Country" },
         { key: "gst_number", label: "GST number" }, { key: "pan", label: "PAN" }, { key: "payment_terms", label: "Payment terms" }, { key: "currency", label: "Currency" }, { key: "source", label: "Source" }, { key: "remarks", label: "Remarks" },
-        { key: "leads", label: "Leads", text: function (c) { return leadsOf(c).length; } }, { key: "projects", label: "Projects", text: function (c) { return projectsOf(c).length; } },
+        { key: "leads", label: "Inquiries", text: function (c) { return leadsOf(c).length; } }, { key: "live", label: "Live inquiries", text: function (c) { return inqStats(c).live; } }, { key: "won", label: "Won inquiries", text: function (c) { return inqStats(c).won; } }, { key: "projects", label: "Projects", text: function (c) { return projectsOf(c).length; } },
         { key: "created_at", label: "Created", text: function (c) { return M.fmtDateTime(c.created_at); } }, { key: "created_by", label: "Created by" }];
       var opt = function (k) { return function (rows) { return M.uniq(rows.map(function (c) { return c[k]; }).filter(Boolean)); }; };
       return M.crud(el, {
@@ -276,8 +352,9 @@
         pdfCols: [cols[0], cols[1], cols[2], cols[3], cols[4], cols[5], { key: "gst_number", label: "GST" }, { key: "phone", label: "Phone" }, cols[6]],
         canAdd: false, canEdit: false, canDelete: A.isPortalAdmin(),
         search: function (c) { return [c.prefix, c.company_name, c.contact_name, c.city, c.state, c.country, c.gst_number, c.email, c.phone, c.segment, c.customer_type, c.remarks].join(" "); },
-        filters: [{ key: "segment", label: "Segment", options: opt("segment") }, { key: "customer_type", label: "Type", options: opt("customer_type") },
-          { key: "country", label: "Country", options: opt("country") }, { key: "city", label: "City", options: opt("city") }, { key: "status", label: "Status", options: STATUS }],
+        filters: [{ key: "segment", label: "Segment", options: opt("segment") }, { key: "company_name", label: "Customer", options: opt("company_name") }, { key: "customer_type", label: "Type", options: opt("customer_type") },
+          { key: "state", label: "State", options: opt("state") }, { key: "city", label: "City", options: opt("city") }, { key: "country", label: "Country", options: opt("country") },
+          { key: "status", label: "Status", options: STATUS }, { key: "_inq", label: "Inquiries", options: INQ, match: function (c, v) { return inqMatch(c, v); } }],
         viewTitle: function (c) { return "Customer " + c.prefix; }, view: custView,
         extraActions: function () { return canEdit() ? M.actBtn("cedit", "Edit") : ""; },
         on: { cedit: function (c) { editModal(c, function () { A.show(A.cur, true); }); } },
