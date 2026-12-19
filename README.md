@@ -15,6 +15,7 @@ A password-protected company portal. After signing in, each person sees large ti
 | `web/shared/agent.js` | **Microhub Agent** on every page: answers only from Microhub data the user may see, refuses outside questions, proposes changes that apply only after the user presses Approve (logged in `agent_actions`) |
 | `supabase/functions/` | Server functions: `cards-ai`, `cards-mail` (Card Scanner), `mailbox` (IMAP sync, attachments, sending), `mail-ai` (sorting, chat, replies), `micro-agent` (Microhub Agent). `admin-users` is deployed separately |
 | `web/pogopin/` | **Pogo Pin Stock** (opened from the **Inventory** tile, which groups Pogo Pin Stock and General Inventory) |
+| `web/customers/` | **Customer Master**: customers with a unique 2–4 letter prefix (suggested from the name), segment, type, contacts, location, GST / PAN, payment terms, remarks; dashboard by segment / type / country / status; leads and projects linked – after the lead only the prefix is used |
 | `web/projects/` | **Project Management**: project per PO with MH code (series editable by admin), engineer / team, status board, daily time updates (design / assembly / machine / manufacturing…), hours reports, dashboard |
 | `web/shared/` | Shared library: layout, access check, tables with view / edit / delete, pie & donut charts, Excel (.xlsx) and PDF export, Excel / CSV upload |
 | `supabase/run-once.sql` | One SQL block to run once in the Supabase SQL Editor (see below) |

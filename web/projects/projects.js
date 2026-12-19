@@ -2,15 +2,17 @@
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
   var ADD = "__add__";
-  var P = { projects: [], updates: [], team: [], lists: [], settings: null };
+  var P = { projects: [], updates: [], team: [], lists: [], settings: null, customers: [] };
+  var LEGACY = "__legacy__";
   var PRIO = ["Normal", "High", "Urgent"], PRIO_KIND = { Normal: "", High: "warn", Urgent: "bad" };
 
   function loadAll() {
     return Promise.all([
       M.all("pm_projects", { order: "created_at", asc: false }), M.all("pm_updates", { order: "u_date", asc: false }),
       M.all("pm_team", { order: "name" }), M.all("pm_lists", { order: "sort" }),
-      M.sb.from("pm_settings").select("*").eq("id", 1).maybeSingle().then(function (r) { return r.data; })
-    ]).then(function (r) { P.projects = r[0]; P.updates = r[1]; P.team = r[2]; P.lists = r[3]; P.settings = r[4]; return P; });
+      M.sb.from("pm_settings").select("*").eq("id", 1).maybeSingle().then(function (r) { return r.data; }),
+      M.all("customers", { order: "prefix" }).catch(function () { return []; })
+    ]).then(function (r) { P.projects = r[0]; P.updates = r[1]; P.team = r[2]; P.lists = r[3]; P.settings = r[4]; P.customers = r[5]; return P; });
   }
   function list(kind, all) { return P.lists.filter(function (x) { return x.kind === kind && (all || x.active); }).sort(function (a, b) { return a.sort - b.sort || a.name.localeCompare(b.name); }); }
   function statuses() { return list("status").map(function (x) { return x.name; }); }
@@ -207,8 +209,14 @@
     { key: "target_date", label: "Target", fmt: targetCell, text: function (p) { return p.target_date || ""; } },
     { key: "hours", label: "Hours", num: true, fmt: function (p) { return projHours(p); }, text: projHours, sort: projHours },
     { key: "po_number", label: "PO" }];
-  function projectFields() {
-    return [{ key: "title", label: "Title / description", required: true }, { key: "customer", label: "Customer", required: true },
+  // customer comes from the Customer Master; the project keeps only its prefix
+  function customerOptions(r) {
+    var o = r && !r.customer_id && r.customer ? [{ value: LEGACY, label: r.customer + " (old entry)" }] : [];
+    return o.concat(P.customers.filter(function (c) { return c.status !== "Inactive" || (r && c.id === r.customer_id); }).map(function (c) { return { value: c.id, label: c.prefix + " – " + c.company_name }; }));
+  }
+  function projectFields(r) {
+    return [{ key: "title", label: "Title / description", required: true },
+      { key: "customer_id", label: "Customer (prefix)", type: "select", blank: "Select customer…", options: function () { return customerOptions(r); }, required: true, "default": r && !r.customer_id && r.customer ? LEGACY : "", help: "Customers are added in Customer Master. Only the prefix is shown on projects." },
       { key: "engineer", label: "Engineer", type: "select", options: [], required: true },
       { key: "status", label: "Status", type: "select", options: function () { return statuses(); }, required: true },
       { key: "priority", label: "Priority", type: "select", options: PRIO, "default": "Normal" },
@@ -228,7 +236,7 @@
       return M.crud(el, {
         title: "Projects", itemName: "project", table: "pm_projects", exportName: "Projects", wideView: true,
         load: function () { return loadAll().then(function () { return P.projects; }); },
-        fields: function () { return projectFields(); },
+        fields: function (r) { return projectFields(r); },
         canAdd: canW("projects"), canEdit: canW("projects"), canDelete: A.canDelete(), addLabel: "+ New project",
         search: function (p) { return [p.project_code, p.title, p.customer, p.engineer, p.po_number, p.model, (p.team || []).join(" "), p.notes].join(" "); },
         filters: [{ key: "engineer", label: "Engineer", options: function (r) { return M.uniq(r.map(function (p) { return p.engineer; })); } },
@@ -247,6 +255,7 @@
         },
         prepare: function (o) {
           if (o.engineer === ADD) throw new Error("Choose the engineer.");
+          if (o.customer_id === LEGACY) delete o.customer_id; else if (!o.customer_id) throw new Error("Choose the customer.");
           o.team = Array.prototype.slice.call(document.querySelectorAll("#cf-teamchips input:checked")).map(function (x) { return x.value; });
           if (o.engineer && o.team.indexOf(o.engineer) < 0) o.team.unshift(o.engineer);
           ["target_date", "delivered_date", "po_date", "start_date"].forEach(function (k) { if (!o[k]) o[k] = k === "start_date" ? today() : null; });

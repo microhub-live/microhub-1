@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customer Master - Microhub</title>
+<link rel="stylesheet" href="/shared/app.css">
+<style>
+  .pfx { display:inline-block; min-width:44px; text-align:center; font-weight:800; letter-spacing:.06em; color:#fff; background:#3e4095; border-radius:8px; padding:3px 8px; font-size:13px; }
+  .pfx.lg { font-size:20px; padding:6px 14px; border-radius:10px; }
+  .sugg { display:flex; flex-wrap:wrap; gap:6px; margin-top:6px; align-items:center; }
+  .sugg button { border:1px solid #c7cbff; background:#eef0ff; color:#2e3192; font-weight:700; letter-spacing:.05em; border-radius:999px; padding:3px 12px; cursor:pointer; }
+  .sugg button.on { background:#3e4095; color:#fff; border-color:#3e4095; }
+  .sugg .taken { color:var(--bad); font-size:12px; }
+  .cust-sec { grid-column:1 / -1; margin:10px 0 0; padding-top:8px; border-top:1px solid var(--line); font-size:13px; font-weight:700; color:#3e4095; text-transform:uppercase; letter-spacing:.04em; }
+  .rm-pop { position:fixed; z-index:70; width:320px; max-height:340px; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 12px 32px rgba(20,20,60,.18); padding:10px 12px; }
+  .rm-h { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .rm-row { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:5px 0; border-top:1px solid var(--line); }
+  .cv-head { display:flex; align-items:center; gap:14px; margin-bottom:8px; }
+  .cv-head .n { font-size:18px; font-weight:700; }
+  .new-ok { padding:14px 16px; border-radius:12px; background:#ecfdf5; border:1px solid #a7f3d0; margin-bottom:12px; }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+<script src="/shared/app.js"></script>
+</head>
+<body>
+<script src="customers.js"></script>
+</body>
+</html>

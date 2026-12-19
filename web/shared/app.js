@@ -768,6 +768,28 @@
     return '<button class="btn" id="' + id + '-x">⬇ Excel</button> <button class="btn" id="' + id + '-p">⬇ PDF</button>';
   }
 
+  /* customer prefix suggestions: 2-4 letters made from the company name, not in `taken` */
+  var PFX_SKIP = ["PVT", "PRIVATE", "LTD", "LIMITED", "LLP", "INC", "CO", "COMPANY", "CORP", "CORPORATION", "PLC", "GMBH", "LLC", "THE", "AND", "OF", "INDIA", "INTERNATIONAL", "INTL", "SA", "AG", "BV", "SRL"];
+  function suggestPrefixes(name, taken) {
+    taken = taken || [];
+    var all = String(name || "").toUpperCase().replace(/&/g, " ").replace(/[^A-Z0-9 ]+/g, " ").split(/\s+/).map(function (w) { return w.replace(/[^A-Z]/g, ""); }).filter(Boolean);
+    if (!all.length) return [];
+    var core = all.filter(function (w) { return PFX_SKIP.indexOf(w) < 0; }); if (!core.length) core = all;
+    var c = [], ini = core.map(function (w) { return w[0]; }).join(""), f = core[0], last = core[core.length - 1];
+    if (ini.length === 2 && last.length > 1) c.push(ini + last[1]);                           // Tata Electronics -> TEL
+    if (ini.length >= 2) c.push(ini.slice(0, 4));                                             // TE, ARB
+    var allIni = all.map(function (w) { return w[0]; }).join(""); if (ini.length >= 2 && allIni.length >= 3) c.push(allIni.slice(0, 4)); // HAL
+    c.push(f.slice(0, 3));                                                                     // TAT
+    c.push((f[0] + f.slice(1).replace(/[AEIOU]/g, "")).slice(0, 3));                            // Bosch -> BSC
+    if (core.length > 1) c.push(f.slice(0, 2) + core[1][0]);                                   // TAE
+    c.push(f.slice(0, 4));
+    var out = [];
+    c.forEach(function (x) { if (/^[A-Z]{2,4}$/.test(x) && out.indexOf(x) < 0 && taken.indexOf(x) < 0) out.push(x); });
+    var base = ini.length >= 2 ? ini.slice(0, 2) : f.length >= 2 ? f.slice(0, 2) : (f + f).slice(0, 2);
+    for (var i = 0; out.length < 3 && i < 26; i++) { var x = base + String.fromCharCode(65 + i); if (out.indexOf(x) < 0 && taken.indexOf(x) < 0) out.push(x); }
+    return out.slice(0, 5);
+  }
+
   /* ======================= generic list with view / edit / delete ======================= */
   // cfg: {title, table, fields, columns, load(), filters:[{key,label,options(rows),match(row,v)}], search(row),
   //       canAdd, canEdit, canDelete, addLabel, view(row)->html, prepare(obj,row), save(obj,row), remove(row),
@@ -893,7 +915,7 @@
     parseYmd: parseYmd, fmtDate: fmtDate, fmtDateTime: fmtDateTime, monthStart: monthStart, monthLabel: monthLabel, uniq: uniq,
     groupSum: groupSum, toast: toast, rpc: rpc, all: all, one: one, insert: insert, update: update, remove: remove, upsert: upsert,
     openModal: openModal, closeModal: closeModal, modalForm: modalForm, formHtml: formHtml, readForm: readForm, fieldHtml: fieldHtml,
-    table: table, actBtn: actBtn, pill: pill, pie: pie, bars: bars, counts: counts, PALETTE: PALETTE,
+    suggestPrefixes: suggestPrefixes, table: table, actBtn: actBtn, pill: pill, pie: pie, bars: bars, counts: counts, PALETTE: PALETTE,
     exportExcel: exportExcel, exportPdf: exportPdf, exportBar: exportBar, PDFDoc: PDFDoc, saveBlob: saveBlob, safeName: safeName, xlsxBlob: xlsxBlob,
     readSheet: readSheet, parseCsv: parseCsv, pickFile: pickFile, pick: pick, normKey: normKey, excelDate: excelDate, excelTime: excelTime,
     crud: crud, words: words

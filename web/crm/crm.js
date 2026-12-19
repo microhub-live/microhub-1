@@ -28,7 +28,102 @@
     var l = listOf(kind).filter(function (p) { return p.active; }).map(function (p) { return p.name; });
     return l.length ? l : (FALLBACK[kind] || []);
   }
-  function loadPeople() { return M.all("crm_people", { order: "name" }).then(function (r) { people = r; return r; }).catch(function () { people = []; return people; }); }
+  function loadPeople() {
+    return Promise.all([M.all("crm_people", { order: "name" }).catch(function () { return []; }), loadCustomers()]).then(function (r) { people = r[0]; return people; });
+  }
+  /* ---------- Customer Master link: a lead picks a customer; its prefix travels on ---------- */
+  var customers = [], LEGACY = "__legacy__";
+  function loadCustomers() { return M.all("customers", { order: "prefix" }).then(function (r) { customers = r; return r; }).catch(function () { customers = []; return customers; }); }
+  function custById(id) { return customers.filter(function (c) { return c.id === id; })[0]; }
+  function pfxBadge(p) { return p ? '<span class="pfx">' + esc(p) + "</span> " : ""; }
+  function wireCustomer(prefix, r) {
+    r = r || {};
+    var old = $(prefix + "customer_id"); if (!old) return;
+    var sel = old.cloneNode(false); old.parentNode.replaceChild(sel, old);
+    var badge = document.createElement("div"); badge.className = "cust-pick"; sel.parentNode.appendChild(badge);
+    var prev = r.customer_id || (r.id && r.company ? LEGACY : "");
+    var fill = function (val) {
+      var list = customers.filter(function (c) { return c.status !== "Inactive" || c.id === val; });
+      sel.innerHTML = '<option value="">Select customer…</option>' + (r.id && !r.customer_id && r.company ? '<option value="' + LEGACY + '">' + esc(r.company) + " (not in Customer Master)</option>" : "") +
+        list.map(function (c) { return '<option value="' + esc(c.id) + '">' + esc(c.prefix + " – " + c.company_name) + "</option>"; }).join("") +
+        (canEditPeople() ? '<option value="' + ADD + '">＋ Add new customer…</option>' + (list.length ? '<option value="' + DEL + '">－ Remove a customer from this list…</option>' : "") : "");
+      sel.value = val || "";
+      show();
+    };
+    var show = function () {
+      var c = custById(sel.value);
+      badge.innerHTML = c ? pfxBadge(c.prefix) + '<span class="hint">' + esc([c.segment, c.customer_type, [c.city, c.country].filter(Boolean).join(", ")].filter(Boolean).join(" · ")) + "</span>" :
+        sel.value === LEGACY ? '<span class="hint">Old entry – create this customer in Customer Master and pick it here to give it a prefix.</span>' : "";
+    };
+    // a new pick fills the empty contact fields from the Customer Master
+    var fillFrom = function (c) {
+      var set = function (k, v) { var e = $(prefix + k); if (e && v && !String(e.value || "").trim()) { e.value = v; e.dispatchEvent(new Event("change")); } };
+      set("gst_number", c.gst_number); set("address", [c.address, [c.city, c.state, c.pincode].filter(Boolean).join(", ")].filter(Boolean).join("\n"));
+      set("contact_name", c.contact_name); set("phone", c.phone); set("email", c.email); set("city", c.city);
+      var cs = $(prefix + "country"); if (cs && c.country && !cs.value) { if (![].some.call(cs.options, function (o) { return o.value === c.country; })) { var o = document.createElement("option"); o.value = o.textContent = c.country; cs.insertBefore(o, cs.options[1] || null); } cs.value = c.country; }
+    };
+    fill(prev);
+    sel.addEventListener("change", function () {
+      if (sel.value === DEL) {
+        sel.value = prev;
+        removeCustomerPicker(sel, function (gone) { if (gone.indexOf(prev) >= 0) prev = ""; fill(prev); });
+        return;
+      }
+      if (sel.value !== ADD) { prev = sel.value; show(); var c = custById(prev); if (c) fillFrom(c); return; }
+      sel.value = prev;
+      quickAddCustomer().then(function (c) { if (!c) return; prev = c.id; fill(prev); fillFrom(c); }).catch(function (e) { M.toast(M.msg(e), true); });
+    });
+  }
+  async function quickAddCustomer() {
+    var name = (window.prompt("New customer – company name:") || "").trim().replace(/\s+/g, " ");
+    if (!name) return null;
+    var same = customers.filter(function (c) { return c.company_name.toLowerCase() === name.toLowerCase(); })[0];
+    if (same) {
+      if (same.status === "Inactive") { await M.update("customers", same.id, { status: "Active" }).catch(function () {}); await loadCustomers(); }
+      M.toast(name + " already exists as " + same.prefix + " – selected."); return custById(same.id) || same;
+    }
+    var sug = M.suggestPrefixes(name, customers.map(function (c) { return c.prefix; }));
+    var pf = (window.prompt("Prefix (customer code, 2–4 letters) for " + name + ".\nSuggestions: " + sug.join(", "), sug[0] || "") || "").toUpperCase().replace(/[^A-Z]/g, "");
+    if (!pf) return null;
+    if (!/^[A-Z]{2,4}$/.test(pf)) throw new Error("The prefix must be 2 to 4 letters (A–Z).");
+    if (customers.some(function (c) { return c.prefix === pf; })) throw new Error("Prefix " + pf + " is already used.");
+    await M.insert("customers", { company_name: name, prefix: pf, status: "Prospect", country: "India", created_by: A.me.email });
+    await loadCustomers();
+    M.toast(pf + " – " + name + " added. Fill segment, type and address later in Customer Master.");
+    return customers.filter(function (c) { return c.prefix === pf; })[0];
+  }
+  function removeCustomerPicker(sel, done) {
+    var old = document.getElementById("rm-pop"); if (old) old.remove();
+    var gone = [], pop = document.createElement("div"); pop.id = "rm-pop"; pop.className = "rm-pop";
+    var close = function () { pop.remove(); document.removeEventListener("mousedown", outside, true); done(gone); };
+    var outside = function (e) { if (!pop.contains(e.target)) close(); };
+    var draw = function () {
+      var items = customers.filter(function (c) { return c.status !== "Inactive"; });
+      pop.innerHTML = '<div class="rm-h"><b>Remove from customer list</b><button type="button" class="btn sm" data-x="1">Done</button></div>' +
+        '<div class="hint" style="margin:2px 0 6px">The customer is set to Inactive in Customer Master (not deleted). Saved leads keep it.</div><div class="rm-list">' +
+        items.map(function (c) { return '<div class="rm-row"><span>' + pfxBadge(c.prefix) + esc(c.company_name) + '</span><button type="button" class="btn sm bad" data-id="' + esc(c.id) + '" data-n="' + esc(c.company_name) + '">✕ Remove</button></div>'; }).join("") + "</div>";
+    };
+    pop.onclick = function (e) {
+      var b = e.target.closest("button"); if (!b) return;
+      if (b.dataset.x) { close(); return; }
+      if (!window.confirm("Remove “" + b.dataset.n + "” from the customer list (set Inactive)?")) return;
+      b.disabled = true;
+      M.update("customers", b.dataset.id, { status: "Inactive" }).then(loadCustomers).then(function () { gone.push(b.dataset.id); M.toast(b.dataset.n + " removed from the list."); draw(); })
+        .catch(function (err) { b.disabled = false; M.toast(/row-level|permission/i.test(M.msg(err)) ? "Only Customer Master editors can do this – ask the admin." : M.msg(err), true); });
+    };
+    draw();
+    var r0 = sel.getBoundingClientRect();
+    if (r0.top < 8 || r0.bottom > window.innerHeight - 8) sel.scrollIntoView({ block: "center" });
+    var r = sel.getBoundingClientRect();
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 330)) + "px";
+    document.body.appendChild(pop);
+    // below the dropdown, or above it when there is no room below
+    var ph = pop.offsetHeight, top = r.bottom + 4;
+    if (top + ph > window.innerHeight - 8) top = r.top - ph - 4;
+    top = Math.max(8, Math.min(top, window.innerHeight - ph - 8));
+    pop.style.top = top + "px";
+    setTimeout(function () { document.addEventListener("mousedown", outside, true); }, 0);
+  }
   function listOf(kind) {
     return people.filter(function (p) { return (p.kind || "engineer") === kind; })
       .sort(function (a, b) { return (a.sort || 100) - (b.sort || 100) || a.name.localeCompare(b.name); });
@@ -98,9 +193,16 @@
         .catch(function (err) { b.disabled = false; M.toast(M.msg(err), true); });
     };
     draw();
+    var r0 = sel.getBoundingClientRect();
+    if (r0.top < 8 || r0.bottom > window.innerHeight - 8) sel.scrollIntoView({ block: "center" });
     var r = sel.getBoundingClientRect();
-    pop.style.top = (r.bottom + 4) + "px"; pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 330)) + "px";
+    pop.style.left = Math.max(8, Math.min(r.left, window.innerWidth - 330)) + "px";
     document.body.appendChild(pop);
+    // below the dropdown, or above it when there is no room below
+    var ph = pop.offsetHeight, top = r.bottom + 4;
+    if (top + ph > window.innerHeight - 8) top = r.top - ph - 4;
+    top = Math.max(8, Math.min(top, window.innerHeight - ph - 8));
+    pop.style.top = top + "px";
     setTimeout(function () { document.addEventListener("mousedown", outside, true); }, 0);
   }
   function wireLists(prefix, r) {
@@ -109,7 +211,7 @@
     wireList(prefix, "interest", "interest", r.interest, r.id ? null : "Product");
     wireList(prefix, "temperature", "temperature", r.temperature, r.id ? null : "Medium");
     wireList(prefix, "stage", "stage", r.stage, r.id ? null : "New");
-    wireList(prefix, "company", "company", r.company, null);
+    wireCustomer(prefix, r);
     wireList(prefix, "country", "country", r.country, r.id ? null : "India");
     wireList(prefix, "sales_person", "sales", r.sales_person, r.id ? null : A.me.name);
     wireList(prefix, "handled_by", "engineer", r.handled_by, r.id ? null : A.me.name);
@@ -122,7 +224,7 @@
       var col = { sales: "sales_person", engineer: "handled_by" }[kind] || kind;
       var items = listOf(kind);
       M.openModal('<h2>Edit dropdown lists</h2><div class="sub">Renaming or hiding a name does not change leads that are already saved.</div>' +
-        '<div class="bar" style="margin:10px 0">' + Object.keys(KINDS).map(function (k) { return '<button class="btn sm' + (k === kind ? " pri" : "") + '" data-k="' + k + '">' + esc(KINDS[k]) + "</button>"; }).join("") + "</div>" +
+        '<div class="bar" style="margin:10px 0">' + Object.keys(KINDS).filter(function (k) { return k !== "company"; }).map(function (k) { return '<button class="btn sm' + (k === kind ? " pri" : "") + '" data-k="' + k + '">' + esc(KINDS[k]) + "</button>"; }).join("") + '<a class="btn sm" href="/customers/#list" title="Customers are kept in Customer Master">Customers →</a></div>' +
         '<div class="bar" style="margin:10px 0"><input type="text" id="pp-new" placeholder="New ' + esc(KINDS[kind].toLowerCase()) + '" style="flex:1"><button class="btn pri" id="pp-add">+ Add</button></div>' +
         '<div class="wrap" style="max-height:50vh;overflow:auto"><table><thead><tr><th>Name</th><th>Leads</th><th>Show in dropdown</th><th></th></tr></thead><tbody>' +
         items.map(function (p, i) {
@@ -196,7 +298,7 @@
   function leadFields() {
     return [
       { key: "lead_date", label: "Date", type: "date", "default": M.today(), required: true },
-      { key: "company", label: "Company / customer", type: "select", blank: "Select…", options: function () { return listOptions("company", ""); }, required: true },
+      { key: "customer_id", label: "Customer (from Customer Master)", type: "select", blank: "Select customer…", options: [], required: true },
       { key: "project_name", label: "Project name", required: true, placeholder: "e.g. Inverter control board ICT" },
       { key: "gst_number", label: "Customer GST number", placeholder: "optional, e.g. 24ABCDE1234F1Z5" },
       { key: "address", label: "Customer address", type: "textarea", full: true, placeholder: "optional – printed on the quotation" },
@@ -216,7 +318,9 @@
     ];
   }
   function prepLead(o) {
-    ["company", "country", "sales_person", "handled_by", "source", "interest", "temperature", "stage"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose: " + (KINDS[{ sales_person: "sales", handled_by: "engineer" }[k] || k]) + "."); });
+    if (o.customer_id === LEGACY) delete o.customer_id;
+    else if (!o.customer_id || o.customer_id === ADD || o.customer_id === DEL) throw new Error("Choose the customer (or add it with “＋ Add new customer…”).");
+    ["country", "sales_person", "handled_by", "source", "interest", "temperature", "stage"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose: " + (KINDS[{ sales_person: "sales", handled_by: "engineer" }[k] || k]) + "."); });
     if (o.product_id === ADD) o.product_id = "";
     o.project_name = String(o.project_name || "").trim();
     if ("gst_number" in o) { o.gst_number = String(o.gst_number || "").replace(/\s+/g, "").toUpperCase() || null;
@@ -347,7 +451,7 @@
   function leadView(l) {
     return '<div class="sub">' + esc(l.lead_no) + " &middot; " + M.fmtDate(l.lead_date) + "</div>" +
       '<dl class="view">' +
-      [["Company", l.company], ["Project name", l.project_name], ["GST number", l.gst_number], ["Address", l.address], ["Contact", l.contact_name], ["Contact number", l.phone], ["Email", l.email], ["Country", l.country], ["City", l.city],
+      [["Customer", (l.customer_prefix ? l.customer_prefix + " – " : "") + (l.company || "")], ["Project name", l.project_name], ["GST number", l.gst_number], ["Address", l.address], ["Contact", l.contact_name], ["Contact number", l.phone], ["Email", l.email], ["Country", l.country], ["City", l.city],
        ["Lead came from", l.source], ["Sales person", l.sales_person], ["Inquiry handling engineer", l.handled_by], ["Chance to win (estimate)", l.stage === "Won" || l.stage === "Lost" ? l.stage : winChance(l) + "%"], ["Inquiry for", l.interest], ["Product / system", productName(l)],
        ["Approx. cost", M.money(l.approx_value)], ["Lead type", l.temperature], ["Stage", l.stage],
        ["Next follow-up", M.fmtDate(l.next_followup)], ["Requirement", l.requirement], ["Created", M.fmtDateTime(l.created_at) + " by " + l.created_by]]
@@ -909,7 +1013,7 @@
       wireProductPick("nl-");
       $("nl-people").onclick = function () {
         peopleModal(function () {
-          var map = { company: "company", country: "country", sales_person: "sales", handled_by: "engineer", source: "source", interest: "interest", temperature: "temperature", stage: "stage" };
+          var map = { country: "country", sales_person: "sales", handled_by: "engineer", source: "source", interest: "interest", temperature: "temperature", stage: "stage" };
           var dflt = { country: "India", sales_person: A.me.name, handled_by: A.me.name, interest: "Product", temperature: "Medium", stage: "New" };
           Object.keys(map).forEach(function (k) { var v = $("nl-" + k).value; wireList("nl-", k, map[k], v && v !== ADD ? v : null, dflt[k] || null); });
         });
@@ -939,9 +1043,10 @@
         title: "Leads", itemName: "lead", table: "crm_leads", exportName: "CRM-Leads", wideView: true,
         load: loadLeads, fields: function () { return leadFields(); }, prepare: prepLead,
         canAdd: canLeads(), canEdit: canLeads(), canDelete: A.isPortalAdmin(),
-        search: function (l) { return [l.lead_no, l.company, l.project_name, l.contact_name, l.phone, l.email, l.city, l.country, l.sales_person, l.handled_by, l.product_name, l.requirement].join(" "); },
+        search: function (l) { return [l.lead_no, l.customer_prefix, l.company, l.project_name, l.contact_name, l.phone, l.email, l.city, l.country, l.sales_person, l.handled_by, l.product_name, l.requirement].join(" "); },
         filters: [
           { key: "company", label: "Company", options: function (rows) { return M.uniq(rows.map(function (l) { return l.company; })).sort(function (a, b) { return String(a).localeCompare(String(b)); }); } },
+          { key: "segment", label: "Segment", options: function (rows) { return M.uniq(rows.map(function (l) { var c = custById(l.customer_id); return c && c.segment; }).filter(Boolean)); }, match: function (l, v) { var c = custById(l.customer_id); return !!c && c.segment === v; } },
           { key: "handled_by", label: "Engineer", options: function (rows) { return M.uniq(rows.map(function (l) { return l.handled_by; })); } },
           { key: "sales_person", label: "Sales person", options: function (rows) { return M.uniq(rows.map(function (l) { return l.sales_person; })); } },
           { key: "country", label: "Country", options: function (rows) { return M.uniq(rows.map(function (l) { return l.country; })); } },
@@ -956,13 +1061,13 @@
         columns: [
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
-          { key: "company", label: "Company", fmt: function (l) { return "<b>" + esc(l.company || "") + "</b>"; }, text: function (l) { return l.company || ""; } },
+          { key: "company", label: "Company", fmt: function (l) { return pfxBadge(l.customer_prefix) + "<b>" + esc(l.company || "") + "</b>"; }, text: function (l) { return (l.customer_prefix ? l.customer_prefix + " – " : "") + (l.company || ""); }, sort: function (l) { return (l.company || "").toLowerCase(); } },
           { key: "project_name", label: "Project name", fmt: function (l) { return l.project_name ? esc(l.project_name) : '<span class="hint">–</span>'; }, text: function (l) { return l.project_name || ""; } },
           { key: "handled_by", label: "Engineer", fmt: function (l) { return l.handled_by ? "👷 " + esc(l.handled_by) : '<span class="hint">–</span>'; }, text: function (l) { return l.handled_by || ""; } }],
         exportCols: [
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
-          { key: "company", label: "Company" }, { key: "project_name", label: "Project name" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" }, { key: "email", label: "Email" },
+          { key: "customer_prefix", label: "Prefix" }, { key: "company", label: "Company" }, { key: "project_name", label: "Project name" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" }, { key: "email", label: "Email" },
           { key: "country", label: "Country" }, { key: "source", label: "Source" }, { key: "sales_person", label: "Sales person" }, { key: "handled_by", label: "Engineer" },
           { key: "interest", label: "For" }, { key: "product_name", label: "Product / system" },
           { key: "approx_value", label: "Approx. cost", num: true, fmt: function (l) { return M.money(l.approx_value); }, text: function (l) { return M.num(l.approx_value); } },
@@ -971,7 +1076,7 @@
           { key: "qstat", label: "Quotation", fmt: qPill, text: function (l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Sent" : "Not sent"; }, sort: function (l) { return poGot(l) ? 2 : quoteSent(l) ? 1 : 0; } },
           { key: "next_followup", label: "Follow-up", fmt: function (l) { return esc(M.fmtDate(l.next_followup)); }, text: function (l) { return l.next_followup || ""; } }],
         pdfCols: [{ key: "lead_no", label: "Lead" }, { key: "lead_date", label: "Date", text: function (l) { return M.fmtDate(l.lead_date); } },
-          { key: "company", label: "Company" }, { key: "project_name", label: "Project name" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" },
+          { key: "customer_prefix", label: "Prefix" }, { key: "company", label: "Company" }, { key: "project_name", label: "Project name" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" },
           { key: "sales_person", label: "Sales person" }, { key: "handled_by", label: "Engineer" },
           { key: "stage", label: "Stage" }, { key: "qstat", label: "Quotation", text: function (l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Sent" : "Pending"; } }],
         summary: function (rows) {
@@ -1099,6 +1204,11 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R8.0", date: "2026-12-19", items: [
+      "New Lead / Edit lead: the customer is picked from the new Customer Master; its prefix (customer code) shows next to it and fills empty contact, GST, address and country fields",
+      "“＋ Add new customer…” in the dropdown creates the customer with a suggested 2–4 letter prefix; “－ Remove” sets it inactive",
+      "Leads list shows the prefix with the company; search by prefix; new Segment filter; master file has a Customers sheet",
+      "PO received → the project carries only the customer prefix"] },
     { v: "R7.0", date: "2026-12-19", items: [
       "Quotation currency: choose INR (₹) or USD ($) – all costs, totals and the PDF use it; the project from the PO keeps the currency",
       "Lead: optional customer GST number and address, printed on the quotation PDF",
@@ -1165,7 +1275,7 @@
     try {
       var safe = function (t, o) { return M.all(t, o).catch(function () { return []; }); };
       var r = await Promise.all([M.all("crm_leads", { order: "lead_date", asc: true }), M.all("crm_lead_updates", { order: "at", asc: true }), safe("crm_quotations", { order: "created_at", asc: true }),
-        safe("crm_products", { order: "name" }), safe("crm_people", { order: "kind" }), safe("crm_model_guide", { order: "sort" }), safe("pm_projects", { order: "created_at", asc: true })]);
+        safe("crm_products", { order: "name" }), safe("crm_people", { order: "kind" }), safe("crm_model_guide", { order: "sort" }), safe("pm_projects", { order: "created_at", asc: true }), safe("customers", { order: "prefix" })]);
       var L = r[0], U = r[1], Q = r[2], P = r[3], LS = r[4], G = r[5], PR = r[6].filter(function (p) { return p.lead_id; });
       await loadQStat();
       var byId = {}; L.forEach(function (l) { byId[l.id] = l; });
@@ -1178,11 +1288,11 @@
         [["Mechanical add-on", q.mech_lines], ["Electrical add-on", q.elec_lines]].forEach(function (sec) { (sec[1] || []).forEach(function (x, i) {
           lines.push({ quote_no: q.quote_no, lead_no: l.lead_no, company: l.company, status: q.status, section: sec[0], line: i + 1, code: "", description: x.description, qty: M.num(x.qty || 1), cost: M.num(x.cost), line_total: M.num(x.qty || 1) * M.num(x.cost) }); }); }); });
       var info = { name: "Info", header: ["Item", "Value"], rows: [["File", "Microhub Sales CRM – master file"], ["CRM revision", VERSION], ["Downloaded on", M.fmtDateTime(new Date().toISOString())], ["Downloaded by", A.me.email],
-        ["Leads", L.length], ["Lead updates", U.length], ["Quotations", Q.length], ["Quotation lines", lines.length], ["Products", P.length], ["Dropdown list entries", LS.length], ["Model guide rows", G.length], ["Projects from PO", PR.length],
+        ["Leads", L.length], ["Lead updates", U.length], ["Quotations", Q.length], ["Quotation lines", lines.length], ["Products", P.length], ["Dropdown list entries", LS.length], ["Model guide rows", G.length], ["Projects from PO", PR.length], ["Customers", r[7].length],
         ["Note", "Every column of every table is included (lists are kept as JSON text) so this file works as a full backup. Photos stay in the portal; the Leads sheet lists their storage paths."]] };
       var sheets = [info, sheetOf("Leads", leadRows, ["lead_no", "lead_date", "company", "quotation_status"]), sheetOf("Lead updates", updRows, ["lead_no", "company", "at"]),
         sheetOf("Quotations", qRows, ["quote_no", "lead_no", "company", "status", "total"]), sheetOf("Quotation lines", lines, ["quote_no"]),
-        sheetOf("Products", P), sheetOf("Dropdown lists", LS, ["kind", "name", "active"]), sheetOf("Model guide", G, ["family", "model"]), sheetOf("Projects from PO", PR, ["project_code"])];
+        sheetOf("Products", P), sheetOf("Dropdown lists", LS, ["kind", "name", "active"]), sheetOf("Model guide", G, ["family", "model"]), sheetOf("Projects from PO", PR, ["project_code"]), sheetOf("Customers", r[7], ["prefix", "company_name", "segment", "customer_type"])];
       M.saveBlob(M.xlsxBlob(sheets), "Microhub-CRM-Master-" + M.today() + ".xlsx");
       M.toast("CRM master file downloaded.");
     } catch (e) { M.toast(M.msg(e), true); }
