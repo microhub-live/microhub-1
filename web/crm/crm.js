@@ -175,6 +175,10 @@
     }).catch(function () { qstat = {}; qcount = { all: 0, sent: 0, po: 0 }; });
   }
   function quoteSent(l) { var s = qstat[l.id]; return !!(s && s.sent); }
+  /* quotation currency: INR (₹) or USD ($) */
+  function curSym(c) { return c === "USD" ? "$" : "₹"; }
+  function curMoney(c, n) { return c === "USD" ? "$" + M.num(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : M.money(n); }
+  function curText(c, n) { return c === "USD" ? "USD " + M.num(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "Rs. " + M.num(n).toLocaleString("en-IN", { maximumFractionDigits: 2 }); }
   // rupee totals (pipeline, won value) are for the portal admin only
   function seeMoney() { return A.isPortalAdmin(); }
   function poGot(l) { var s = qstat[l.id]; return !!(s && s.po); }
@@ -194,6 +198,8 @@
       { key: "lead_date", label: "Date", type: "date", "default": M.today(), required: true },
       { key: "company", label: "Company / customer", type: "select", blank: "Select…", options: function () { return listOptions("company", ""); }, required: true },
       { key: "project_name", label: "Project name", required: true, placeholder: "e.g. Inverter control board ICT" },
+      { key: "gst_number", label: "Customer GST number", placeholder: "optional, e.g. 24ABCDE1234F1Z5" },
+      { key: "address", label: "Customer address", type: "textarea", full: true, placeholder: "optional – printed on the quotation" },
       { key: "contact_name", label: "Contact person" },
       { key: "phone", label: "Contact number", type: "tel", required: true },
       { key: "email", label: "Email", type: "email", required: true },
@@ -213,6 +219,8 @@
     ["company", "country", "sales_person", "handled_by", "source", "interest", "temperature", "stage"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose: " + (KINDS[{ sales_person: "sales", handled_by: "engineer" }[k] || k]) + "."); });
     if (o.product_id === ADD) o.product_id = "";
     o.project_name = String(o.project_name || "").trim();
+    if ("gst_number" in o) { o.gst_number = String(o.gst_number || "").replace(/\s+/g, "").toUpperCase() || null;
+      if (o.gst_number && !/^[0-9A-Z]{15}$/.test(o.gst_number)) throw new Error("GST number should be 15 letters / digits (e.g. 24ABCDE1234F1Z5), or leave it empty."); }
     if (!o.project_name) throw new Error("Enter the project name (one company can have several projects).");
     if (String(o.phone || "").replace(/\D/g, "").length < 8) throw new Error("Enter a valid contact number (at least 8 digits).");
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(o.email || "").trim())) throw new Error("Enter a valid email.");
@@ -339,7 +347,7 @@
   function leadView(l) {
     return '<div class="sub">' + esc(l.lead_no) + " &middot; " + M.fmtDate(l.lead_date) + "</div>" +
       '<dl class="view">' +
-      [["Company", l.company], ["Project name", l.project_name], ["Contact", l.contact_name], ["Contact number", l.phone], ["Email", l.email], ["Country", l.country], ["City", l.city],
+      [["Company", l.company], ["Project name", l.project_name], ["GST number", l.gst_number], ["Address", l.address], ["Contact", l.contact_name], ["Contact number", l.phone], ["Email", l.email], ["Country", l.country], ["City", l.city],
        ["Lead came from", l.source], ["Sales person", l.sales_person], ["Inquiry handling engineer", l.handled_by], ["Chance to win (estimate)", l.stage === "Won" || l.stage === "Lost" ? l.stage : winChance(l) + "%"], ["Inquiry for", l.interest], ["Product / system", productName(l)],
        ["Approx. cost", M.money(l.approx_value)], ["Lead type", l.temperature], ["Stage", l.stage],
        ["Next follow-up", M.fmtDate(l.next_followup)], ["Requirement", l.requirement], ["Created", M.fmtDateTime(l.created_at) + " by " + l.created_by]]
@@ -356,7 +364,7 @@
   function quoteSummaryHtml(qs) {
     if (!qs.length) return '<div class="hint">No quotation yet.</div>';
     return '<div class="wrap"><table><thead><tr><th>No.</th><th>Date</th><th>Model / type</th><th class="num">Total</th><th>Status</th><th>Project</th></tr></thead><tbody>' + qs.map(function (q) {
-      return "<tr><td>" + esc(q.quote_no) + "</td><td>" + esc(M.fmtDate(q.created_at)) + "</td><td>" + esc([q.model, q.fixture_type].filter(Boolean).join(" · ")) + '</td><td class="num">' + M.money(q.total) + "</td><td>" + M.pill(q.status, Q_STATUS_KIND[q.status]) +
+      return "<tr><td>" + esc(q.quote_no) + "</td><td>" + esc(M.fmtDate(q.created_at)) + "</td><td>" + esc([q.model, q.fixture_type].filter(Boolean).join(" · ")) + '</td><td class="num">' + curMoney(q.currency, q.total) + "</td><td>" + M.pill(q.status, Q_STATUS_KIND[q.status]) +
         "</td><td>" + (q.project_code ? "<b>" + esc(q.project_code) + "</b> (PO " + esc(q.po_number) + ")" : "") + "</td></tr>";
     }).join("") + "</tbody></table></div>";
   }
@@ -371,7 +379,7 @@
       M.table($("ql-t"), {
         columns: [{ key: "quote_no", label: "No." }, { key: "created_at", label: "Date", fmt: function (q) { return esc(M.fmtDate(q.created_at)); } },
           { key: "model", label: "Model" }, { key: "fixture_type", label: "Type" },
-          { key: "total", label: "Total", num: true, fmt: function (q) { return M.money(q.total); } },
+          { key: "total", label: "Total", num: true, fmt: function (q) { return curMoney(q.currency, q.total); } },
           { key: "status", label: "Status", fmt: function (q) { return M.pill(q.status, Q_STATUS_KIND[q.status]); } },
           { key: "project_code", label: "Project", fmt: function (q) { return q.project_code ? "<b>" + esc(q.project_code) + "</b><div class=\"hint\">PO " + esc(q.po_number) + "</div>" : ""; } }],
         rows: qs, empty: "No quotations.",
@@ -466,6 +474,7 @@
     };
     M.openModal("<h2>" + (q.id ? "Quotation " + esc(q.quote_no) : "New quotation") + " · " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " · " + esc(l.contact_name || "") + " · " + esc(l.country || "") + " · engineer " + esc(l.handled_by || "-") + (q.status ? " · " + q.status : "") + "</div>" +
       '<div class="qform">' +
+      '<div class="qcur"><label for="q-currency">Quotation currency</label><select id="q-currency"><option value="INR">INR – Indian rupees (₹)</option><option value="USD">USD – US dollars ($)</option></select><span class="hint">All costs and totals are in this currency.</span></div>' +
       '<h3>1. Fixture</h3><div class="fgrid">' + sel("fixture_type", "Fixture type") + sel("model", "Model number") + sel("cavities", "Cavities") + "</div>" +
         '<div class="mguide" id="q-mg"></div>' +
       '<h3>2. PCB details</h3><div class="fgrid">' + num("pcb_length", "PCB length", q.pcb_length, "mm") + num("pcb_width", "PCB width", q.pcb_width, "mm") + num("pcb_thickness", "PCB thickness", q.pcb_thickness, "mm") +
@@ -530,6 +539,8 @@
       $("q-pins").onclick = function (e) { var d = e.target.closest("button[data-pdel]"); if (d) { pins.splice(+d.dataset.pdel, 1); drawPins(); } if (e.target.id === "q-pin-add") { pins.push({ amps: "", qty: "", type: "" }); drawPins(); } };
     };
     $("q-high_amp").onchange = drawPins; drawPins();
+    var cur = q.currency || "INR";
+    var money = function (n) { return curMoney(cur, n); };
     var lineSum = function (arr) { return arr.reduce(function (s, x) { return s + (M.num(x.qty) || 0) * M.num(x.cost); }, 0); };
     var total = function () { return lineSum(lines); };
     // add-on lines: description, qty, cost (old quotations had free text – it becomes the first line)
@@ -542,23 +553,23 @@
     var mech = addonInit(q.mech_lines, q.mech_addons), elec = addonInit(q.elec_lines, q.elec_addons);
     var drawSum = function () {
       var c = total(), m = lineSum(mech), e = lineSum(elec);
-      $("q-sum").innerHTML = '<span class="qsum-parts">Mechanical <b>' + M.money(m) + "</b> + Electrical <b>" + M.money(e) + "</b> + Microhub codes <b>" + M.money(c) + '</b></span><span>Grand total</span><b id="q-grand">' + M.money(c + m + e) + "</b>";
+      $("q-sum").innerHTML = '<span class="qsum-parts">Mechanical <b>' + money(m) + "</b> + Electrical <b>" + money(e) + "</b> + Microhub codes <b>" + money(c) + '</b></span><span>Grand total</span><b id="q-grand">' + money(c + m + e) + "</b>";
     };
     var addonTable = function (host, arr, what) {
       var draw = function () {
-        $(host).innerHTML = '<div class="wrap"><table class="qlines qaddon"><thead><tr><th>' + what + ' add-on</th><th class="num">Qty</th><th class="num">Cost (₹)</th><th class="num">Total (₹)</th><th></th></tr></thead><tbody>' + arr.map(function (x, i) {
+        $(host).innerHTML = '<div class="wrap"><table class="qlines qaddon"><thead><tr><th>' + what + ' add-on</th><th class="num">Qty</th><th class="num">Cost (' + curSym(cur) + ')</th><th class="num">Total (' + curSym(cur) + ')</th><th></th></tr></thead><tbody>' + arr.map(function (x, i) {
           return '<tr><td><input type="text" data-a="' + i + '" data-k="description" value="' + esc(x.description || "") + '" style="width:100%" placeholder="e.g. ' + (what === "Mechanical" ? "Extra guide pins, acrylic cover" : "Relay card, indicator lamps") + '"></td>' +
             '<td class="num"><input type="number" min="0" step="any" data-a="' + i + '" data-k="qty" value="' + esc(x.qty == null ? 1 : x.qty) + '" style="width:70px"></td>' +
             '<td class="num"><input type="number" min="0" step="any" data-a="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '" style="width:120px"></td>' +
-            '<td class="num" data-at="' + i + '">' + M.money((M.num(x.qty) || 0) * M.num(x.cost)) + '</td><td>' + (ro ? "" : '<button class="btn sm" data-adel="' + i + '" title="Remove">×</button>') + "</td></tr>";
-        }).join("") + '</tbody><tfoot><tr><td colspan="3" class="num"><b>' + what + ' add-ons total</b></td><td class="num"><b data-atot="1">' + M.money(lineSum(arr)) + "</b></td><td></td></tr></tfoot></table></div>" +
+            '<td class="num" data-at="' + i + '">' + money((M.num(x.qty) || 0) * M.num(x.cost)) + '</td><td>' + (ro ? "" : '<button class="btn sm" data-adel="' + i + '" title="Remove">×</button>') + "</td></tr>";
+        }).join("") + '</tbody><tfoot><tr><td colspan="3" class="num"><b>' + what + ' add-ons total</b></td><td class="num"><b data-atot="1">' + money(lineSum(arr)) + "</b></td><td></td></tr></tfoot></table></div>" +
           (ro ? "" : '<button class="btn sm" data-aadd="1">+ Add ' + what.toLowerCase() + " add-on</button>");
       };
       $(host).oninput = function (e) {
         var t = e.target; if (t.dataset.a == null) return;
         arr[+t.dataset.a][t.dataset.k] = t.value;
-        $(host).querySelector('[data-at="' + t.dataset.a + '"]').textContent = M.money((M.num(arr[+t.dataset.a].qty) || 0) * M.num(arr[+t.dataset.a].cost));
-        $(host).querySelector("[data-atot]").textContent = M.money(lineSum(arr)); drawSum();
+        $(host).querySelector('[data-at="' + t.dataset.a + '"]').textContent = money((M.num(arr[+t.dataset.a].qty) || 0) * M.num(arr[+t.dataset.a].cost));
+        $(host).querySelector("[data-atot]").textContent = money(lineSum(arr)); drawSum();
       };
       $(host).onclick = function (e) {
         var d = e.target.closest("button[data-adel]"); if (d) { arr.splice(+d.dataset.adel, 1); if (!arr.length) arr.push({ description: "", qty: 1, cost: "" }); draw(); drawSum(); }
@@ -568,12 +579,12 @@
     };
     var cleanAddons = function (arr) { return arr.filter(function (x) { return String(x.description || "").trim() || M.num(x.cost); }).map(function (x) { return { description: String(x.description || "").trim(), qty: M.num(x.qty) || 1, cost: M.num(x.cost) }; }); };
     var drawLines = function () {
-      $("q-lines").innerHTML = '<div class="wrap"><table class="qlines"><thead><tr><th>Microhub code</th><th>Description</th><th class="num">Qty</th><th class="num">Cost (₹)</th><th class="num">Total (₹)</th><th></th></tr></thead><tbody>' + lines.map(function (x, i) {
+      $("q-lines").innerHTML = '<div class="wrap"><table class="qlines"><thead><tr><th>Microhub code</th><th>Description</th><th class="num">Qty</th><th class="num">Cost (' + curSym(cur) + ')</th><th class="num">Total (' + curSym(cur) + ')</th><th></th></tr></thead><tbody>' + lines.map(function (x, i) {
         return '<tr><td><select data-l="' + i + '" data-k="code" class="qcode"></select></td><td><input type="text" data-l="' + i + '" data-k="description" value="' + esc(x.description || "") + '" style="width:100%"></td>' +
           '<td class="num"><input type="number" min="0" step="any" data-l="' + i + '" data-k="qty" value="' + esc(x.qty == null ? 1 : x.qty) + '" style="width:70px"></td>' +
           '<td class="num"><input type="number" min="0" step="any" data-l="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '" style="width:120px"></td>' +
-          '<td class="num" id="q-lt-' + i + '">' + M.money((M.num(x.qty) || 0) * M.num(x.cost)) + '</td><td><button class="btn sm" data-ldel="' + i + '" title="Remove">×</button></td></tr>';
-      }).join("") + '</tbody><tfoot><tr><td colspan="4" class="num"><b>Microhub codes total</b></td><td class="num"><b id="q-total">' + M.money(total()) + "</b></td><td></td></tr></tfoot></table></div>" +
+          '<td class="num" id="q-lt-' + i + '">' + money((M.num(x.qty) || 0) * M.num(x.cost)) + '</td><td><button class="btn sm" data-ldel="' + i + '" title="Remove">×</button></td></tr>';
+      }).join("") + '</tbody><tfoot><tr><td colspan="4" class="num"><b>Microhub codes total</b></td><td class="num"><b id="q-total">' + money(total()) + "</b></td><td></td></tr></tfoot></table></div>" +
         (ro ? "" : '<button class="btn sm" id="q-line-add">+ Add code</button>');
       lines.forEach(function (x, i) {
         var s0 = $("q-lines").querySelector('select[data-l="' + i + '"]'); s0.id = "q-code-" + i;
@@ -589,20 +600,23 @@
       $("q-lines").oninput = function (e) {
         var t = e.target; if (t.dataset.l == null || t.tagName === "SELECT") return;
         lines[+t.dataset.l][t.dataset.k] = t.value;
-        $("q-lt-" + t.dataset.l).textContent = M.money((M.num(lines[+t.dataset.l].qty) || 0) * M.num(lines[+t.dataset.l].cost));
-        $("q-total").textContent = M.money(total()); drawSum();
+        $("q-lt-" + t.dataset.l).textContent = money((M.num(lines[+t.dataset.l].qty) || 0) * M.num(lines[+t.dataset.l].cost));
+        $("q-total").textContent = money(total()); drawSum();
       };
       $("q-lines").onclick = function (e) {
         var d = e.target.closest("button[data-ldel]"); if (d) { lines.splice(+d.dataset.ldel, 1); if (!lines.length) lines.push({ code: "", description: "", qty: 1, cost: "" }); drawLines(); drawSum(); }
         if (e.target.id === "q-line-add") { lines.push({ code: "", description: "", qty: 1, cost: "" }); drawLines(); }
       };
     };
-    drawLines(); addonTable("q-mech", mech, "Mechanical"); addonTable("q-elec", elec, "Electrical"); drawSum(); pickModel();
+    var drawAll = function () { drawLines(); addonTable("q-mech", mech, "Mechanical"); addonTable("q-elec", elec, "Electrical"); drawSum(); };
+    $("q-currency").value = cur;
+    $("q-currency").onchange = function () { cur = this.value; drawAll(); };
+    drawAll(); pickModel();
     var readLoose = function () {
       var v = function (id) { var x = $("q-" + id).value; return x === "" ? null : +x; };
       return { model: $("q-model").value !== ADD ? $("q-model").value : q.model, fixture_type: $("q-fixture_type").value, cavities: $("q-cavities").value,
         pcb_length: v("pcb_length"), pcb_width: v("pcb_width"), pcb_thickness: v("pcb_thickness"), max_comp_height: v("max_comp_height"), test_points: v("test_points"),
-        wiring: $("q-wiring").value, mech_lines: mech, elec_lines: elec, mech_addons: "", elec_addons: "", notes: $("q-notes").value, lines: lines, high_amp: $("q-high_amp").value === "yes", high_amp_pins: pins,
+        wiring: $("q-wiring").value, currency: cur, mech_lines: mech, elec_lines: elec, mech_addons: "", elec_addons: "", notes: $("q-notes").value, lines: lines, high_amp: $("q-high_amp").value === "yes", high_amp_pins: pins,
         tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null };
     };
     if (ro) document.querySelectorAll(".qform input, .qform select, .qform textarea").forEach(function (x) { x.disabled = true; });
@@ -615,7 +629,7 @@
         tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null,
         wiring: $("q-wiring").value, high_amp: $("q-high_amp").value === "yes",
         high_amp_pins: $("q-high_amp").value === "yes" ? pins.filter(function (p) { return p.amps || p.qty || p.type; }).map(function (p) { return { amps: M.num(p.amps), qty: M.num(p.qty), type: p.type || "" }; }) : [],
-        mech_lines: cleanAddons(mech), elec_lines: cleanAddons(elec), notes: $("q-notes").value.trim(),
+        mech_lines: cleanAddons(mech), elec_lines: cleanAddons(elec), notes: $("q-notes").value.trim(), currency: cur,
         lines: lines.filter(function (x) { return x.code || M.num(x.cost); }).map(function (x) { return { code: x.code || "", description: x.description || "", qty: M.num(x.qty) || 1, cost: M.num(x.cost) }; }) };
       if (!o.fixture_type || o.fixture_type === ADD) throw new Error("Choose the fixture type.");
       if (!o.pcb_length || !o.pcb_width) throw new Error("Enter the PCB length and width.");
@@ -654,12 +668,16 @@
   }
   function quotePdf(l, q) { loadLogo().then(function (lg) { quotePdfDoc(l, q, lg); }); }
   function quotePdfDoc(l, q, lg) {
-    var doc = new M.PDFDoc({}), y = 44;
+    var BLUE = "#3e4095";   // Microhub logo colour
+    var doc = new M.PDFDoc({ theme: BLUE, themeLight: "#e3e4f3" }), y = 44;
     if (lg) { doc.image(lg.bytes, lg.w, lg.h, 36, 26, 172, 172 * lg.h / lg.w); y = 26 + 172 * lg.h / lg.w + 22; }
-    doc.text(36, y, "Quotation request " + q.quote_no, { size: 16, bold: true, color: "#1b2236" });
+    doc.text(36, y, "Quotation request " + q.quote_no, { size: 16, bold: true, color: BLUE });
     doc.text(doc.w - 36, lg ? 40 : y, "Generated " + M.fmtDateTime(new Date().toISOString()), { size: 8, color: "#888888", align: "right" }); y += 16;
     doc.text(36, y, l.company + (l.project_name ? " · Project: " + l.project_name : "") + " · " + (l.contact_name || "") + " · " + (l.phone || "") + " · " + (l.email || "") + " · " + (l.country || ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 13;
-    doc.text(36, y, "Lead " + l.lead_no + " · Engineer: " + (l.handled_by || "-") + " · Sales: " + (l.sales_person || "-") + " · Status: " + q.status + (q.project_code ? " · Project " + q.project_code + " (PO " + q.po_number + ")" : ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 18;
+    doc.text(36, y, "Lead " + l.lead_no + " · Engineer: " + (l.handled_by || "-") + " · Sales: " + (l.sales_person || "-") + " · Status: " + q.status + (q.project_code ? " · Project " + q.project_code + " (PO " + q.po_number + ")" : ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 13;
+    if (l.gst_number) { doc.text(36, y, "Customer GST No.: " + l.gst_number, { size: 9, bold: true, color: "#1b2236" }); y += 13; }
+    if (l.address) { String(l.address).split(/\n+/).filter(Boolean).slice(0, 4).forEach(function (ln) { doc.text(36, y, ln.trim(), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 12; }); }
+    doc.text(36, y, "Currency: " + (q.currency === "USD" ? "USD (US dollars)" : "INR (Indian rupees)"), { size: 9, color: "#555555" }); y += 18;
     var tpl = [["Top", q.tp_top], ["Bottom", q.tp_bottom], ["Side", q.tp_side]].filter(function (x) { return x[1] != null; }).map(function (x) { return x[0] + ": " + x[1]; }).join(", ");
     var f = [["Model number", q.model], ["Type", q.fixture_type], ["Cavities", q.cavities],
       ["PCB size (L x W)", (q.pcb_length || "-") + " x " + (q.pcb_width || "-") + " mm"], ["PCB thickness", q.pcb_thickness != null ? q.pcb_thickness + " mm" : "-"],
@@ -671,26 +689,28 @@
     var lt = function (x) { return M.r2((M.num(x.qty) || 1) * M.num(x.cost)); };
     var sumL = function (a) { return (a || []).reduce(function (s, x) { return s + lt(x); }, 0); };
     var room = function (need) { if (y > doc.h - need) { doc.addPage(); y = 44; } };
-    var rs = function (n) { return "Rs. " + M.num(n).toLocaleString("en-IN"); };
+    var rs = function (n) { return curText(q.currency, n); };
+    var cc = q.currency === "USD" ? "USD" : "Rs.";
+    var tOpt = { boldLast: true, numFmt: q.currency === "USD" ? function (n) { return n.toLocaleString("en-US", n % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 }); } : null };
     // legacy quotations kept their add-ons as text only
     var mL = (q.mech_lines || []).length ? q.mech_lines : q.mech_addons ? [{ description: q.mech_addons, qty: 1, cost: 0 }] : [];
     var eL = (q.elec_lines || []).length ? q.elec_lines : q.elec_addons ? [{ description: q.elec_addons, qty: 1, cost: 0 }] : [];
     [["Mechanical add-ons", mL], ["Electrical add-ons", eL]].forEach(function (sec) {
-      room(100); doc.text(36, y, sec[0], { size: 12, bold: true }); y += 8;
+      room(100); doc.text(36, y, sec[0], { size: 12, bold: true, color: BLUE }); y += 8;
       var r = sec[1].map(function (x) { return [x.description || "", M.num(x.qty) || 1, M.num(x.cost), lt(x)]; });
       if (!r.length) r.push(["None", "", "", 0]);
       r.push([sec[0] + " total", "", "", sumL(sec[1])]);
-      y = doc.table(y, ["Add-on", "Qty", "Cost (Rs.)", "Total (Rs.)"], r, { boldLast: true }) + 18;
+      y = doc.table(y, ["Add-on", "Qty", "Cost (" + cc + ")", "Total (" + cc + ")"], r, tOpt) + 18;
     });
-    room(120); doc.text(36, y, "Microhub codes and cost", { size: 12, bold: true }); y += 8;
+    room(120); doc.text(36, y, "Microhub codes and cost", { size: 12, bold: true, color: BLUE }); y += 8;
     var rows = (q.lines || []).map(function (x) { return [x.code, x.description || "", M.num(x.qty) || 1, M.num(x.cost), lt(x)]; });
     var codesT = sumL(q.lines);
     rows.push(["Microhub codes total", "", "", "", codesT]);
-    y = doc.table(y, ["Code", "Description", "Qty", "Cost (Rs.)", "Total (Rs.)"], rows, { boldLast: true }) + 18;
+    y = doc.table(y, ["Code", "Description", "Qty", "Cost (" + cc + ")", "Total (" + cc + ")"], rows, tOpt) + 18;
     room(70);
     doc.text(doc.w - 36, y, "Mechanical " + rs(sumL(mL)) + "  +  Electrical " + rs(sumL(eL)) + "  +  Microhub codes " + rs(codesT), { size: 9, color: "#555555", align: "right" }); y += 18;
-    doc.text(doc.w - 36, y, "Grand total: " + rs(q.total), { size: 13, bold: true, color: "#2e3192", align: "right" });
-    doc.footer("Microhub Portal - Quotation request " + q.quote_no);
+    doc.text(doc.w - 36, y, "Grand total: " + rs(q.total), { size: 13, bold: true, color: BLUE, align: "right" });
+    doc.footer("Microhub Portal - Quotation request " + q.quote_no, "Microhub · K1/518/3, Makarpura GIDC, Vadodara, Gujarat, India");
     M.saveBlob(doc.blob(), M.safeName((q.quote_no || "quotation") + " " + l.company) + ".pdf");
   }
 
@@ -1079,6 +1099,10 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R7.0", date: "2026-12-19", items: [
+      "Quotation currency: choose INR (₹) or USD ($) – all costs, totals and the PDF use it; the project from the PO keeps the currency",
+      "Lead: optional customer GST number and address, printed on the quotation PDF",
+      "Quotation PDF in the Microhub logo blue, with the Microhub address at the bottom of every page"] },
     { v: "R6.1", date: "2026-12-19", items: [
       "Quotation order: mechanical add-ons first, then electrical add-ons, Microhub codes and cost last (form, grand total breakdown and PDF)"] },
     { v: "R6.0", date: "2026-12-19", items: [

@@ -56,7 +56,7 @@
     var ups = P.updates.filter(function (u) { return u.project_id === p.id; });
     var byWork = M.groupSum(ups, function (u) { return u.work_type; }, function (u) { return u.hours; });
     var info = [["Project code", p.project_code], ["Title", p.title], ["Customer", p.customer], ["PO", (p.po_number || "-") + (p.po_date ? " · " + M.fmtDate(p.po_date) : "")],
-      ["Order value", p.po_value ? M.money(p.po_value) : ""], ["Model / type", [p.model, p.fixture_type].filter(Boolean).join(" · ")], ["Engineer", p.engineer], ["Team", (p.team || []).join(", ")],
+      ["Order value", p.po_value ? (p.po_currency === "USD" ? "USD " + M.num(p.po_value).toLocaleString("en-US", { minimumFractionDigits: 2 }) : M.money(p.po_value)) : ""], ["Model / type", [p.model, p.fixture_type].filter(Boolean).join(" · ")], ["Engineer", p.engineer], ["Team", (p.team || []).join(", ")],
       ["Status", p.status], ["Priority", p.priority], ["Start", M.fmtDate(p.start_date)], ["Target delivery", M.fmtDate(p.target_date)], ["Delivered", M.fmtDate(p.delivered_date)],
       ["Progress", (p.progress || 0) + "%"], ["Total hours", projHours(p) + " h"], ["Notes", p.notes]];
     return '<div class="sub">' + esc(p.project_code) + " · " + stPill(p.status) + (isLate(p) ? ' <span class="late">overdue</span>' : "") + "</div>" +
@@ -214,7 +214,7 @@
       { key: "priority", label: "Priority", type: "select", options: PRIO, "default": "Normal" },
       { key: "start_date", label: "Start date", type: "date", "default": today() }, { key: "target_date", label: "Target delivery", type: "date" },
       { key: "delivered_date", label: "Delivered on", type: "date" }, { key: "progress", label: "Progress %", type: "number", min: 0, max: 100, "default": 0 },
-      { key: "po_number", label: "PO number" }, { key: "po_date", label: "PO date", type: "date" }, { key: "po_value", label: "Order value (₹)", type: "number", min: 0 },
+      { key: "po_number", label: "PO number" }, { key: "po_date", label: "PO date", type: "date" }, { key: "po_value", label: "Order value", type: "number", min: 0 }, { key: "po_currency", label: "Currency", type: "select", options: ["INR", "USD"] },
       { key: "model", label: "Model" }, { key: "fixture_type", label: "Fixture type" },
       { key: "notes", label: "Notes", type: "textarea", full: true }];
   }
@@ -377,8 +377,8 @@
         return Object.assign({}, cur, { sheets: [{ name: "Summary", header: cur.header, rows: cur.rows },
           { name: "All updates", header: ["Date", "Person", "Project", "Customer", "Work type", "Hours", "Status change", "Progress", "Work done"],
             rows: all.map(function (u) { var p = P.projects.filter(function (x) { return x.id === u.project_id; })[0] || {}; return [u.u_date, u.person, p.project_code || "", p.customer || "", u.work_type, M.num(u.hours), u.status || "", u.progress == null ? "" : u.progress, u.note]; }) },
-          { name: "Projects", header: ["Project", "Customer", "Title", "Engineer", "Team", "Status", "Priority", "Progress %", "Start", "Target", "Delivered", "PO", "Order value", "Hours"],
-            rows: P.projects.map(function (p) { return [p.project_code, p.customer, p.title, p.engineer, (p.team || []).join(", "), p.status, p.priority, p.progress, p.start_date || "", p.target_date || "", p.delivered_date || "", p.po_number, M.num(p.po_value), projHours(p)]; }) }] });
+          { name: "Projects", header: ["Project", "Customer", "Title", "Engineer", "Team", "Status", "Priority", "Progress %", "Start", "Target", "Delivered", "PO", "Order value", "Currency", "Hours"],
+            rows: P.projects.map(function (p) { return [p.project_code, p.customer, p.title, p.engineer, (p.team || []).join(", "), p.status, p.priority, p.progress, p.start_date || "", p.target_date || "", p.delivered_date || "", p.po_number, M.num(p.po_value), p.po_currency || "INR", projHours(p)]; }) }] });
       }, function () { return "Project-report-" + M.today(); });
       ["r-from", "r-to", "r-by"].forEach(function (id) { $(id).onchange = build; });
       build();

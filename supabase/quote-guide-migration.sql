@@ -117,3 +117,7 @@ create policy crm_products_delete on public.crm_products for delete to authentic
 -- (later) quotation add-on lines, applied as migration "quote_addon_lines":
 -- crm_quotations.mech_lines / elec_lines (jsonb [{description, qty, cost}]), codes_total / mech_total / elec_total;
 -- internal.crm_quote_before() now sets total = codes + mechanical + electrical.
+
+-- (later) applied as migration "quote_currency_gst_address":
+-- crm_quotations.currency ('INR' | 'USD'), pm_projects.po_currency, crm_leads.gst_number, crm_leads.address;
+-- crm_quote_to_project copies the quotation currency into the project.

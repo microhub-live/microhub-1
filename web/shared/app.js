@@ -414,6 +414,7 @@
   function PDFDoc(opt) {
     opt = opt || {};
     this.w = opt.landscape ? 842 : 595; this.h = opt.landscape ? 595 : 842;
+    this.theme = opt.theme || "#4f46e5"; this.themeLight = opt.themeLight || "#e8e8f8";
     this.pages = []; this.addPage();
   }
   PDFDoc.prototype.addPage = function () { this.page = []; this.pages.push(this.page); return this; };
@@ -496,10 +497,11 @@
     for (var i = 0; i < out.length; i++) bytes[i] = out.charCodeAt(i) & 0xFF;
     return new Blob([bytes], { type: "application/pdf" });
   };
-  PDFDoc.prototype.footer = function (label) {
+  PDFDoc.prototype.footer = function (label, extra) {
     var n = this.pages.length, self = this, keep = this.page;
     this.pages.forEach(function (p, i) {
       self.page = p;
+      if (extra) self.text(self.w / 2, self.h - 36, extra, { size: 8, bold: true, color: self.theme, align: "center" });
       self.line(36, self.h - 28, self.w - 36, self.h - 28, { color: "#dddddd" });
       self.text(36, self.h - 16, label || "Microhub Portal", { size: 7, color: "#888888" });
       self.text(self.w - 36, self.h - 16, "Page " + (i + 1) + " of " + n, { size: 7, color: "#888888", align: "right" });
@@ -511,16 +513,17 @@
   PDFDoc.prototype.table = function (y, header, rows, o) {
     o = o || {};
     var self = this, M = 36, W = this.w - 2 * M, size = o.size || (header.length > 10 ? 7 : 8), rh = size + 8;
+    var cellText2 = function (v) { return typeof v === "number" && o.numFmt ? o.numFmt(v) : cellText(v); };
     var isNum = header.map(function (h, i) { var any = false; return rows.every(function (r) { var v = r[i]; if (v === "" || v == null) return true; any = true; return typeof v === "number"; }) && any; });
     var widths = header.map(function (h, i) {
       var w = self.width(h, size, true);
-      rows.slice(0, 400).forEach(function (r) { w = Math.max(w, self.width(cellText(r[i]), size)); });
+      rows.slice(0, 400).forEach(function (r) { w = Math.max(w, self.width(cellText2(r[i]), size)); });
       return Math.min(w + 10, W * 0.38);
     });
     var sum = widths.reduce(function (a, b) { return a + b; }, 0);
     widths = widths.map(function (w) { return w * W / sum; });
     function headRow() {
-      self.rect(M, y, W, rh, { fill: "#4f46e5" });
+      self.rect(M, y, W, rh, { fill: self.theme });
       var x = M;
       header.forEach(function (h, i) {
         self.text(isNum[i] ? x + widths[i] - 5 : x + 5, y + rh - 5.5, h, { size: size, bold: true, color: "#ffffff", maxWidth: widths[i] - 8, align: isNum[i] ? "right" : "left" });
@@ -532,10 +535,10 @@
     rows.forEach(function (r, ri) {
       if (y + rh > self.h - 40) { self.addPage(); y = 40; headRow(); }
       var bold = o.boldLast && ri === rows.length - 1;
-      if (ri % 2 === 1 || bold) self.rect(M, y, W, rh, { fill: bold ? "#e8e8f8" : "#f4f5fa" });
+      if (ri % 2 === 1 || bold) self.rect(M, y, W, rh, { fill: bold ? self.themeLight : "#f4f5fa" });
       var x = M;
       header.forEach(function (h, i) {
-        self.text(isNum[i] ? x + widths[i] - 5 : x + 5, y + rh - 5.5, cellText(r[i]), { size: size, bold: bold, maxWidth: widths[i] - 8, align: isNum[i] ? "right" : "left", color: "#1b2236" });
+        self.text(isNum[i] ? x + widths[i] - 5 : x + 5, y + rh - 5.5, cellText2(r[i]), { size: size, bold: bold, maxWidth: widths[i] - 8, align: isNum[i] ? "right" : "left", color: "#1b2236" });
         x += widths[i];
       });
       y += rh;
