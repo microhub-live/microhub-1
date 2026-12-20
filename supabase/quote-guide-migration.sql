@@ -134,3 +134,5 @@ create policy crm_products_delete on public.crm_products for delete to authentic
 --   crm_people.kind also allows 'tc' (default T&C set: name = heading, long_desc = text, sort) and 'tmode' (modes of transport)
 --   crm_quotations: tc jsonb [{label,text}], delivery_weeks, transport_mode, transport_incl ('Included' / 'Not included')
 --   variables in the text: {payment} {weeks} {mode} {transport}
+
+-- R9.5 (migration quote_tc_closing_block): crm_people.kind also 'tcclose' (greet / sign / foot), crm_quotations.tc_close jsonb

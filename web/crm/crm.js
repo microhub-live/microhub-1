@@ -599,8 +599,20 @@
     var r = people.filter(function (x) { return x.kind === "tc" && x.active; }).sort(function (a, b) { return (a.sort || 0) - (b.sort || 0); });
     return r.length ? r.map(function (x) { return { label: x.name, text: x.long_desc || "" }; }) : TC_FALLBACK.map(function (x) { return { label: x[0], text: x[1] }; });
   }
+  // delivery is stored as "3 to 4" (or just "2"); printed as "3 to 4 weeks" / "1 week"
+  function weeksSplit(w) { var m = String(w || "").match(/^\s*(\d+(?:\.\d+)?)\s*(?:(?:to|-)\s*(\d+(?:\.\d+)?))?/i); return m ? [m[1], m[2] || ""] : ["", ""]; }
+  function weeksText(w) {
+    var p = weeksSplit(w); if (!p[0]) return (w ? String(w) : DEFAULT_WEEKS) + " weeks";
+    return p[1] ? p[0] + " to " + p[1] + " weeks" : p[0] + (+p[0] === 1 ? " week" : " weeks");
+  }
+  var CLOSE_FALLBACK = { greet: "Assuring you for Best Service and Quality", sign: "For MICROHUB\n8866882299\n9904353830",
+    foot: "www.microhubtech.com\nE-mail : info@microhubtech.com , Tel. : 9904353830\nAddress : K1/518/3, Makarpura, GIDC, Vadodara - 390010, Gujarat, India" };
+  function closeDefault() {
+    var o = {}; ["greet", "sign", "foot"].forEach(function (k) { var r = people.filter(function (x) { return x.kind === "tcclose" && x.name === k; })[0]; o[k] = r && r.long_desc != null ? r.long_desc : CLOSE_FALLBACK[k]; });
+    return o;
+  }
   function tcFill(text, v) {
-    return String(text || "").replace(/\{payment\}/g, v.payment_terms || DEFAULT_TERMS).replace(/\{weeks\}/g, v.delivery_weeks || DEFAULT_WEEKS)
+    return String(text || "").replace(/\{weeks\}( weeks?)?/g, weeksText(v.delivery_weeks)).replace(/\{payment\}/g, v.payment_terms || DEFAULT_TERMS)
       .replace(/\{mode\}/g, v.transport_mode || DEFAULT_TMODE).replace(/\{transport\}/g, TINCL[v.transport_incl || DEFAULT_TINCL] || String(v.transport_incl || "").toLowerCase());
   }
   // save the edited set as the default for new quotations
@@ -612,6 +624,14 @@
       return M.sb.from("crm_people").insert({ kind: "tc", name: r.label.trim(), long_desc: r.text, sort: i + 1, active: true }).then(function (x) { if (x.error) throw x.error; });
     });
     have.forEach(function (x) { if (!used[x.id] && x.active && !rows.some(function (r) { return r.label.trim().toLowerCase() === x.name.trim().toLowerCase(); })) jobs.push(M.update("crm_people", x.id, { active: false })); });
+    return Promise.all(jobs).then(loadPeople);
+  }
+  function saveCloseDefault(c) {
+    var jobs = ["greet", "sign", "foot"].map(function (k, i) {
+      var r = people.filter(function (x) { return x.kind === "tcclose" && x.name === k; })[0];
+      if (r) return M.update("crm_people", r.id, { long_desc: c[k], active: true });
+      return M.sb.from("crm_people").insert({ kind: "tcclose", name: k, long_desc: c[k], sort: i + 1, active: true }).then(function (x) { if (x.error) throw x.error; });
+    });
     return Promise.all(jobs).then(loadPeople);
   }
   // new quotation: multi-line (every code priced) or single-line (one qty x one unit cost)
@@ -627,7 +647,7 @@
   function copyQuote(l, q) {
     var o = {};
     ["lead_id", "model", "fixture_type", "cavities", "pcb_length", "pcb_width", "pcb_thickness", "max_comp_height", "test_points", "tp_top", "tp_bottom", "tp_side", "wiring", "high_amp", "high_amp_pins",
-      "mech_lines", "elec_lines", "mech_addons", "elec_addons", "notes", "lines", "currency", "line_mode", "single_title", "single_hsn", "single_unit", "single_qty", "single_rate", "payment_terms", "tc", "delivery_weeks", "transport_mode", "transport_incl"].forEach(function (k) { if (q[k] !== undefined) o[k] = q[k]; });
+      "mech_lines", "elec_lines", "mech_addons", "elec_addons", "notes", "lines", "currency", "line_mode", "single_title", "single_hsn", "single_unit", "single_qty", "single_rate", "payment_terms", "tc", "tc_close", "delivery_weeks", "transport_mode", "transport_incl"].forEach(function (k) { if (q[k] !== undefined) o[k] = q[k]; });
     o.copied_from = q.quote_no;
     M.sb.from("crm_quotations").insert(o).select("id").single().then(function (r) {
       if (r.error) throw r.error;
@@ -728,12 +748,12 @@
       '<div class="qgrand" id="q-sum"></div>' +
       '<h3>9. Terms &amp; Conditions <span class="hint">(printed on the last page of the quotation)</span></h3>' +
       '<div class="fgrid"><div class="full"><label for="q-terms">Payment terms (also printed at the bottom of every page)</label><input id="q-terms" value="' + esc(terms) + '"></div>' +
-        '<div><label for="q-weeks">Delivery (weeks)</label><input id="q-weeks" value="' + esc(q.delivery_weeks || DEFAULT_WEEKS) + '" placeholder="e.g. 10 to 12"></div>' +
+        '<div><label for="q-wk1">Delivery <span class="req">*</span></label><div class="wkbox"><input id="q-wk1" type="number" min="0" step="any" value="' + esc(weeksSplit(q.delivery_weeks)[0]) + '" placeholder="?"><span>to</span><input id="q-wk2" type="number" min="0" step="any" value="' + esc(weeksSplit(q.delivery_weeks)[1]) + '" placeholder="?"><span>weeks</span></div></div>' +
         '<div><label for="q-tmode">Mode of transport</label><select id="q-tmode"></select></div>' +
         '<div><label for="q-tincl">Transportation charges</label><select id="q-tincl"><option>Not included</option><option>Included</option></select></div></div>' +
       '<div class="tcbox"><div class="tchead"><b>All terms &amp; conditions</b><span class="hint">Edit any block for this quotation. {payment} {weeks} {mode} {transport} are filled from the fields above.</span>' +
         (ro ? "" : '<span class="tcbtns"><button type="button" class="btn sm" id="tc-reset" title="Take the default set again">↺ Default set</button>' + (canEditPeople() ? '<button type="button" class="btn sm" id="tc-savedef" title="New quotations start with this set">Save as default set</button>' : "") + "</span>") +
-        '</div><div id="tc-rows"></div>' + (ro ? "" : '<button type="button" class="btn sm" id="tc-add">＋ Add a term</button>') + "</div>" +
+        '</div><div id="tc-rows"></div>' + (ro ? "" : '<button type="button" class="btn sm" id="tc-add">＋ Add a term</button>') + '<div id="tc-close" class="tcclose"></div></div>' +
       '<div class="fgrid"><div class="full"><label for="q-notes">Notes for the quotation person</label><textarea id="q-notes" rows="2">' + esc(q.notes || "") + "</textarea></div></div>" +
       '</div><div class="err" id="q-err"></div><div class="foot"><button class="btn" id="q-back">← Back</button>' + (q.id ? '<button class="btn" id="q-pdf">PDF</button>' : "") +
       (ro ? "" : '<button class="btn" id="q-save">Save draft</button><button class="btn pri" id="q-sent">Save &amp; mark sent</button>') + "</div>", { wide: true });
@@ -907,29 +927,47 @@
     wireList("q-", "tmode", "tmode", q.transport_mode || null, DEFAULT_TMODE);
     $("q-tincl").value = q.transport_incl || DEFAULT_TINCL;
     var tc = (q.tc && q.tc.length ? q.tc : tcDefault()).map(function (r) { return { label: r.label || "", text: r.text || "" }; });
-    var tcVars = function () { return { payment_terms: $("q-terms").value.trim(), delivery_weeks: $("q-weeks").value.trim(), transport_mode: $("q-tmode").value !== ADD ? $("q-tmode").value : "", transport_incl: $("q-tincl").value }; };
-    var tcPrev = function () { var v = tcVars(); tc.forEach(function (r, i) { var e = $("tc-pv-" + i); if (e) e.textContent = /\{\w+\}/.test(r.text) ? "→ " + tcFill(r.text, v) : ""; }); };
+    var wkVal = function () { var a = $("q-wk1").value.trim(), b2 = $("q-wk2").value.trim(); return a ? (b2 ? a + " to " + b2 : a) : (b2 ? b2 : ""); };
+    var open = {}, close = Object.assign({}, closeDefault(), q.tc_close || {}), closeOpen = false;
+    var tcVars = function () { return { payment_terms: $("q-terms").value.trim(), delivery_weeks: wkVal() || "?", transport_mode: $("q-tmode").value !== ADD ? $("q-tmode").value : "", transport_incl: $("q-tincl").value }; };
+    var tcPrev = function () { var v = tcVars(); tc.forEach(function (r, i) { var e = $("tc-pv-" + i); if (e) e.textContent = open[i] ? (/\{\w+\}/.test(r.text) ? "→ " + tcFill(r.text, v) : "") : tcFill(r.text, v); }); };
     var drawTc = function () {
+      // every block shows as printed; ✎ opens it for editing (this quotation only)
       $("tc-rows").innerHTML = tc.map(function (r, i) {
+        if (!open[i]) return '<div class="tcrow tcview"><b>' + esc(r.label || "(no heading)") + '</b><div class="tcpv" id="tc-pv-' + i + '"></div>' +
+          (ro ? "" : '<button type="button" class="btn sm" data-tedit="' + i + '" title="Edit this term for this quotation">✎</button>') + "</div>";
         return '<div class="tcrow"><input data-t="' + i + '" data-k="label" value="' + esc(r.label) + '" placeholder="Heading">' +
           '<div><textarea data-t="' + i + '" data-k="text" rows="' + Math.min(6, Math.max(2, Math.ceil(r.text.length / 90) + (r.text.match(/\n/g) || []).length)) + '">' + esc(r.text) + '</textarea><div class="tcpv" id="tc-pv-' + i + '"></div></div>' +
-          (ro ? "" : '<button type="button" class="btn sm" data-tdel="' + i + '" title="Remove this term">×</button>') + "</div>";
+          '<div class="tcact"><button type="button" class="btn sm" data-tdone="' + i + '" title="Done">✓</button><button type="button" class="btn sm" data-tdel="' + i + '" title="Remove this term">×</button></div></div>';
       }).join("");
+      $("tc-rows").querySelectorAll("[data-tedit]").forEach(function (b) { b.onclick = function () { open[+this.dataset.tedit] = true; drawTc(); var t = $("tc-rows").querySelector('textarea[data-t="' + this.dataset.tedit + '"]'); if (t) t.focus(); }; });
+      $("tc-rows").querySelectorAll("[data-tdone]").forEach(function (b) { b.onclick = function () { delete open[+this.dataset.tdone]; drawTc(); }; });
       $("tc-rows").querySelectorAll("[data-t]").forEach(function (x) { x.oninput = function () { tc[+this.dataset.t][this.dataset.k] = this.value; if (this.dataset.k === "text") tcPrev(); }; });
-      $("tc-rows").querySelectorAll("[data-tdel]").forEach(function (b) { b.onclick = function () { tc.splice(+this.dataset.tdel, 1); drawTc(); }; });
+      $("tc-rows").querySelectorAll("[data-tdel]").forEach(function (b) { b.onclick = function () { tc.splice(+this.dataset.tdel, 1); open = {}; drawTc(); }; });
       if (ro) $("tc-rows").querySelectorAll("input, textarea").forEach(function (x) { x.disabled = true; });
       tcPrev();
     };
     drawTc();
-    ["q-terms", "q-weeks"].forEach(function (id) { $(id).addEventListener("input", tcPrev); });
+    var drawClose = function () {
+      var v = function (k) { return String(close[k] || ""); };
+      $("tc-close").innerHTML = '<div class="tchead"><b>Closing &amp; footer (bottom of the last page)</b>' + (ro ? "" : '<button type="button" class="btn sm" id="tc-cedit">' + (closeOpen ? "✓ Done" : "✎") + "</button>") + "</div>" +
+        (closeOpen ? '<label>Closing line (centre)</label><input id="tc-greet" value="' + esc(v("greet")) + '">' +
+          '<label>Signature – one line each (right side)</label><textarea id="tc-sign" rows="3">' + esc(v("sign")) + "</textarea>" +
+          '<label>Footer at the bottom of the page – one line each</label><textarea id="tc-foot" rows="3">' + esc(v("foot")) + "</textarea>"
+        : '<div class="tccv"><div class="c">' + esc(v("greet")) + '</div><div class="r">' + esc(v("sign")).replace(/\n/g, "<br>") + '</div><div class="c f">' + esc(v("foot")).replace(/\n/g, "<br>") + "</div></div>");
+      if ($("tc-cedit")) $("tc-cedit").onclick = function () { closeOpen = !closeOpen; drawClose(); };
+      [["tc-greet", "greet"], ["tc-sign", "sign"], ["tc-foot", "foot"]].forEach(function (f) { if ($(f[0])) $(f[0]).oninput = function () { close[f[1]] = this.value; }; });
+    };
+    drawClose();
+    ["q-terms", "q-wk1", "q-wk2"].forEach(function (id) { $(id).addEventListener("input", tcPrev); });
     ["q-tmode", "q-tincl"].forEach(function (id) { $(id).addEventListener("change", tcPrev); });
-    if ($("tc-add")) $("tc-add").onclick = function () { tc.push({ label: "", text: "" }); drawTc(); var t = $("tc-rows").querySelectorAll("input"); t[t.length - 1].focus(); };
-    if ($("tc-reset")) $("tc-reset").onclick = function () { if (!window.confirm("Replace the terms of this quotation with the default set?")) return; tc = tcDefault(); drawTc(); };
+    if ($("tc-add")) $("tc-add").onclick = function () { tc.push({ label: "", text: "" }); open[tc.length - 1] = true; drawTc(); var t = $("tc-rows").querySelectorAll("input"); t[t.length - 1].focus(); };
+    if ($("tc-reset")) $("tc-reset").onclick = function () { if (!window.confirm("Replace the terms of this quotation with the default set?")) return; tc = tcDefault(); open = {}; close = closeDefault(); closeOpen = false; drawTc(); drawClose(); };
     if ($("tc-savedef")) $("tc-savedef").onclick = function () {
       var rows = tc.filter(function (r) { return r.label.trim(); });
-      if (!rows.length || !window.confirm("Make these " + rows.length + " terms the default set for new quotations?")) return;
+      if (!rows.length || !window.confirm("Make these " + rows.length + " terms and the closing & footer the default set for new quotations?")) return;
       var b = this; b.disabled = true;
-      saveTcDefault(rows).then(function () { M.toast("Default terms & conditions saved."); }).catch(function (e) { M.toast(M.msg(e), true); }).then(function () { b.disabled = false; });
+      saveTcDefault(rows).then(function () { return saveCloseDefault(close); }).then(function () { M.toast("Default terms & conditions saved."); }).catch(function (e) { M.toast(M.msg(e), true); }).then(function () { b.disabled = false; });
     };
     var tcRead = function () { return tc.filter(function (r) { return r.label.trim() || r.text.trim(); }).map(function (r) { return { label: r.label.trim(), text: r.text.replace(/\s+$/, "") }; }); };
     var readLoose = function () {
@@ -938,7 +976,7 @@
         pcb_length: v("pcb_length"), pcb_width: v("pcb_width"), pcb_thickness: v("pcb_thickness"), max_comp_height: v("max_comp_height"), test_points: v("test_points"),
         wiring: $("q-wiring").value, currency: cur, mech_lines: mech, elec_lines: elec, mech_addons: "", elec_addons: "", notes: $("q-notes").value, lines: lines, high_amp: $("q-high_amp").value === "yes", high_amp_pins: pins,
         line_mode: mode, single_title: single.title, single_hsn: single.hsn, single_unit: single.unit, single_qty: single.qty, single_rate: single.rate, payment_terms: $("q-terms").value,
-        tc: tc, delivery_weeks: $("q-weeks").value, transport_mode: $("q-tmode").value !== ADD ? $("q-tmode").value : q.transport_mode, transport_incl: $("q-tincl").value,
+        tc: tc, tc_close: close, delivery_weeks: wkVal(), transport_mode: $("q-tmode").value !== ADD ? $("q-tmode").value : q.transport_mode, transport_incl: $("q-tincl").value,
         tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null };
     };
     if (ro) document.querySelectorAll(".qform input, .qform select, .qform textarea").forEach(function (x) { x.disabled = true; });
@@ -952,7 +990,7 @@
         wiring: $("q-wiring").value, high_amp: $("q-high_amp").value === "yes",
         high_amp_pins: $("q-high_amp").value === "yes" ? pins.filter(function (p) { return p.amps || p.qty || p.type; }).map(function (p) { return { amps: M.num(p.amps), qty: M.num(p.qty), type: p.type || "" }; }) : [],
         mech_lines: cleanAddons(mech), elec_lines: cleanAddons(elec), notes: $("q-notes").value.trim(), currency: cur, line_mode: mode, payment_terms: $("q-terms").value.trim() || DEFAULT_TERMS,
-        tc: tcRead(), delivery_weeks: $("q-weeks").value.trim(), transport_mode: $("q-tmode").value, transport_incl: $("q-tincl").value,
+        tc: tcRead(), tc_close: { greet: String(close.greet || "").trim(), sign: String(close.sign || "").trim(), foot: String(close.foot || "").trim() }, delivery_weeks: wkVal(), transport_mode: $("q-tmode").value, transport_incl: $("q-tincl").value,
         lines: lines.filter(function (x) { return x.code || M.num(x.cost); }).map(function (x) { return { code: x.code || "", title: String(x.title || "").trim(), description: String(x.description || "").replace(/\s+$/, ""), hsn: String(x.hsn || "").trim(), unit: String(x.unit || "").trim() || "NOS", qty: M.num(x.qty) || 1, cost: mode === "single" ? 0 : M.num(x.cost) }; }) };
       if (mode === "single") {
         if (!o.lines.length) throw new Error("Add at least one Microhub code.");
@@ -966,7 +1004,8 @@
       ["model", "cavities"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose the " + { model: "model number", cavities: "cavities" }[k] + "."); });
       if (o.tp_top == null && o.tp_bottom == null && o.tp_side == null) throw new Error("Tick where the test points are (top / bottom / side).");
       if (!o.wiring) throw new Error("Choose the wiring.");
-      if (!o.delivery_weeks) throw new Error("Enter the delivery time in weeks (terms & conditions).");
+      if (!$("q-wk1").value.trim()) { $("q-wk1").focus(); throw new Error("Enter the delivery time in weeks (terms & conditions)."); }
+      if ($("q-wk2").value.trim() && +$("q-wk2").value < +$("q-wk1").value) { $("q-wk2").focus(); throw new Error("Delivery: the second number of weeks must not be smaller than the first."); }
       if (!o.transport_mode || o.transport_mode === ADD) throw new Error("Choose the mode of transport (terms & conditions).");
       if (o.tc.some(function (r) { return !r.label; })) throw new Error("Every term needs a heading (or remove the empty one).");
       if (o.high_amp && !o.high_amp_pins.length) throw new Error("Enter the high ampere pins (ampere and number of pins).");
@@ -1156,15 +1195,15 @@
         ls.forEach(function (x, i) { doc.text(LX + 6 + (x.ind ? 12 : 0), y0 + i * 11.5, x.t, { size: 8.5, color: K }); if (x.b) doc.text(LX + 8, y0 + i * 11.5, "\u2022", { size: 8.5, color: K }); });
         ty += rh;
       });
-      if (ty + 130 > doc.h - 20) start(true);
-      ty += 22;
-      doc.text(doc.w / 2, ty, "Assuring you for Best Service and Quality", { size: 11, bold: true, color: K, align: "center" });
-      ty += 34;
-      ["MICROHUB,", "88-66-88-22-99", "99-04-35-38-30"].forEach(function (t, i) { doc.text(R - 6, ty + i * 15, t, { size: 10.5, bold: true, color: K, align: "right" }); });
-      ty += 60;
-      doc.text(doc.w / 2, ty, COMPANY.web, { size: 8.5, color: "#1F4E9C", align: "center" });
-      doc.text(doc.w / 2, ty + 12, "E-mail : " + COMPANY.email + " , Tel. : 9904353830", { size: 8.5, color: K, align: "center" });
-      doc.text(doc.w / 2, ty + 24, "Address : " + COMPANY.address, { size: 8.5, color: K, align: "center" });
+      // closing: greeting, two empty lines, signature (right); footer pinned to the bottom of the page
+      var cl = q.tc_close ? Object.assign({}, CLOSE_FALLBACK, q.tc_close) : closeDefault(), lines = function (t) { return String(t || "").split(/\n/).map(function (x) { return x.trim(); }).filter(Boolean); };
+      var sg = lines(cl.sign), ft = lines(cl.foot), fh = ft.length * 12, fy = doc.h - 30 - fh;
+      if (ty + 22 + 2 * 15 + 15 + sg.length * 15 + 20 > fy) start(true);
+      ty += 26;
+      if (String(cl.greet || "").trim()) doc.text(doc.w / 2, ty, String(cl.greet).trim(), { size: 11, bold: true, color: K, align: "center" });
+      ty += 15 * 3;
+      sg.forEach(function (t, i) { doc.text(R - 6, ty + i * 15, t, { size: 10.5, bold: true, color: K, align: "right" }); });
+      ft.forEach(function (t, i) { doc.text(doc.w / 2, fy + 9 + i * 12, t, { size: 8.5, color: /^www\.|^https?:/i.test(t) ? "#1F4E9C" : K, align: "center" }); });
     }
     header();
     var PW = X.hsn - X.prod - 10, LH = 12.4;
@@ -1582,6 +1621,10 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R9.5", date: "2026-12-20", items: [
+      "T&C last page: closing line, two empty lines, then For MICROHUB and the mobile numbers (no dashes); address footer moved to the bottom of the page; closing & footer editable (✎) and part of the default set",
+      "Delivery is entered as [ ] to [ ] weeks – empty on a new quotation and compulsory; 1 week / 2 to 3 weeks printed correctly",
+      "Terms & conditions show as printed text with a small ✎ per block, so they are not edited by mistake"] },
     { v: "R9.4", date: "2026-12-20", items: [
       "Code descriptions from the Microhub quotation details file loaded into the code master (34 codes, incl. new MH9791–MH9793 ATS series)",
       "📘 Code master in the CRM header: search, add a new code, edit product name / HSN / description, hide or show a code",
