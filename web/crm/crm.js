@@ -661,8 +661,9 @@
       '<h3>4. Wiring</h3><div class="fgrid"><div><label for="q-wiring">Wiring</label><select id="q-wiring"><option value="">Select…</option><option>Wired</option><option>Open wires</option><option>No wiring</option></select><div class="hint" id="q-wire-hint"></div></div></div>' +
       '<h3>5. High ampere pogo pins</h3><div class="fgrid"><div><label for="q-high_amp">High ampere pins?</label><select id="q-high_amp"><option value="no">No</option><option value="yes">Yes</option></select></div></div>' +
         '<div id="q-pins"></div>' +
-      '<h3>6. Mechanical add-ons</h3><div id="q-mech"></div>' +
-      '<h3>7. Electrical add-ons</h3><div id="q-elec"></div>' +
+      '<div class="qinternal"><b>Internal only:</b> mechanical and electrical add-ons are for our own costing – they are not printed on the quotation and not in the quotation total.</div>' +
+      '<h3>6. Mechanical add-ons <span class="hint">(internal)</span></h3><div id="q-mech"></div>' +
+      '<h3>7. Electrical add-ons <span class="hint">(internal)</span></h3><div id="q-elec"></div>' +
       '<h3>8. Microhub codes' + '<span id="q-h8"></span></h3><div id="q-lines"></div>' +
       '<div id="q-single"></div>' +
       '<div class="qgrand" id="q-sum"></div>' +
@@ -751,7 +752,7 @@
     var drawSum = function () {
       if (mode === "single") { $("q-sum").innerHTML = '<span class="qsum-parts">Single-line: qty <b>' + esc(single.qty || 0) + "</b> × unit cost <b>" + money(single.rate || 0) + '</b></span><span>Grand total</span><b id="q-grand">' + money(singleTotal()) + "</b>"; return; }
       var c = total(), m = lineSum(mech), e = lineSum(elec);
-      $("q-sum").innerHTML = '<span class="qsum-parts">Mechanical <b>' + money(m) + "</b> + Electrical <b>" + money(e) + "</b> + Microhub codes <b>" + money(c) + '</b></span><span>Grand total</span><b id="q-grand">' + money(c + m + e) + "</b>";
+      $("q-sum").innerHTML = '<span class="qsum-parts">Quotation = Microhub codes only' + (m || e ? ' · internal add-ons (not quoted): mechanical <b>' + money(m) + "</b>, electrical <b>" + money(e) + "</b>" : "") + '</span><span>Quotation total</span><b id="q-grand">' + money(c) + "</b>";
     };
     var addonTable = function (host, arr, what) {
       var draw = function () {
@@ -930,18 +931,13 @@
       var t = x.title != null ? x.title : x.description, d = x.title != null ? x.description : codeInfo(x.code).desc;
       return { code: x.code, title: (x.code ? x.code + ": " : "") + (t || codeInfo(x.code).title || ""), points: descPoints(d), hsn: x.hsn != null ? x.hsn : codeInfo(x.code).hsn, unit: x.unit || "NOS", qty: M.num(x.qty) || 1, rate: M.num(x.cost) };
     });
-    var mL = (q.mech_lines || []).length ? q.mech_lines : q.mech_addons ? [{ description: q.mech_addons, qty: 1, cost: 0 }] : [];
-    var eL = (q.elec_lines || []).length ? q.elec_lines : q.elec_addons ? [{ description: q.elec_addons, qty: 1, cost: 0 }] : [];
+    // mechanical / electrical add-ons are internal only – never printed on the quotation
     if (q.line_mode === "single") {
       var pts = spec.slice();
       codeLines.forEach(function (c) { pts.push({ head: c.title }); c.points.forEach(function (p) { pts.push(p); }); });
-      mL.forEach(function (x) { pts.push("Mechanical add-on : " + x.description + (M.num(x.qty) > 1 ? " (" + x.qty + " nos)" : "")); });
-      eL.forEach(function (x) { pts.push("Electrical add-on : " + x.description + (M.num(x.qty) > 1 ? " (" + x.qty + " nos)" : "")); });
       items.push({ title: q.single_title || (codeLines[0] && codeLines[0].title) || "PCB Test Fixture", points: pts, hsn: q.single_hsn || (codeLines[0] && codeLines[0].hsn) || "", unit: q.single_unit || "NOS", qty: M.num(q.single_qty) || 1, rate: M.num(q.single_rate) });
     } else {
-      // mechanical, electrical add-ons, then the Microhub codes (fixture details under the first code)
-      mL.forEach(function (x) { items.push({ title: "Mechanical add-on: " + x.description, points: [], hsn: "", unit: "NOS", qty: M.num(x.qty) || 1, rate: M.num(x.cost) }); });
-      eL.forEach(function (x) { items.push({ title: "Electrical add-on: " + x.description, points: [], hsn: "", unit: "NOS", qty: M.num(x.qty) || 1, rate: M.num(x.cost) }); });
+      // only the Microhub codes (fixture details under the first code)
       codeLines.forEach(function (c, i) { items.push({ title: c.title, points: (i === 0 ? spec : []).concat(c.points), hsn: c.hsn, unit: c.unit, qty: c.qty, rate: c.rate }); });
     }
     items.forEach(function (it) { it.amount = M.r2(it.qty * it.rate); });
@@ -963,7 +959,7 @@
     var gst = l.gst_number || c.gst_number || "URP";
     var qd = q.quote_date || String(q.created_at || M.today()).slice(0, 10);
     var dstr = qd.slice(8, 10) + "/" + qd.slice(5, 7) + "/" + qd.slice(0, 4);
-    var items = quoteItems(q), grand = M.num(q.total) || items.reduce(function (s, it) { return s + it.amount; }, 0);
+    var items = quoteItems(q), grand = M.r2(items.reduce(function (s, it) { return s + it.amount; }, 0));
     var words = numWords(grand, usd);
     var terms = "Payments Terms : " + (q.payment_terms || DEFAULT_TERMS);  // as on the Microhub format
     var addrW = [];
@@ -1432,6 +1428,8 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R9.1", date: "2026-12-20", items: [
+      "Mechanical and electrical add-ons are internal only: never printed on the quotation and not part of the quotation total – the quotation has only Microhub codes"] },
     { v: "R9.0", date: "2026-12-20", items: [
       "Quotation PDF in the Microhub quotation format: header with logo, address, GSTIN, Quot. No. and date; M/s block with customer address and GSTIN; Sr / Product / HSN / Qty / Unit / Rate / Amount with • points; runs over as many pages as needed; Sub Total, Bill Amount in words and Total",
       "New quotation asks: multi-line items (each code priced) or single-line item (one qty × one unit cost)",

@@ -126,3 +126,6 @@ create policy crm_products_delete on public.crm_products for delete to authentic
 -- crm_people (qcode): title, hsn, unit, long_desc (MH1792 / MH8791 seeded from quotation SQ/560/26-27);
 -- crm_quotations: line_mode ('multi'|'single'), single_title/hsn/unit/qty/rate, payment_terms, quote_date, copied_from;
 -- pm_settings.quote_suffix ("{FY}" -> financial year, e.g. /26-27); internal.fin_year(); single-line total = qty x rate.
+
+-- R9.1: quotation total = Microhub codes only. Mechanical/electrical add-ons are internal
+-- costing (mech_total / elec_total) and are never printed or added to crm_quotations.total.
