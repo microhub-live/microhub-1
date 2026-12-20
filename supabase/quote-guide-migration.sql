@@ -129,3 +129,8 @@ create policy crm_products_delete on public.crm_products for delete to authentic
 
 -- R9.1: quotation total = Microhub codes only. Mechanical/electrical add-ons are internal
 -- costing (mech_total / elec_total) and are never printed or added to crm_quotations.total.
+
+-- R9.3 Terms & Conditions (applied as migration quote_terms_conditions):
+--   crm_people.kind also allows 'tc' (default T&C set: name = heading, long_desc = text, sort) and 'tmode' (modes of transport)
+--   crm_quotations: tc jsonb [{label,text}], delivery_weeks, transport_mode, transport_incl ('Included' / 'Not included')
+--   variables in the text: {payment} {weeks} {mode} {transport}

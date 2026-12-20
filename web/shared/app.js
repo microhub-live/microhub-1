@@ -454,8 +454,12 @@
   // JPEG image (bytes from a canvas JPEG); x, y = top-left in points
   PDFDoc.prototype.image = function (bytes, pw, ph, x, y, w, h) {
     this.imgs = this.imgs || [];
-    var name = "Im" + (this.imgs.length + 1);
-    this.imgs.push({ name: name, bytes: bytes, w: pw, h: ph, page: this.pages.indexOf(this.page) });
+    var pi = this.pages.indexOf(this.page);
+    // the same picture on many pages (logo, watermark) is stored once
+    var im = this.imgs.filter(function (x) { return x.bytes === bytes; })[0];
+    if (!im) { im = { name: "Im" + (this.imgs.length + 1), bytes: bytes, w: pw, h: ph, pages: [] }; this.imgs.push(im); }
+    if (im.pages.indexOf(pi) < 0) im.pages.push(pi);
+    var name = im.name;
     this.page.push("q " + w.toFixed(2) + " 0 0 " + h.toFixed(2) + " " + x.toFixed(2) + " " + (this.h - y - h).toFixed(2) + " cm /" + name + " Do Q");
   };
   PDFDoc.prototype.wrap = function (text, size, max, bold) {
@@ -480,7 +484,7 @@
     objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>");
     this.pages.forEach(function (p, i) {
       var content = p.join("\n");
-      var xo = imgs.map(function (im, k) { return im.page === i ? "/" + im.name + " " + (imgBase + k) + " 0 R" : ""; }).join(" ").trim();
+      var xo = imgs.map(function (im, k) { return im.pages.indexOf(i) >= 0 ? "/" + im.name + " " + (imgBase + k) + " 0 R" : ""; }).join(" ").trim();
       objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + self.w + " " + self.h + "] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >>" + (xo ? " /XObject << " + xo + " >>" : "") + " >> /Contents " + (P0 + 1 + i * 2) + " 0 R >>");
       objs.push("<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream");
     });
