@@ -639,29 +639,52 @@
     }).catch(function (e) { M.toast(M.msg(e), true); });
   }
   // edit titles, HSN, units and descriptions of the Microhub codes
+  // Microhub code master: one place to keep every code's quotation text (product name, HSN / SAC, description points)
   function codeMasterModal(after, focus) {
     loadPeople().then(function () {
-      var codes = people.filter(function (x) { return x.kind === "qcode" && x.active; }).sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name); });
-      var cur = focus || (codes[0] && codes[0].name);
+      var edit = canEditPeople(), cur = focus || null, isNew = false, query = "";
+      var all = function () { return people.filter(function (x) { return x.kind === "qcode"; }).sort(function (a, b) { return (b.active ? 1 : 0) - (a.active ? 1 : 0) || (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name); }); };
+      if (!cur) cur = (all()[0] || {}).name || null;
       var draw = function () {
-        var c = codes.filter(function (x) { return x.name === cur; })[0] || {};
-        var info = codeInfo(cur);
-        M.openModal('<h2>Microhub codes – quotation text</h2><div class="sub">What is printed for each code: product name, HSN / SAC and the description points. Each line of the description becomes one • point.</div>' +
-          '<div class="cmgrid"><div class="cmlist">' + codes.map(function (x) { return '<button class="' + (x.name === cur ? "on" : "") + '" data-c="' + esc(x.name) + '"><b>' + esc(x.name) + "</b><span>" + esc(x.title || x.detail || "") + "</span>" + (x.long_desc ? "" : '<i>no description yet</i>') + "</button>"; }).join("") + "</div>" +
-          '<div class="cmedit"><h3>' + esc(cur || "") + '</h3><label>Product name (printed after the code)</label><input id="cm-title" value="' + esc(info.title) + '">' +
+        var codes = all(), c = isNew ? {} : (codes.filter(function (x) { return x.name === cur; })[0] || {});
+        var info = { title: c.title || "", hsn: c.hsn || "", desc: c.long_desc || "" };
+        var q = query.toLowerCase();
+        var shown = codes.filter(function (x) { return !q || (x.name + " " + (x.title || "") + " " + (x.detail || "")).toLowerCase().indexOf(q) >= 0; });
+        M.openModal('<h2>Microhub code master</h2><div class="sub">The text saved here comes into a quotation as soon as the code is chosen. You can still change it in the quotation for that customer only.</div>' +
+          '<div class="cmgrid"><div><div class="bar" style="margin:0 0 6px"><input type="search" id="cm-q" placeholder="Search code or name" value="' + esc(query) + '" style="flex:1">' + (edit ? '<button class="btn sm pri" id="cm-new">＋ New code</button>' : "") + "</div>" +
+          '<div class="cmlist">' + shown.map(function (x) {
+            return '<button class="' + (!isNew && x.name === cur ? "on" : "") + (x.active ? "" : " off") + '" data-c="' + esc(x.name) + '"><b>' + esc(x.name) + (x.active ? "" : " · hidden") + "</b><span>" + esc(x.title || x.detail || "") + "</span>" + (x.long_desc ? "" : "<i>no description yet</i>") + "</button>";
+          }).join("") + (shown.length ? "" : '<div class="hint">No code matches.</div>') + "</div></div>" +
+          '<div class="cmedit">' + (isNew ? '<h3>New code</h3><label>Code <span class="req">*</span></label><input id="cm-code" placeholder="e.g. MH9794" style="text-transform:uppercase">' : "<h3>" + esc(cur || "") + (c.active === false ? ' <span class="hint">(hidden from the code list)</span>' : "") + "</h3>") +
+          '<label>Short note in the code list</label><input id="cm-detail" value="' + esc(c.detail || "") + '" placeholder="e.g. Manual fixture – top or bottom side pogo pins">' +
+          '<label>Product name (printed after the code)</label><input id="cm-title" value="' + esc(info.title) + '" placeholder="' + esc(c.detail ? String(c.detail).split(" – ")[0] : "") + '">' +
           '<label>HSN / SAC code</label><input id="cm-hsn" value="' + esc(info.hsn) + '">' +
-          '<label>Description – one point per line</label><textarea id="cm-desc" rows="14">' + esc(info.desc) + "</textarea>" +
-          '<div class="err" id="cm-err"></div></div></div><div class="foot"><button class="btn" id="cm-close">← Back to quotation</button>' + (canEditPeople() ? '<button class="btn pri" id="cm-save">Save ' + esc(cur || "") + "</button>" : "") + "</div>", { wide: true, noFocus: true });
-        document.querySelectorAll(".cmlist button").forEach(function (b) { b.onclick = function () { cur = b.dataset.c; draw(); }; });
+          '<label>Description – one point per line</label><div class="hint">Each line is printed as one • point. Start a line with <b>##</b> for a bold sub-heading, e.g. <b>## Mechanical</b>.</div><textarea id="cm-desc" rows="16">' + esc(info.desc) + "</textarea>" +
+          '<div class="err" id="cm-err"></div></div></div><div class="foot"><button class="btn" id="cm-close">' + (after ? "← Back to quotation" : "Close") + "</button>" +
+          (edit && !isNew && c.id ? '<button class="btn" id="cm-hide">' + (c.active === false ? "Show in the code list" : "Hide from the code list") + "</button>" : "") +
+          (edit && (isNew || c.id) ? '<button class="btn pri" id="cm-save">' + (isNew ? "Add code" : "Save " + esc(cur || "")) + "</button>" : "") + "</div>", { wide: true, noFocus: true });
+        document.querySelectorAll(".cmlist button").forEach(function (b) { b.onclick = function () { cur = b.dataset.c; isNew = false; draw(); }; });
+        $("cm-q").oninput = function () { query = this.value; var pos = this.selectionStart; draw(); var e = $("cm-q"); e.focus(); e.setSelectionRange(pos, pos); };
+        if ($("cm-new")) $("cm-new").onclick = function () { isNew = true; draw(); $("cm-code").focus(); };
         $("cm-close").onclick = function () { if (after) after(); else M.closeModal(); };
-        if (!canEditPeople()) document.querySelectorAll(".cmedit input, .cmedit textarea").forEach(function (x) { x.disabled = true; });
-        if ($("cm-save")) $("cm-save").onclick = function () {
+        if (!edit) document.querySelectorAll(".cmedit input, .cmedit textarea").forEach(function (x) { x.disabled = true; });
+        if ($("cm-hide")) $("cm-hide").onclick = function () {
           var b = this; b.disabled = true;
-          var o = { title: $("cm-title").value.trim() || null, hsn: $("cm-hsn").value.trim() || null, long_desc: $("cm-desc").value.replace(/\s+$/, "") || null };
-          M.update("crm_people", c.id, o).then(loadPeople).then(function () {
-            codes = people.filter(function (x) { return x.kind === "qcode" && x.active; }).sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name); });
-            M.toast(cur + " saved."); draw();
-          }).catch(function (e) { $("cm-err").textContent = M.msg(e); b.disabled = false; });
+          M.update("crm_people", c.id, { active: c.active === false }).then(loadPeople).then(function () { M.toast(cur + (c.active === false ? " is back in the code list." : " is hidden from the code list.")); draw(); })
+            .catch(function (e) { $("cm-err").textContent = M.msg(e); b.disabled = false; });
+        };
+        if ($("cm-save")) $("cm-save").onclick = function () {
+          var b = this, o = { detail: $("cm-detail").value.trim() || null, title: $("cm-title").value.trim() || null, hsn: $("cm-hsn").value.trim() || null, long_desc: $("cm-desc").value.replace(/\s+$/, "") || null };
+          var job;
+          if (isNew) {
+            var code = $("cm-code").value.trim().toUpperCase().replace(/\s+/g, "");
+            if (!code) { $("cm-err").textContent = "Enter the code."; return; }
+            if (all().some(function (x) { return x.name.toUpperCase() === code; })) { $("cm-err").textContent = code + " is already in the list – pick it on the left to change it."; return; }
+            var mx = all().reduce(function (m, x) { return Math.max(m, x.sort || 0); }, 0);
+            job = M.sb.from("crm_people").insert(Object.assign({ kind: "qcode", name: code, active: true, sort: mx + 1 }, o)).then(function (r) { if (r.error) throw r.error; cur = code; isNew = false; });
+          } else job = M.update("crm_people", c.id, o);
+          b.disabled = true;
+          job.then(loadPeople).then(function () { M.toast(cur + " saved."); draw(); }).catch(function (e) { $("cm-err").textContent = M.msg(e); b.disabled = false; });
         };
       };
       draw();
@@ -832,11 +855,12 @@
           '<div class="qc-rate"><label>Rate (' + curSym(cur) + ')</label><input type="number" min="0" step="any" data-l="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '"></div>' +
           '<div class="qc-amt"><label>Amount</label><div id="q-lt-' + i + '">' + money((M.num(x.qty) || 0) * M.num(x.cost)) + "</div></div>") +
           (ro ? "" : '<button class="btn sm qc-del" data-ldel="' + i + '" title="Remove this code">×</button>') + "</div>" +
-          '<label>Description – one point per line (filled from the code, change it here for this quotation)' + (i === 0 ? ' · the fixture details (model, type, PCB size…) are printed above these points' : "") + '</label>' +
+          '<div class="qc-dh"><label>Description – one point per line, ## for a sub-heading (filled from the code master, change it here for this quotation)' + (i === 0 ? ' · the fixture details (model, type, PCB size…) are printed above these points' : "") + '</label>' +
+          (ro ? "" : '<button type="button" class="btn sm" data-lmaster="' + i + '" title="Take the product name, HSN and description from the code master again">↻ Master text</button>') + "</div>" +
           '<textarea rows="' + Math.min(12, Math.max(3, String(x.description || "").split("\n").length + 1)) + '" data-l="' + i + '" data-k="description">' + esc(x.description || "") + "</textarea></div>";
       }).join("") + "</div>" +
         (sg ? "" : '<div class="qcodes-tot">Microhub codes total <b id="q-total">' + money(total()) + "</b></div>") +
-        (ro ? "" : '<button class="btn sm" id="q-line-add">+ Add code</button> <button class="btn sm" id="q-codemaster">✎ Code descriptions (master)</button>');
+        (ro ? "" : '<button class="btn sm" id="q-line-add">+ Add code</button> <button class="btn sm" id="q-codemaster">✎ Code master</button>');
       lines.forEach(function (x, i) {
         var s0 = $("q-lines").querySelector('select[data-l="' + i + '"]'); s0.id = "q-code-" + i;
         wireList("q-", "code-" + i, "qcode", x.code || null, null);
@@ -862,6 +886,13 @@
         $("q-total").textContent = money(total()); drawSum();
       };
       $("q-lines").onclick = function (e) {
+        var mt = e.target.closest("button[data-lmaster]");
+        if (mt) {
+          var k = +mt.dataset.lmaster; if (!lines[k].code || lines[k].code === ADD) { M.toast("Choose the code first.", true); return; }
+          var inf = codeInfo(lines[k].code);
+          if (lines[k].description && lines[k].description !== inf.desc && !window.confirm("Replace the text of " + lines[k].code + " in this quotation with the code master text?")) return;
+          lines[k].title = inf.title; lines[k].hsn = inf.hsn; lines[k].description = inf.desc; drawLines(); if (mode === "single") drawSingle(); return;
+        }
         var d = e.target.closest("button[data-ldel]"); if (d) { lines.splice(+d.dataset.ldel, 1); if (!lines.length) lines.push(EMPTY()); drawLines(); drawSum(); }
         if (e.target.id === "q-line-add") { lines.push(EMPTY()); drawLines(); }
         if (e.target.id === "q-codemaster") { var snap = readLoose(); codeMasterModal(function () { quoteForm(l, Object.assign({}, q, snap)); }, (lines.filter(function (x) { return x.code; })[0] || {}).code); }
@@ -1004,7 +1035,12 @@
       ["Max. component height", q.max_comp_height != null ? q.max_comp_height + " mm" : "NA"]]
       .filter(function (x) { return x[1] != null && x[1] !== ""; }).map(function (x) { return x[0] + " : " + x[1]; });
   }
-  function descPoints(t) { return String(t || "").split(/\n+/).map(function (x) { return x.replace(/^\s*[•\-\*·]\s*/, "").trim(); }).filter(Boolean); }
+  function descPoints(t) {
+    return String(t || "").split(/\n+/).map(function (x) {
+      var h = x.match(/^\s*##\s*(.+)$/); if (h) return { head: h[1].trim() };
+      return x.replace(/^\s*[•\-\*·]\s*/, "").trim();
+    }).filter(function (x) { return typeof x === "object" ? x.head : x; });
+  }
   // rows of the quotation table
   function quoteItems(q) {
     var spec = fixtureBullets(q), items = [];
@@ -1546,6 +1582,11 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R9.4", date: "2026-12-20", items: [
+      "Code descriptions from the Microhub quotation details file loaded into the code master (34 codes, incl. new MH9791–MH9793 ATS series)",
+      "📘 Code master in the CRM header: search, add a new code, edit product name / HSN / description, hide or show a code",
+      "Description lines starting with ## are printed as bold sub-headings (Mechanical, Electrical…)",
+      "↻ Master text on every code in the quotation takes the latest code master text again"] },
     { v: "R9.3", date: "2026-12-20", items: [
       "Terms & Conditions page at the end of every quotation (Microhub T&C format): payment terms, delivery weeks, mode of transport and transportation included / not included chosen in the quotation; every block editable per quotation; default set editable (Save as default set)",
       "Light Microhub watermark in the middle of every quotation page"] },
@@ -1661,6 +1702,8 @@
     if (document.getElementById("crm-ver")) return;
     h.insertAdjacentHTML("afterend", '<button class="ver-btn" id="crm-ver" title="Revision history – what changed">' + esc(VERSION) + "</button>");
     $("crm-ver").onclick = versionModal;
+    var hr = document.querySelector(".app-head .r");
+    if (hr) { hr.insertAdjacentHTML("afterbegin", '<button class="btn sm" id="crm-codes" title="Microhub codes – product name, HSN and description used in quotations">📘 Code master</button>'); $("crm-codes").onclick = function () { codeMasterModal(null); }; }
     if (canMaster()) {
       var r = document.querySelector(".app-head .r");
       if (r) { r.insertAdjacentHTML("afterbegin", '<button class="btn sm" id="crm-master" title="Download all CRM data as one Excel file">⬇ CRM master file</button>'); $("crm-master").onclick = function () { masterFile(this); }; }
