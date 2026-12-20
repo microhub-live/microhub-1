@@ -4,6 +4,12 @@
   var ADD = "__add__";
   var P = { projects: [], updates: [], team: [], lists: [], settings: null, customers: [] };
   var LEGACY = "__legacy__";
+  // "{FY}" in the quotation suffix -> financial year (April to March), e.g. 26-27
+  function fy(suffix) {
+    var d = new Date(), y = d.getFullYear() % 100, st = d.getMonth() >= 3 ? y : y - 1;
+    var f = String(st).padStart(2, "0") + "-" + String((st + 1) % 100).padStart(2, "0");
+    return String(suffix || "").replace(/\{FY\}/g, f);
+  }
   var PRIO = ["Normal", "High", "Urgent"], PRIO_KIND = { Normal: "", High: "warn", Urgent: "bad" };
 
   function loadAll() {
@@ -401,15 +407,16 @@
       var prev = function (pre, n, pad) { return esc(pre + String(n).padStart(+pad || 1, "0")); };
       el.innerHTML = '<div class="card"><h3>Numbering series</h3><p class="hint" style="margin-top:0">Project codes are given when a PO is entered against a quotation in Sales CRM (or when a project is added here). Set the number the series should continue from.</p>' +
         '<div class="fgrid"><div><label>Project code prefix</label><input id="s-pp" value="' + esc(s.project_prefix || "MH") + '"></div><div><label>Next project number</label><input type="number" min="1" id="s-pn" value="' + (s.project_next || 1) + '"></div><div><label>Digits</label><input type="number" min="1" max="8" id="s-pd" value="' + (s.project_pad || 4) + '"></div>' +
-        '<div><label>Quotation prefix</label><input id="s-qp" value="' + esc(s.quote_prefix || "QT-") + '"></div><div><label>Next quotation number</label><input type="number" min="1" id="s-qn" value="' + (s.quote_next || 1) + '"></div><div><label>Digits</label><input type="number" min="1" max="8" id="s-qd" value="' + (s.quote_pad || 4) + '"></div></div>' +
-        '<p>Next project code: <b id="s-pv">' + prev(s.project_prefix, s.project_next, s.project_pad) + '</b> · next quotation: <b id="s-qv">' + prev(s.quote_prefix, s.quote_next, s.quote_pad) + "</b></p>" +
+        '<div><label>Quotation prefix</label><input id="s-qp" value="' + esc(s.quote_prefix || "QT-") + '"></div><div><label>Next quotation number</label><input type="number" min="1" id="s-qn" value="' + (s.quote_next || 1) + '"></div><div><label>Digits</label><input type="number" min="1" max="8" id="s-qd" value="' + (s.quote_pad || 4) + '"></div>' +
+        '<div><label>Quotation suffix <span class="hint">({FY} = financial year)</span></label><input id="s-qs" placeholder="e.g. /{FY}" value="' + esc(s.quote_suffix || "") + '"></div></div>' +
+        '<p>Next project code: <b id="s-pv">' + prev(s.project_prefix, s.project_next, s.project_pad) + '</b> · next quotation: <b id="s-qv">' + prev(s.quote_prefix, s.quote_next, s.quote_pad) + fy(s.quote_suffix) + "</b></p>" +
         '<div class="err" id="s-err"></div>' + (admin ? '<div class="foot"><button class="btn pri" id="s-save">Save series</button></div>' : '<p class="hint">Only an admin can change the series.</p>') + "</div>" +
         '<div class="grid gap"><div class="card"><h3>Project status steps</h3><div id="s-status"></div></div><div class="card"><h3>Work types (for daily updates)</h3><div id="s-work"></div></div><div class="card"><h3>Team roles</h3><div id="s-role"></div></div></div>';
-      var upd = function () { $("s-pv").textContent = $("s-pp").value + String($("s-pn").value).padStart(+$("s-pd").value || 1, "0"); $("s-qv").textContent = $("s-qp").value + String($("s-qn").value).padStart(+$("s-qd").value || 1, "0"); };
-      ["s-pp", "s-pn", "s-pd", "s-qp", "s-qn", "s-qd"].forEach(function (id) { $(id).oninput = upd; if (!admin) $(id).disabled = true; });
+      var upd = function () { $("s-pv").textContent = $("s-pp").value + String($("s-pn").value).padStart(+$("s-pd").value || 1, "0"); $("s-qv").textContent = $("s-qp").value + String($("s-qn").value).padStart(+$("s-qd").value || 1, "0") + fy($("s-qs").value); };
+      ["s-pp", "s-pn", "s-pd", "s-qp", "s-qn", "s-qd", "s-qs"].forEach(function (id) { $(id).oninput = upd; if (!admin) $(id).disabled = true; });
       if ($("s-save")) $("s-save").onclick = function () {
         var o = { project_prefix: $("s-pp").value.trim(), project_next: Math.max(1, Math.round(+$("s-pn").value)), project_pad: Math.min(8, Math.max(1, Math.round(+$("s-pd").value))),
-          quote_prefix: $("s-qp").value.trim(), quote_next: Math.max(1, Math.round(+$("s-qn").value)), quote_pad: Math.min(8, Math.max(1, Math.round(+$("s-qd").value))), updated_by: A.me.email, updated_at: new Date().toISOString() };
+          quote_prefix: $("s-qp").value.trim(), quote_next: Math.max(1, Math.round(+$("s-qn").value)), quote_pad: Math.min(8, Math.max(1, Math.round(+$("s-qd").value))), quote_suffix: $("s-qs").value.trim(), updated_by: A.me.email, updated_at: new Date().toISOString() };
         if (!o.project_prefix) { $("s-err").textContent = "Enter the project prefix."; return; }
         M.sb.from("pm_settings").update(o).eq("id", 1).select().then(function (r) {
           if (r.error) throw r.error; if (!r.data || !r.data.length) throw new Error("Only an admin can change the series.");
