@@ -409,7 +409,7 @@
   var HELV = [278,278,355,556,556,889,667,191,333,333,389,584,278,333,278,278,556,556,556,556,556,556,556,556,556,556,278,278,584,584,584,556,1015,667,667,722,722,667,611,778,722,278,500,667,556,833,722,778,667,778,722,667,611,722,667,944,667,667,611,278,278,278,469,556,333,556,556,500,556,556,278,556,556,222,222,500,222,833,556,556,556,556,333,500,278,556,500,722,500,500,500,334,260,334,584];
   function pdfSafe(s) {
     return String(s == null ? "" : s).replace(/₹/g, "Rs.").replace(/[–—]/g, "-").replace(/[‘’]/g, "'")
-      .replace(/[“”]/g, '"').replace(/…/g, "...").replace(/[\r\n\t]+/g, " ").replace(/[^\x20-\x7E\xA0-\xFF]/g, "?");
+      .replace(/[“”]/g, '"').replace(/…/g, "...").replace(/[•·]/g, "\x95").replace(/[\r\n\t]+/g, " ").replace(/[^\x20-\x7E\x95\xA0-\xFF]/g, "?");
   }
   function PDFDoc(opt) {
     opt = opt || {};
@@ -424,7 +424,7 @@
   };
   PDFDoc.prototype.width = function (s, size, bold) {
     s = pdfSafe(s); var w = 0;
-    for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); w += (c >= 32 && c <= 126) ? HELV[c - 32] : 556; }
+    for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); w += (c >= 32 && c <= 126) ? HELV[c - 32] : c === 0x95 ? 350 : 556; }
     return w * (size || 10) / 1000 * (bold ? 1.07 : 1);
   };
   PDFDoc.prototype.fit = function (s, size, bold, max) {
@@ -439,7 +439,7 @@
     var w = this.width(s, size, o.bold);
     if (o.align === "right") x -= w; else if (o.align === "center") x -= w / 2;
     var e = s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
-    this.page.push("BT /" + (o.bold ? "F2" : "F1") + " " + size + " Tf " + this.rgb(o.color) + " rg " + x.toFixed(2) + " " + (this.h - y).toFixed(2) + " Td (" + e + ") Tj ET");
+    this.page.push("BT /" + (o.bold ? "F2" : o.italic ? "F3" : "F1") + " " + size + " Tf " + this.rgb(o.color) + " rg " + x.toFixed(2) + " " + (this.h - y).toFixed(2) + " Td (" + e + ") Tj ET");
     return w;
   };
   PDFDoc.prototype.line = function (x1, y1, x2, y2, o) {
@@ -471,16 +471,17 @@
     return out;
   };
   PDFDoc.prototype.blob = function () {
-    var objs = [], self = this, imgs = this.imgs || [], imgBase = 5 + this.pages.length * 2;
+    var objs = [], self = this, imgs = this.imgs || [], P0 = 6, imgBase = P0 + this.pages.length * 2;
     objs.push("<< /Type /Catalog /Pages 2 0 R >>");
-    var kids = this.pages.map(function (p, i) { return (5 + i * 2) + " 0 R"; }).join(" ");
+    var kids = this.pages.map(function (p, i) { return (P0 + i * 2) + " 0 R"; }).join(" ");
     objs.push("<< /Type /Pages /Kids [" + kids + "] /Count " + this.pages.length + " >>");
     objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
     objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>");
+    objs.push("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Oblique /Encoding /WinAnsiEncoding >>");
     this.pages.forEach(function (p, i) {
       var content = p.join("\n");
       var xo = imgs.map(function (im, k) { return im.page === i ? "/" + im.name + " " + (imgBase + k) + " 0 R" : ""; }).join(" ").trim();
-      objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + self.w + " " + self.h + "] /Resources << /Font << /F1 3 0 R /F2 4 0 R >>" + (xo ? " /XObject << " + xo + " >>" : "") + " >> /Contents " + (6 + i * 2) + " 0 R >>");
+      objs.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + self.w + " " + self.h + "] /Resources << /Font << /F1 3 0 R /F2 4 0 R /F3 5 0 R >>" + (xo ? " /XObject << " + xo + " >>" : "") + " >> /Contents " + (P0 + 1 + i * 2) + " 0 R >>");
       objs.push("<< /Length " + content.length + " >>\nstream\n" + content + "\nendstream");
     });
     imgs.forEach(function (im) {

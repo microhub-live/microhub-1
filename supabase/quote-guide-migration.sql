@@ -121,3 +121,8 @@ create policy crm_products_delete on public.crm_products for delete to authentic
 -- (later) applied as migration "quote_currency_gst_address":
 -- crm_quotations.currency ('INR' | 'USD'), pm_projects.po_currency, crm_leads.gst_number, crm_leads.address;
 -- crm_quote_to_project copies the quotation currency into the project.
+
+-- (later) applied as migration "quotation_format_r9":
+-- crm_people (qcode): title, hsn, unit, long_desc (MH1792 / MH8791 seeded from quotation SQ/560/26-27);
+-- crm_quotations: line_mode ('multi'|'single'), single_title/hsn/unit/qty/rate, payment_terms, quote_date, copied_from;
+-- pm_settings.quote_suffix ("{FY}" -> financial year, e.g. /26-27); internal.fin_year(); single-line total = qty x rate.

@@ -480,25 +480,27 @@
   // list of quotations for one lead, with New / Open / PDF / PO received / Lost
   function quoteList(l) {
     loadPeople().then(function () { return loadQuotes(l.id); }).then(function (qs) {
-      if (!qs.length && canLeads()) { quoteForm(l, null); return; }
+      if (!qs.length && canLeads()) { chooseMode(l); return; }
       M.openModal("<h2>Quotations · " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " · " + esc(l.contact_name || "") + " · engineer " + esc(l.handled_by || "-") + '</div><div id="ql-t"></div>' +
         '<div class="foot">' + (canLeads() ? '<button class="btn pri" id="ql-new">+ New quotation</button>' : "") + '<button class="btn" id="ql-close">Close</button></div>', { wide: true, noFocus: true });
       $("ql-close").onclick = function () { M.closeModal(); if (A.cur === "leads") ctxReload(); };
-      if ($("ql-new")) $("ql-new").onclick = function () { quoteForm(l, null); };
+      if ($("ql-new")) $("ql-new").onclick = function () { chooseMode(l); };
       M.table($("ql-t"), {
-        columns: [{ key: "quote_no", label: "No." }, { key: "created_at", label: "Date", fmt: function (q) { return esc(M.fmtDate(q.created_at)); } },
+        columns: [{ key: "quote_no", label: "No.", fmt: function (q) { return "<b>" + esc(q.quote_no) + "</b>" + (q.copied_from ? '<div class="hint">copy of ' + esc(q.copied_from) + "</div>" : ""); } },
+          { key: "created_at", label: "Date", fmt: function (q) { return esc(M.fmtDate(q.quote_date || q.created_at)); } },
           { key: "model", label: "Model" }, { key: "fixture_type", label: "Type" },
+          { key: "line_mode", label: "Lines", fmt: function (q) { return q.line_mode === "single" ? "Single-line" : "Multi-line"; } },
           { key: "total", label: "Total", num: true, fmt: function (q) { return curMoney(q.currency, q.total); } },
           { key: "status", label: "Status", fmt: function (q) { return M.pill(q.status, Q_STATUS_KIND[q.status]); } },
           { key: "project_code", label: "Project", fmt: function (q) { return q.project_code ? "<b>" + esc(q.project_code) + "</b><div class=\"hint\">PO " + esc(q.po_number) + "</div>" : ""; } }],
         rows: qs, empty: "No quotations.",
         actions: function (q) {
           var w = canLeads() && q.status !== "Won" && q.status !== "Lost";
-          return M.actBtn("open", w ? "Edit" : "View") + M.actBtn("pdf", "PDF") + (w ? M.actBtn("po", "✔ PO received", "pri") + M.actBtn("lost", "Lost") : "");
+          return M.actBtn("open", w ? "Edit" : "View") + M.actBtn("pdf", "PDF") + (canLeads() ? M.actBtn("copy", "⧉ Copy as new") : "") + (w ? M.actBtn("po", "✔ PO received", "pri") + M.actBtn("lost", "Lost") : "");
         },
         on: {
           open: function (q) { quoteForm(l, q); }, pdf: function (q) { quotePdf(l, q); },
-          po: function (q) { poModal(l, q); },
+          po: function (q) { poModal(l, q); }, copy: function (q) { copyQuote(l, q); },
           lost: function (q) { if (!confirm("Mark " + q.quote_no + " as lost?")) return; M.update("crm_quotations", q.id, { status: "Lost" }).then(function () { quoteList(l); }).catch(function (e) { M.toast(M.msg(e), true); }); }
         }
       });
@@ -569,13 +571,78 @@
     });
   }
   function codeDetail(code) { var p = listOf("qcode").filter(function (x) { return x.name === code; })[0]; return p && p.detail || ""; }
+  // code master: title, HSN, unit and default description printed on the quotation
+  function codeInfo(code) {
+    var p = people.filter(function (x) { return x.kind === "qcode" && x.name === code; })[0] || {};
+    var short = p.detail ? String(p.detail).split(" – ")[0] : "";
+    return { title: p.title || short || code, hsn: p.hsn || "", unit: p.unit || "NOS", desc: p.long_desc || "", id: p.id };
+  }
+  var DEFAULT_TERMS = "50% Advance & 50% Before Delivery. GST 18% Extra on Quoted Amount.";
+  // new quotation: multi-line (every code priced) or single-line (one qty x one unit cost)
+  function chooseMode(l, base) {
+    M.openModal("<h2>New quotation · " + esc(l.company) + '</h2><div class="sub">How should the prices be shown?</div>' +
+      '<div class="modepick"><button class="modebtn" data-m="multi"><b>Multi-line items</b><span>Every Microhub code is its own line with qty, unit and rate. Total = sum of the lines.</span></button>' +
+      '<button class="modebtn" data-m="single"><b>Single-line item</b><span>Codes and their descriptions are listed, but the quotation has one qty and one unit cost. Total = qty × unit cost.</span></button></div>' +
+      '<div class="foot"><button class="btn" id="cm-back">← Back</button></div>', { wide: true, noFocus: true });
+    $("cm-back").onclick = function () { quoteList(l); };
+    document.querySelectorAll(".modebtn").forEach(function (b) { b.onclick = function () { quoteForm(l, Object.assign({}, base || {}, { line_mode: b.dataset.m })); }; });
+  }
+  // revised quotation for the same inquiry: everything copied, new number, Draft
+  function copyQuote(l, q) {
+    var o = {};
+    ["lead_id", "model", "fixture_type", "cavities", "pcb_length", "pcb_width", "pcb_thickness", "max_comp_height", "test_points", "tp_top", "tp_bottom", "tp_side", "wiring", "high_amp", "high_amp_pins",
+      "mech_lines", "elec_lines", "mech_addons", "elec_addons", "notes", "lines", "currency", "line_mode", "single_title", "single_hsn", "single_unit", "single_qty", "single_rate", "payment_terms"].forEach(function (k) { if (q[k] !== undefined) o[k] = q[k]; });
+    o.copied_from = q.quote_no;
+    M.sb.from("crm_quotations").insert(o).select("id").single().then(function (r) {
+      if (r.error) throw r.error;
+      return M.sb.from("crm_quotations").select("*").eq("id", r.data.id).single();
+    }).then(function (r) {
+      if (r.error) throw r.error;
+      M.toast(r.data.quote_no + " created as a copy of " + q.quote_no + " – change what is different and save.");
+      quoteForm(l, r.data);
+    }).catch(function (e) { M.toast(M.msg(e), true); });
+  }
+  // edit titles, HSN, units and descriptions of the Microhub codes
+  function codeMasterModal(after, focus) {
+    loadPeople().then(function () {
+      var codes = people.filter(function (x) { return x.kind === "qcode" && x.active; }).sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name); });
+      var cur = focus || (codes[0] && codes[0].name);
+      var draw = function () {
+        var c = codes.filter(function (x) { return x.name === cur; })[0] || {};
+        var info = codeInfo(cur);
+        M.openModal('<h2>Microhub codes – quotation text</h2><div class="sub">What is printed for each code: product name, HSN / SAC, unit and the description points. Each line of the description becomes one • point.</div>' +
+          '<div class="cmgrid"><div class="cmlist">' + codes.map(function (x) { return '<button class="' + (x.name === cur ? "on" : "") + '" data-c="' + esc(x.name) + '"><b>' + esc(x.name) + "</b><span>" + esc(x.title || x.detail || "") + "</span>" + (x.long_desc ? "" : '<i>no description yet</i>') + "</button>"; }).join("") + "</div>" +
+          '<div class="cmedit"><h3>' + esc(cur || "") + '</h3><label>Product name (printed after the code)</label><input id="cm-title" value="' + esc(info.title) + '">' +
+          '<div class="fgrid"><div><label>HSN / SAC code</label><input id="cm-hsn" value="' + esc(info.hsn) + '"></div><div><label>Unit</label><input id="cm-unit" value="' + esc(info.unit) + '"></div></div>' +
+          '<label>Description – one point per line</label><textarea id="cm-desc" rows="14">' + esc(info.desc) + "</textarea>" +
+          '<div class="err" id="cm-err"></div></div></div><div class="foot"><button class="btn" id="cm-close">← Back to quotation</button>' + (canEditPeople() ? '<button class="btn pri" id="cm-save">Save ' + esc(cur || "") + "</button>" : "") + "</div>", { wide: true, noFocus: true });
+        document.querySelectorAll(".cmlist button").forEach(function (b) { b.onclick = function () { cur = b.dataset.c; draw(); }; });
+        $("cm-close").onclick = function () { if (after) after(); else M.closeModal(); };
+        if (!canEditPeople()) document.querySelectorAll(".cmedit input, .cmedit textarea").forEach(function (x) { x.disabled = true; });
+        if ($("cm-save")) $("cm-save").onclick = function () {
+          var b = this; b.disabled = true;
+          var o = { title: $("cm-title").value.trim() || null, hsn: $("cm-hsn").value.trim() || null, unit: $("cm-unit").value.trim() || null, long_desc: $("cm-desc").value.replace(/\s+$/, "") || null };
+          M.update("crm_people", c.id, o).then(loadPeople).then(function () {
+            codes = people.filter(function (x) { return x.kind === "qcode" && x.active; }).sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name); });
+            M.toast(cur + " saved."); draw();
+          }).catch(function (e) { $("cm-err").textContent = M.msg(e); b.disabled = false; });
+        };
+      };
+      draw();
+    });
+  }
   function quoteForm(l, q) {
     if (guide === null) { loadGuide().then(function () { quoteForm(l, q); }); return; }
     q = q || {};
     var ro = q.status === "Won" || q.status === "Lost" || !canLeads();
-    var lines = (q.lines || []).map(function (x) { return Object.assign({}, x); });
+    var mode = q.line_mode || "multi";
+    // older lines kept a short description only: it becomes the product name
+    var lines = (q.lines || []).map(function (x) { var o = Object.assign({}, x); if (o.title == null) { o.title = o.description || ""; o.description = o.code ? codeInfo(o.code).desc : ""; } if (!o.unit) o.unit = "NOS"; return o; });
     var pins = (q.high_amp_pins || []).map(function (x) { return Object.assign({}, x); });
-    if (!lines.length) lines.push({ code: "", description: "", qty: 1, cost: "" });
+    var EMPTY = function () { return { code: "", title: "", description: "", hsn: "", unit: "NOS", qty: 1, cost: "" }; };
+    if (!lines.length) lines.push(EMPTY());
+    var cust = custById(l.customer_id);
+    var terms = q.payment_terms || (cust && cust.payment_terms ? cust.payment_terms.replace(/\.?\s*$/, ".") + " GST 18% Extra on Quoted Amount." : DEFAULT_TERMS);
     var num = function (id, label, v, unit) { return '<div><label for="q-' + id + '">' + esc(label) + (unit ? ' <span class="hint">(' + unit + ")</span>" : "") + '</label><input type="number" step="any" min="0" id="q-' + id + '" value="' + (v == null ? "" : esc(v)) + '"></div>'; };
     var sel = function (id, label) { return '<div><label for="q-' + id + '">' + esc(label) + ' <span class="req">*</span></label><select id="q-' + id + '"></select></div>'; };
     var tp = function (k, label) {
@@ -583,6 +650,8 @@
     };
     M.openModal("<h2>" + (q.id ? "Quotation " + esc(q.quote_no) : "New quotation") + " · " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " · " + esc(l.contact_name || "") + " · " + esc(l.country || "") + " · engineer " + esc(l.handled_by || "-") + (q.status ? " · " + q.status : "") + "</div>" +
       '<div class="qform">' +
+      '<div class="qmode"><span>Quotation lines:</span><label><input type="radio" name="q-mode" value="multi"' + (mode === "multi" ? " checked" : "") + '> <b>Multi-line</b> – every code has its own qty and rate</label>' +
+        '<label><input type="radio" name="q-mode" value="single"' + (mode === "single" ? " checked" : "") + '> <b>Single-line</b> – one qty × one unit cost for the whole quotation</label></div>' +
       '<div class="qcur"><label for="q-currency">Quotation currency</label><select id="q-currency"><option value="INR">INR – Indian rupees (₹)</option><option value="USD">USD – US dollars ($)</option></select><span class="hint">All costs and totals are in this currency.</span></div>' +
       '<h3>1. Fixture</h3><div class="fgrid">' + sel("fixture_type", "Fixture type") + sel("model", "Model number") + sel("cavities", "Cavities") + "</div>" +
         '<div class="mguide" id="q-mg"></div>' +
@@ -594,8 +663,10 @@
         '<div id="q-pins"></div>' +
       '<h3>6. Mechanical add-ons</h3><div id="q-mech"></div>' +
       '<h3>7. Electrical add-ons</h3><div id="q-elec"></div>' +
-      '<h3>8. Microhub codes and cost</h3><div id="q-lines"></div>' +
+      '<h3>8. Microhub codes' + '<span id="q-h8"></span></h3><div id="q-lines"></div>' +
+      '<div id="q-single"></div>' +
       '<div class="qgrand" id="q-sum"></div>' +
+      '<div class="fgrid"><div class="full"><label for="q-terms">Payment terms (printed at the bottom of every page)</label><input id="q-terms" value="' + esc(terms) + '"></div></div>' +
       '<div class="fgrid"><div class="full"><label for="q-notes">Notes for the quotation person</label><textarea id="q-notes" rows="2">' + esc(q.notes || "") + "</textarea></div></div>" +
       '</div><div class="err" id="q-err"></div><div class="foot"><button class="btn" id="q-back">← Back</button>' + (q.id ? '<button class="btn" id="q-pdf">PDF</button>' : "") +
       (ro ? "" : '<button class="btn" id="q-save">Save draft</button><button class="btn pri" id="q-sent">Save &amp; mark sent</button>') + "</div>", { wide: true });
@@ -629,7 +700,7 @@
         box.innerHTML = '✔ Suggested model <b>' + esc(g.model) + "</b> – PCB up to " + esc(g.max_d) + " x " + esc(g.max_e) + " mm" + (g.max_h != null && g.max_h !== "" ? ", component height up to " + esc(g.max_h) + " mm" : "") +
           (g.dims ? " · " + esc(g.dims) : "") + ($("q-model").value !== g.model ? ' <span class="mg-warn">(you chose ' + esc($("q-model").value) + ")</span>" : "") + ' · <a href="#" id="q-gd">Model guide</a>';
       }
-      if ($("q-gd")) $("q-gd").onclick = function (e) { e.preventDefault(); guideModal(function () { quoteForm(l, Object.assign({}, q, readLoose())); }); };
+      if ($("q-gd")) $("q-gd").onclick = function (e) { e.preventDefault(); var snap = readLoose(); guideModal(function () { quoteForm(l, Object.assign({}, q, snap)); }); };
     };
     ["pcb_length", "pcb_width", "max_comp_height"].forEach(function (k) { $("q-" + k).addEventListener("input", pickModel); });
     $("q-fixture_type").addEventListener("change", pickModel);
@@ -650,8 +721,25 @@
     $("q-high_amp").onchange = drawPins; drawPins();
     var cur = q.currency || "INR";
     var money = function (n) { return curMoney(cur, n); };
-    var lineSum = function (arr) { return arr.reduce(function (s, x) { return s + (M.num(x.qty) || 0) * M.num(x.cost); }, 0); };
+    var lineSum = function (arr) { return mode === "single" ? 0 : arr.reduce(function (s, x) { return s + (M.num(x.qty) || 0) * M.num(x.cost); }, 0); };
     var total = function () { return lineSum(lines); };
+    var single = { title: q.single_title || "", hsn: q.single_hsn || "", unit: q.single_unit || "NOS", qty: q.single_qty == null ? 1 : q.single_qty, rate: q.single_rate == null ? "" : q.single_rate };
+    var singleTotal = function () { return (M.num(single.qty) || 0) * M.num(single.rate); };
+    var drawSingle = function () {
+      if (mode !== "single") { $("q-single").innerHTML = ""; return; }
+      var first = lines.filter(function (x) { return x.code; })[0];
+      if (!single.title && first) single.title = first.title || "";
+      if (!single.hsn && first) single.hsn = first.hsn || "";
+      $("q-single").innerHTML = '<div class="qsingle"><h3 style="margin-top:0">Single-line price</h3><div class="fgrid">' +
+        '<div class="full"><label for="q-s-title">Item name (printed as the line)</label><input id="q-s-title" value="' + esc(single.title) + '" placeholder="e.g. PCBA Tester with Single Side Test Points"></div>' +
+        '<div><label for="q-s-hsn">HSN / SAC</label><input id="q-s-hsn" value="' + esc(single.hsn) + '"></div>' +
+        '<div><label for="q-s-qty">Qty</label><input id="q-s-qty" type="number" min="0" step="any" value="' + esc(single.qty) + '"></div>' +
+        '<div><label for="q-s-unit">Unit</label><input id="q-s-unit" value="' + esc(single.unit) + '"></div>' +
+        '<div><label for="q-s-rate">Unit cost (' + curSym(cur) + ')</label><input id="q-s-rate" type="number" min="0" step="any" value="' + esc(single.rate) + '"></div>' +
+        '<div><label>Total</label><div class="qs-tot" id="q-s-tot">' + money(singleTotal()) + "</div></div></div></div>";
+      ["title", "hsn", "qty", "unit", "rate"].forEach(function (k) { $("q-s-" + k).oninput = function () { single[k] = this.value; $("q-s-tot").textContent = money(singleTotal()); drawSum(); }; });
+      if (ro) $("q-single").querySelectorAll("input").forEach(function (x) { x.disabled = true; });
+    };
     // add-on lines: description, qty, cost (old quotations had free text – it becomes the first line)
     var addonInit = function (arr, oldText) {
       var a = (arr || []).map(function (x) { return { description: x.description || "", qty: x.qty == null ? 1 : x.qty, cost: x.cost == null ? "" : x.cost }; });
@@ -661,22 +749,25 @@
     };
     var mech = addonInit(q.mech_lines, q.mech_addons), elec = addonInit(q.elec_lines, q.elec_addons);
     var drawSum = function () {
+      if (mode === "single") { $("q-sum").innerHTML = '<span class="qsum-parts">Single-line: qty <b>' + esc(single.qty || 0) + "</b> × unit cost <b>" + money(single.rate || 0) + '</b></span><span>Grand total</span><b id="q-grand">' + money(singleTotal()) + "</b>"; return; }
       var c = total(), m = lineSum(mech), e = lineSum(elec);
       $("q-sum").innerHTML = '<span class="qsum-parts">Mechanical <b>' + money(m) + "</b> + Electrical <b>" + money(e) + "</b> + Microhub codes <b>" + money(c) + '</b></span><span>Grand total</span><b id="q-grand">' + money(c + m + e) + "</b>";
     };
     var addonTable = function (host, arr, what) {
       var draw = function () {
-        $(host).innerHTML = '<div class="wrap"><table class="qlines qaddon"><thead><tr><th>' + what + ' add-on</th><th class="num">Qty</th><th class="num">Cost (' + curSym(cur) + ')</th><th class="num">Total (' + curSym(cur) + ')</th><th></th></tr></thead><tbody>' + arr.map(function (x, i) {
+        var sg = mode === "single";
+        $(host).innerHTML = '<div class="wrap"><table class="qlines qaddon"><thead><tr><th>' + what + ' add-on</th>' + (sg ? "" : '<th class="num">Qty</th><th class="num">Cost (' + curSym(cur) + ')</th><th class="num">Total (' + curSym(cur) + ")</th>") + '<th></th></tr></thead><tbody>' + arr.map(function (x, i) {
           return '<tr><td><input type="text" data-a="' + i + '" data-k="description" value="' + esc(x.description || "") + '" style="width:100%" placeholder="e.g. ' + (what === "Mechanical" ? "Extra guide pins, acrylic cover" : "Relay card, indicator lamps") + '"></td>' +
-            '<td class="num"><input type="number" min="0" step="any" data-a="' + i + '" data-k="qty" value="' + esc(x.qty == null ? 1 : x.qty) + '" style="width:70px"></td>' +
+            (sg ? "" : '<td class="num"><input type="number" min="0" step="any" data-a="' + i + '" data-k="qty" value="' + esc(x.qty == null ? 1 : x.qty) + '" style="width:70px"></td>' +
             '<td class="num"><input type="number" min="0" step="any" data-a="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '" style="width:120px"></td>' +
-            '<td class="num" data-at="' + i + '">' + money((M.num(x.qty) || 0) * M.num(x.cost)) + '</td><td>' + (ro ? "" : '<button class="btn sm" data-adel="' + i + '" title="Remove">×</button>') + "</td></tr>";
-        }).join("") + '</tbody><tfoot><tr><td colspan="3" class="num"><b>' + what + ' add-ons total</b></td><td class="num"><b data-atot="1">' + money(lineSum(arr)) + "</b></td><td></td></tr></tfoot></table></div>" +
+            '<td class="num" data-at="' + i + '">' + money((M.num(x.qty) || 0) * M.num(x.cost)) + "</td>") + '<td>' + (ro ? "" : '<button class="btn sm" data-adel="' + i + '" title="Remove">×</button>') + "</td></tr>";
+        }).join("") + "</tbody>" + (sg ? '</table><div class="hint">Single-line quotation: add-ons are listed in the description, without their own price.</div></div>' : '<tfoot><tr><td colspan="3" class="num"><b>' + what + ' add-ons total</b></td><td class="num"><b data-atot="1">' + money(lineSum(arr)) + "</b></td><td></td></tr></tfoot></table></div>") +
           (ro ? "" : '<button class="btn sm" data-aadd="1">+ Add ' + what.toLowerCase() + " add-on</button>");
       };
       $(host).oninput = function (e) {
         var t = e.target; if (t.dataset.a == null) return;
         arr[+t.dataset.a][t.dataset.k] = t.value;
+        if (mode === "single") return;
         $(host).querySelector('[data-at="' + t.dataset.a + '"]').textContent = money((M.num(arr[+t.dataset.a].qty) || 0) * M.num(arr[+t.dataset.a].cost));
         $(host).querySelector("[data-atot]").textContent = money(lineSum(arr)); drawSum();
       };
@@ -688,36 +779,54 @@
     };
     var cleanAddons = function (arr) { return arr.filter(function (x) { return String(x.description || "").trim() || M.num(x.cost); }).map(function (x) { return { description: String(x.description || "").trim(), qty: M.num(x.qty) || 1, cost: M.num(x.cost) }; }); };
     var drawLines = function () {
-      $("q-lines").innerHTML = '<div class="wrap"><table class="qlines"><thead><tr><th>Microhub code</th><th>Description</th><th class="num">Qty</th><th class="num">Cost (' + curSym(cur) + ')</th><th class="num">Total (' + curSym(cur) + ')</th><th></th></tr></thead><tbody>' + lines.map(function (x, i) {
-        return '<tr><td><select data-l="' + i + '" data-k="code" class="qcode"></select></td><td><input type="text" data-l="' + i + '" data-k="description" value="' + esc(x.description || "") + '" style="width:100%"></td>' +
-          '<td class="num"><input type="number" min="0" step="any" data-l="' + i + '" data-k="qty" value="' + esc(x.qty == null ? 1 : x.qty) + '" style="width:70px"></td>' +
-          '<td class="num"><input type="number" min="0" step="any" data-l="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '" style="width:120px"></td>' +
-          '<td class="num" id="q-lt-' + i + '">' + money((M.num(x.qty) || 0) * M.num(x.cost)) + '</td><td><button class="btn sm" data-ldel="' + i + '" title="Remove">×</button></td></tr>';
-      }).join("") + '</tbody><tfoot><tr><td colspan="4" class="num"><b>Microhub codes total</b></td><td class="num"><b id="q-total">' + money(total()) + "</b></td><td></td></tr></tfoot></table></div>" +
-        (ro ? "" : '<button class="btn sm" id="q-line-add">+ Add code</button>');
+      var sg = mode === "single";
+      $("q-h8").innerHTML = sg ? " and descriptions" : " and cost";
+      $("q-lines").innerHTML = '<div class="qcodes">' + lines.map(function (x, i) {
+        return '<div class="qcode-card"><div class="qc-row"><div class="qc-n">' + (i + 1) + '</div><div class="qc-code"><label>Code</label><select data-l="' + i + '" data-k="code" class="qcode"></select></div>' +
+          '<div class="qc-title"><label>Product name</label><input type="text" data-l="' + i + '" data-k="title" value="' + esc(x.title || "") + '"></div>' +
+          '<div class="qc-hsn"><label>HSN / SAC</label><input type="text" data-l="' + i + '" data-k="hsn" value="' + esc(x.hsn || "") + '"></div>' +
+          (sg ? "" : '<div class="qc-qty"><label>Qty</label><input type="number" min="0" step="any" data-l="' + i + '" data-k="qty" value="' + esc(x.qty == null ? 1 : x.qty) + '"></div>' +
+          '<div class="qc-unit"><label>Unit</label><input type="text" data-l="' + i + '" data-k="unit" value="' + esc(x.unit || "NOS") + '"></div>' +
+          '<div class="qc-rate"><label>Rate (' + curSym(cur) + ')</label><input type="number" min="0" step="any" data-l="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '"></div>' +
+          '<div class="qc-amt"><label>Amount</label><div id="q-lt-' + i + '">' + money((M.num(x.qty) || 0) * M.num(x.cost)) + "</div></div>") +
+          (ro ? "" : '<button class="btn sm qc-del" data-ldel="' + i + '" title="Remove this code">×</button>') + "</div>" +
+          '<label>Description – one point per line (filled from the code, change it here for this quotation)' + (i === 0 ? ' · the fixture details (model, type, PCB size…) are printed above these points' : "") + '</label>' +
+          '<textarea rows="' + Math.min(12, Math.max(3, String(x.description || "").split("\n").length + 1)) + '" data-l="' + i + '" data-k="description">' + esc(x.description || "") + "</textarea></div>";
+      }).join("") + "</div>" +
+        (sg ? "" : '<div class="qcodes-tot">Microhub codes total <b id="q-total">' + money(total()) + "</b></div>") +
+        (ro ? "" : '<button class="btn sm" id="q-line-add">+ Add code</button> <button class="btn sm" id="q-codemaster">✎ Code descriptions (master)</button>');
       lines.forEach(function (x, i) {
         var s0 = $("q-lines").querySelector('select[data-l="' + i + '"]'); s0.id = "q-code-" + i;
         wireList("q-", "code-" + i, "qcode", x.code || null, null);
         $("q-code-" + i).addEventListener("change", function () {
-          if (!this.value || this.value === ADD) return;
-          var prevDet = codeDetail(lines[i].code);
+          if (!this.value || this.value === ADD || this.value === DEL) return;
+          var was = codeInfo(lines[i].code), now = codeInfo(this.value), card = this.closest(".qcode-card");
           lines[i].code = this.value;
-          var inp = $("q-lines").querySelector('input[data-l="' + i + '"][data-k="description"]');
-          if (!lines[i].description || lines[i].description === prevDet) { lines[i].description = codeDetail(this.value); inp.value = lines[i].description; }
+          // fill what is still empty or still the old code's default text
+          [["title", was.title, now.title], ["hsn", was.hsn, now.hsn], ["unit", was.unit, now.unit], ["description", was.desc, now.desc]].forEach(function (f) {
+            if (!lines[i][f[0]] || lines[i][f[0]] === f[1] || (f[0] === "title" && lines[i].title === codeDetail(lines[i].code))) {
+              lines[i][f[0]] = f[2]; var el = card.querySelector('[data-k="' + f[0] + '"]'); if (el) el.value = f[2];
+            }
+          });
+          var ta = card.querySelector("textarea"); ta.rows = Math.min(12, Math.max(3, String(lines[i].description || "").split("\n").length + 1));
+          if (mode === "single") drawSingle();
         });
       });
       $("q-lines").oninput = function (e) {
         var t = e.target; if (t.dataset.l == null || t.tagName === "SELECT") return;
         lines[+t.dataset.l][t.dataset.k] = t.value;
+        if (mode === "single") return;
         $("q-lt-" + t.dataset.l).textContent = money((M.num(lines[+t.dataset.l].qty) || 0) * M.num(lines[+t.dataset.l].cost));
         $("q-total").textContent = money(total()); drawSum();
       };
       $("q-lines").onclick = function (e) {
-        var d = e.target.closest("button[data-ldel]"); if (d) { lines.splice(+d.dataset.ldel, 1); if (!lines.length) lines.push({ code: "", description: "", qty: 1, cost: "" }); drawLines(); drawSum(); }
-        if (e.target.id === "q-line-add") { lines.push({ code: "", description: "", qty: 1, cost: "" }); drawLines(); }
+        var d = e.target.closest("button[data-ldel]"); if (d) { lines.splice(+d.dataset.ldel, 1); if (!lines.length) lines.push(EMPTY()); drawLines(); drawSum(); }
+        if (e.target.id === "q-line-add") { lines.push(EMPTY()); drawLines(); }
+        if (e.target.id === "q-codemaster") { var snap = readLoose(); codeMasterModal(function () { quoteForm(l, Object.assign({}, q, snap)); }, (lines.filter(function (x) { return x.code; })[0] || {}).code); }
       };
     };
-    var drawAll = function () { drawLines(); addonTable("q-mech", mech, "Mechanical"); addonTable("q-elec", elec, "Electrical"); drawSum(); };
+    var drawAll = function () { drawLines(); addonTable("q-mech", mech, "Mechanical"); addonTable("q-elec", elec, "Electrical"); drawSingle(); drawSum(); };
+    document.querySelectorAll('input[name="q-mode"]').forEach(function (r) { r.onchange = function () { mode = this.value; drawAll(); }; });
     $("q-currency").value = cur;
     $("q-currency").onchange = function () { cur = this.value; drawAll(); };
     drawAll(); pickModel();
@@ -726,6 +835,7 @@
       return { model: $("q-model").value !== ADD ? $("q-model").value : q.model, fixture_type: $("q-fixture_type").value, cavities: $("q-cavities").value,
         pcb_length: v("pcb_length"), pcb_width: v("pcb_width"), pcb_thickness: v("pcb_thickness"), max_comp_height: v("max_comp_height"), test_points: v("test_points"),
         wiring: $("q-wiring").value, currency: cur, mech_lines: mech, elec_lines: elec, mech_addons: "", elec_addons: "", notes: $("q-notes").value, lines: lines, high_amp: $("q-high_amp").value === "yes", high_amp_pins: pins,
+        line_mode: mode, single_title: single.title, single_hsn: single.hsn, single_unit: single.unit, single_qty: single.qty, single_rate: single.rate, payment_terms: $("q-terms").value,
         tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null };
     };
     if (ro) document.querySelectorAll(".qform input, .qform select, .qform textarea").forEach(function (x) { x.disabled = true; });
@@ -738,8 +848,15 @@
         tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null,
         wiring: $("q-wiring").value, high_amp: $("q-high_amp").value === "yes",
         high_amp_pins: $("q-high_amp").value === "yes" ? pins.filter(function (p) { return p.amps || p.qty || p.type; }).map(function (p) { return { amps: M.num(p.amps), qty: M.num(p.qty), type: p.type || "" }; }) : [],
-        mech_lines: cleanAddons(mech), elec_lines: cleanAddons(elec), notes: $("q-notes").value.trim(), currency: cur,
-        lines: lines.filter(function (x) { return x.code || M.num(x.cost); }).map(function (x) { return { code: x.code || "", description: x.description || "", qty: M.num(x.qty) || 1, cost: M.num(x.cost) }; }) };
+        mech_lines: cleanAddons(mech), elec_lines: cleanAddons(elec), notes: $("q-notes").value.trim(), currency: cur, line_mode: mode, payment_terms: $("q-terms").value.trim() || DEFAULT_TERMS,
+        lines: lines.filter(function (x) { return x.code || M.num(x.cost); }).map(function (x) { return { code: x.code || "", title: String(x.title || "").trim(), description: String(x.description || "").replace(/\s+$/, ""), hsn: String(x.hsn || "").trim(), unit: String(x.unit || "").trim() || "NOS", qty: M.num(x.qty) || 1, cost: mode === "single" ? 0 : M.num(x.cost) }; }) };
+      if (mode === "single") {
+        if (!o.lines.length) throw new Error("Add at least one Microhub code.");
+        o.single_title = String(single.title || "").trim() || (o.lines[0] && o.lines[0].title) || ""; o.single_hsn = String(single.hsn || "").trim(); o.single_unit = String(single.unit || "").trim() || "NOS";
+        o.single_qty = M.num(single.qty); o.single_rate = M.num(single.rate);
+        if (!(o.single_qty > 0)) throw new Error("Enter the quantity for the single-line quotation.");
+        if (!(o.single_rate > 0)) throw new Error("Enter the unit cost for the single-line quotation.");
+      }
       if (!o.fixture_type || o.fixture_type === ADD) throw new Error("Choose the fixture type.");
       if (!o.pcb_length || !o.pcb_width) throw new Error("Enter the PCB length and width.");
       ["model", "cavities"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose the " + { model: "model number", cavities: "cavities" }[k] + "."); });
@@ -775,52 +892,158 @@
     return fetch("/logo.jpg").then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); })
       .then(function (b) { logoJpg = { bytes: new Uint8Array(b), w: 700, h: 122 }; return logoJpg; }).catch(function () { return null; });
   }
-  function quotePdf(l, q) { loadLogo().then(function (lg) { quotePdfDoc(l, q, lg); }); }
-  function quotePdfDoc(l, q, lg) {
-    var BLUE = "#3e4095";   // Microhub logo colour
-    var doc = new M.PDFDoc({ theme: BLUE, themeLight: "#e3e4f3" }), y = 44;
-    if (lg) { doc.image(lg.bytes, lg.w, lg.h, 36, 26, 172, 172 * lg.h / lg.w); y = 26 + 172 * lg.h / lg.w + 22; }
-    doc.text(36, y, "Quotation request " + q.quote_no, { size: 16, bold: true, color: BLUE });
-    doc.text(doc.w - 36, lg ? 40 : y, "Generated " + M.fmtDateTime(new Date().toISOString()), { size: 8, color: "#888888", align: "right" }); y += 16;
-    doc.text(36, y, l.company + (l.project_name ? " · Project: " + l.project_name : "") + " · " + (l.contact_name || "") + " · " + (l.phone || "") + " · " + (l.email || "") + " · " + (l.country || ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 13;
-    doc.text(36, y, "Lead " + l.lead_no + " · Engineer: " + (l.handled_by || "-") + " · Sales: " + (l.sales_person || "-") + " · Status: " + q.status + (q.project_code ? " · Project " + q.project_code + " (PO " + q.po_number + ")" : ""), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 13;
-    if (l.gst_number) { doc.text(36, y, "Customer GST No.: " + l.gst_number, { size: 9, bold: true, color: "#1b2236" }); y += 13; }
-    if (l.address) { String(l.address).split(/\n+/).filter(Boolean).slice(0, 4).forEach(function (ln) { doc.text(36, y, ln.trim(), { size: 9, color: "#555555", maxWidth: doc.w - 72 }); y += 12; }); }
-    doc.text(36, y, "Currency: " + (q.currency === "USD" ? "USD (US dollars)" : "INR (Indian rupees)"), { size: 9, color: "#555555" }); y += 18;
-    var tpl = [["Top", q.tp_top], ["Bottom", q.tp_bottom], ["Side", q.tp_side]].filter(function (x) { return x[1] != null; }).map(function (x) { return x[0] + ": " + x[1]; }).join(", ");
-    var f = [["Model number", q.model], ["Type", q.fixture_type], ["Cavities", q.cavities],
-      ["PCB size (L x W)", (q.pcb_length || "-") + " x " + (q.pcb_width || "-") + " mm"], ["PCB thickness", q.pcb_thickness != null ? q.pcb_thickness + " mm" : "-"],
-      ["Total test points", q.test_points != null ? String(q.test_points) : "-"], ["Test point location", tpl || "-"], ["Wiring", q.wiring || "-"],
-      ["High ampere pogo pins", q.high_amp ? (q.high_amp_pins || []).map(function (p) { return p.qty + " pins x " + p.amps + " A" + (p.type ? " (" + p.type + ")" : ""); }).join("; ") : "No"],
-      ["Max. component height", q.max_comp_height != null ? q.max_comp_height + " mm" : "-"], ["Notes", q.notes || "-"]];
-    y = doc.table(y, ["Detail", "Value"], f.map(function (x) { return [x[0], String(x[1] == null ? "" : x[1])]; })) + 18;
-    if (y > doc.h - 120) { doc.addPage(); y = 44; }
-    var lt = function (x) { return M.r2((M.num(x.qty) || 1) * M.num(x.cost)); };
-    var sumL = function (a) { return (a || []).reduce(function (s, x) { return s + lt(x); }, 0); };
-    var room = function (need) { if (y > doc.h - need) { doc.addPage(); y = 44; } };
-    var rs = function (n) { return curText(q.currency, n); };
-    var cc = q.currency === "USD" ? "USD" : "Rs.";
-    var tOpt = { boldLast: true, numFmt: q.currency === "USD" ? function (n) { return n.toLocaleString("en-US", n % 1 ? { minimumFractionDigits: 2, maximumFractionDigits: 2 } : { maximumFractionDigits: 0 }); } : null };
-    // legacy quotations kept their add-ons as text only
+  function quotePdf(l, q) { Promise.all([loadLogo(), loadPeople()]).then(function (r) { quotePdfDoc(l, q, r[0]); }); }
+  /* ---------- quotation PDF in the Microhub format (header box, M/s, Sr / Product / HSN / Qty / Unit / Rate / Amount) ---------- */
+  var COMPANY = { address: "K1/518/3, Makarpura, GIDC, Vadodara - 390010, Gujarat, India", phone: "9904353830, 8866882299", email: "info@microhubtech.com", web: "www.microhubtech.com", gstin: "24AOMPC4147E1ZA" };
+  function numWords(n, usd) {
+    n = Math.round(M.num(n) * 100) / 100;
+    var ones = ["", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+    var tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+    var two = function (x) { return x < 20 ? ones[x] : tens[Math.floor(x / 10)] + (x % 10 ? " " + ones[x % 10] : ""); };
+    var three = function (x) { return (x >= 100 ? ones[Math.floor(x / 100)] + " Hundred" + (x % 100 ? " " : "") : "") + (x % 100 ? two(x % 100) : ""); };
+    var whole = Math.floor(n), frac = Math.round((n - whole) * 100), parts = [];
+    if (usd) {
+      [[1e9, "Billion"], [1e6, "Million"], [1e3, "Thousand"]].forEach(function (u) { if (whole >= u[0]) { parts.push(three(Math.floor(whole / u[0])) + " " + u[1]); whole %= u[0]; } });
+    } else {
+      [[1e7, "Crore"], [1e5, "Lakh"], [1e3, "Thousand"]].forEach(function (u) { if (whole >= u[0]) { parts.push((u[0] === 1e7 ? numWords(Math.floor(whole / u[0]), false).replace(/ Only$/, "") : two(Math.floor(whole / u[0]))) + " " + u[1]); whole %= u[0]; } });
+    }
+    if (whole) parts.push(three(whole));
+    var w = parts.join(" ") || "Zero";
+    if (usd) return "US Dollars " + w + (frac ? " and Cents " + two(frac) : "") + " Only";
+    return w + (frac ? " and Paise " + two(frac) : "") + " Only";
+  }
+  function fixtureBullets(q) {
+    var loc = [["Top", q.tp_top], ["Bottom", q.tp_bottom], ["Side", q.tp_side]].filter(function (x) { return x[1] != null; });
+    var locTxt = loc.length === 1 ? loc[0][0] : loc.map(function (x) { return x[0] + (x[1] ? " (" + x[1] + ")" : ""); }).join(", ");
+    return [["Model number", q.model], ["Type", q.fixture_type], ["Cavities", q.cavities],
+      ["PCB size (L x W)", q.pcb_length && q.pcb_width ? q.pcb_length + " x " + q.pcb_width + " mm" : null], ["PCB thickness", q.pcb_thickness != null ? q.pcb_thickness + " mm" : null],
+      ["Total test points", q.test_points != null ? q.test_points : null], ["Test point location", locTxt || null], ["Wiring", q.wiring || null],
+      ["High ampere pogo pins", q.high_amp ? "Yes – " + (q.high_amp_pins || []).map(function (p) { return p.qty + " pins x " + p.amps + " A" + (p.type ? " (" + p.type + ")" : ""); }).join("; ") : "No"],
+      ["Max. component height", q.max_comp_height != null ? q.max_comp_height + " mm" : "NA"]]
+      .filter(function (x) { return x[1] != null && x[1] !== ""; }).map(function (x) { return x[0] + " : " + x[1]; });
+  }
+  function descPoints(t) { return String(t || "").split(/\n+/).map(function (x) { return x.replace(/^\s*[•\-\*·]\s*/, "").trim(); }).filter(Boolean); }
+  // rows of the quotation table
+  function quoteItems(q) {
+    var spec = fixtureBullets(q), items = [];
+    var codeLines = (q.lines || []).map(function (x) {
+      var t = x.title != null ? x.title : x.description, d = x.title != null ? x.description : codeInfo(x.code).desc;
+      return { code: x.code, title: (x.code ? x.code + ": " : "") + (t || codeInfo(x.code).title || ""), points: descPoints(d), hsn: x.hsn != null ? x.hsn : codeInfo(x.code).hsn, unit: x.unit || "NOS", qty: M.num(x.qty) || 1, rate: M.num(x.cost) };
+    });
     var mL = (q.mech_lines || []).length ? q.mech_lines : q.mech_addons ? [{ description: q.mech_addons, qty: 1, cost: 0 }] : [];
     var eL = (q.elec_lines || []).length ? q.elec_lines : q.elec_addons ? [{ description: q.elec_addons, qty: 1, cost: 0 }] : [];
-    [["Mechanical add-ons", mL], ["Electrical add-ons", eL]].forEach(function (sec) {
-      room(100); doc.text(36, y, sec[0], { size: 12, bold: true, color: BLUE }); y += 8;
-      var r = sec[1].map(function (x) { return [x.description || "", M.num(x.qty) || 1, M.num(x.cost), lt(x)]; });
-      if (!r.length) r.push(["None", "", "", 0]);
-      r.push([sec[0] + " total", "", "", sumL(sec[1])]);
-      y = doc.table(y, ["Add-on", "Qty", "Cost (" + cc + ")", "Total (" + cc + ")"], r, tOpt) + 18;
+    if (q.line_mode === "single") {
+      var pts = spec.slice();
+      codeLines.forEach(function (c) { pts.push({ head: c.title }); c.points.forEach(function (p) { pts.push(p); }); });
+      mL.forEach(function (x) { pts.push("Mechanical add-on : " + x.description + (M.num(x.qty) > 1 ? " (" + x.qty + " nos)" : "")); });
+      eL.forEach(function (x) { pts.push("Electrical add-on : " + x.description + (M.num(x.qty) > 1 ? " (" + x.qty + " nos)" : "")); });
+      items.push({ title: q.single_title || (codeLines[0] && codeLines[0].title) || "PCB Test Fixture", points: pts, hsn: q.single_hsn || (codeLines[0] && codeLines[0].hsn) || "", unit: q.single_unit || "NOS", qty: M.num(q.single_qty) || 1, rate: M.num(q.single_rate) });
+    } else {
+      // mechanical, electrical add-ons, then the Microhub codes (fixture details under the first code)
+      mL.forEach(function (x) { items.push({ title: "Mechanical add-on: " + x.description, points: [], hsn: "", unit: "NOS", qty: M.num(x.qty) || 1, rate: M.num(x.cost) }); });
+      eL.forEach(function (x) { items.push({ title: "Electrical add-on: " + x.description, points: [], hsn: "", unit: "NOS", qty: M.num(x.qty) || 1, rate: M.num(x.cost) }); });
+      codeLines.forEach(function (c, i) { items.push({ title: c.title, points: (i === 0 ? spec : []).concat(c.points), hsn: c.hsn, unit: c.unit, qty: c.qty, rate: c.rate }); });
+    }
+    items.forEach(function (it) { it.amount = M.r2(it.qty * it.rate); });
+    return items;
+  }
+  function quotePdfDoc(l, q, lg) {
+    var doc = new M.PDFDoc({}), K = "#000000", usd = q.currency === "USD";
+    var L = 28, R = 567, W = R - L;
+    var X = { sr: L, prod: L + 20, hsn: 336, qty: 376, unit: 414, rate: 447, amt: 505 };   // column left edges
+    var num2 = function (n) { return M.num(n).toFixed(2); };
+    var grp = function (n) { return M.num(n).toLocaleString(usd ? "en-US" : "en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
+    var c = custById(l.customer_id) || {};
+    var name = c.company_name || l.company || "";
+    var addr = String(l.address || c.address || "").split(/\n+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    var city = c.city || l.city || "", joined = addr.join(" ").toLowerCase();
+    if (c.pincode && joined.indexOf(String(c.pincode)) < 0) addr.push((city ? city + " - " : "") + c.pincode + (c.state && joined.indexOf(c.state.toLowerCase()) < 0 ? ", " + c.state : ""));
+    else if (city && joined.indexOf(city.toLowerCase()) < 0) addr.push([city, c.state].filter(Boolean).join(", "));
+    if (!addr.length && l.country) addr.push(l.country);
+    var gst = l.gst_number || c.gst_number || "URP";
+    var qd = q.quote_date || String(q.created_at || M.today()).slice(0, 10);
+    var dstr = qd.slice(8, 10) + "/" + qd.slice(5, 7) + "/" + qd.slice(0, 4);
+    var items = quoteItems(q), grand = M.num(q.total) || items.reduce(function (s, it) { return s + it.amount; }, 0);
+    var words = numWords(grand, usd);
+    var terms = "Payments Terms : " + (q.payment_terms || DEFAULT_TERMS);  // as on the Microhub format
+    var addrW = [];
+    addr.forEach(function (a) { doc.wrap(a, 8.5, W - 60).forEach(function (x) { addrW.push(x); }); });
+    var FOOT_H = 86, FOOT_Y = doc.h - 28 - FOOT_H;
+    var bodyTop, bodyBottom = FOOT_Y - 8, y, running = 0;
+    var header = function () {
+      doc.text(doc.w / 2, 22, "QUOTATION", { size: 10, bold: true, color: K, align: "center" });
+      doc.text(R, 22, "Original", { size: 7.5, bold: true, color: K, align: "right" });
+      var top = 30, hh = 98, split = 370;
+      doc.rect(L, top, W, hh, { stroke: K, width: 0.8 });
+      doc.line(split, top, split, top + hh, { color: K, width: 0.8 });
+      if (lg) { var lw = 280, lh = lw * lg.h / lg.w; doc.image(lg.bytes, lg.w, lg.h, L + (split - L - lw) / 2, top + 4, lw, lh); }
+      var cx = L + (split - L) / 2;
+      doc.text(cx, top + 66, COMPANY.address, { size: 7.5, color: K, align: "center" });
+      doc.text(cx, top + 78, "M : " + COMPANY.phone + " Email : " + COMPANY.email, { size: 7.5, color: K, align: "center" });
+      doc.text(cx, top + 90, COMPANY.web, { size: 7.5, color: K, align: "center" });
+      [[top + 22, "Quot. No.", q.quote_no], [top + 56, "Date", dstr], [top + 84, "GSTIN No.", COMPANY.gstin]].forEach(function (r) {
+        doc.text(split + 8, r[0], r[1], { size: 8, bold: true, color: K }); doc.text(split + 62, r[0], ":  " + r[2], { size: 8, bold: true, color: K });
+      });
+      doc.line(split, top + 34, R, top + 34, { color: K, width: 0.6 }); doc.line(split, top + 66, R, top + 66, { color: K, width: 0.6 });
+      // customer
+      var cy = top + hh, ch = 22 + addrW.length * 11.5 + 14;
+      doc.rect(L, cy, W, ch, { stroke: K, width: 0.8 });
+      doc.text(L + 8, cy + 14, "M/s :", { size: 9, bold: true, color: K }); doc.text(L + 36, cy + 14, name, { size: 9, bold: true, color: K, maxWidth: W - 46 });
+      addrW.forEach(function (a, i) { doc.text(L + 40, cy + 27 + i * 11.5, a, { size: 8.5, color: K }); });
+      doc.text(L + 8, cy + ch - 5, "GSTIN : " + gst, { size: 7.5, color: K });
+      // table header
+      var th = cy + ch;
+      doc.rect(L, th, W, 22, { stroke: K, width: 0.8 });
+      [["Sr\nNo", X.sr, X.prod], ["Product Name", X.prod, X.hsn], ["HSN/SAC\nCode", X.hsn, X.qty], ["Qty", X.qty, X.unit], ["Unit", X.unit, X.rate], ["Rate", X.rate, X.amt], ["Amount", X.amt, R]].forEach(function (h) {
+        var ls = h[0].split("\n"), mid = (h[1] + h[2]) / 2;
+        ls.forEach(function (t, i) { doc.text(mid, th + (ls.length > 1 ? 9 + i * 8 : 13.5), t, { size: 6.8, bold: true, color: K, align: "center" }); });
+      });
+      bodyTop = th + 22; y = bodyTop + 14;
+    };
+    var frame = function (last) {
+      // column lines down to the footer, a closing row, then the footer box
+      [X.prod, X.hsn, X.qty, X.unit, X.rate, X.amt].forEach(function (x) { doc.line(x, bodyTop - 22, x, FOOT_Y, { color: K, width: 0.6 }); });
+      doc.line(L, bodyTop - 22, L, FOOT_Y, { color: K, width: 0.8 }); doc.line(R, bodyTop - 22, R, FOOT_Y, { color: K, width: 0.8 });
+      doc.line(L, FOOT_Y - 10, R, FOOT_Y - 10, { color: K, width: 0.6 });
+      doc.rect(L, FOOT_Y, W, FOOT_H, { stroke: K, width: 0.8 });
+      var sx = 412;
+      doc.line(sx, FOOT_Y, sx, FOOT_Y + FOOT_H, { color: K, width: 0.6 });
+      doc.line(sx, FOOT_Y + 20, R, FOOT_Y + 20, { color: K, width: 0.6 }); doc.line(L, FOOT_Y + 60, R, FOOT_Y + 60, { color: K, width: 0.6 });
+      doc.wrap(terms, 7, sx - L - 10).slice(0, 4).forEach(function (t, i) { doc.text(L + 4, FOOT_Y + 12 + i * 9, t, { size: 7, color: K }); });
+      doc.text(sx + 4, FOOT_Y + 13, "Sub Total", { size: 7.5, bold: true, color: K }); doc.text(R - 4, FOOT_Y + 13, num2(running), { size: 8, bold: true, color: K, align: "right" });
+      doc.text(L + 4, FOOT_Y + 77, "Bill Amount :", { size: 8, bold: true, color: K });
+      doc.text(L + 8 + doc.width("Bill Amount :", 8, true), FOOT_Y + 77, words, { size: 8, italic: true, color: K, maxWidth: sx - L - 70 });
+      if (last) { doc.text(sx + 4, FOOT_Y + 77, "Total", { size: 7.5, bold: true, color: K }); doc.text(R - 4, FOOT_Y + 77, (usd ? "USD " : "") + grp(grand), { size: 8.5, bold: true, color: K, align: "right" }); }
+    };
+    var newPage = function () { frame(false); doc.addPage(); header(); };
+    header();
+    var PW = X.hsn - X.prod - 10, LH = 12.4;
+    items.forEach(function (it, n) {
+      var tl = doc.wrap(it.title, 7.8, PW, true);
+      if (y + tl.length * LH + LH > bodyBottom) newPage();
+      doc.text(X.sr + 10, y, String(n + 1), { size: 7.8, color: K, align: "center" });
+      tl.forEach(function (t, i) { doc.text(X.prod + 3, y + i * LH, t, { size: 7.8, bold: true, color: K }); });
+      doc.text((X.hsn + X.qty) / 2, y, it.hsn || "", { size: 7.2, color: K, align: "center" });
+      doc.text(X.unit - 4, y, num2(it.qty), { size: 7.8, color: K, align: "right" });
+      doc.text((X.unit + X.rate) / 2, y, it.unit || "", { size: 7.2, color: K, align: "center" });
+      doc.text(X.amt - 4, y, num2(it.rate), { size: 7.8, color: K, align: "right" });
+      doc.text(R - 3, y, num2(it.amount), { size: 7.8, color: K, align: "right" });
+      running += it.amount;
+      y += tl.length * LH + 4;
+      it.points.forEach(function (p) {
+        var head = typeof p === "object", ls = doc.wrap(head ? p.head : p, 7.4, PW - 10, head);
+        if (head) y += 3;
+        ls.forEach(function (t, i) {
+          if (y > bodyBottom) newPage();
+          if (head) doc.text(X.prod + 3, y, t, { size: 7.4, bold: true, color: K });
+          else doc.text(X.prod + (i ? 9 : 3), y, (i ? "" : "\u2022 ") + t, { size: 7.4, color: K });
+          y += LH;
+        });
+      });
+      y += 10;
     });
-    room(120); doc.text(36, y, "Microhub codes and cost", { size: 12, bold: true, color: BLUE }); y += 8;
-    var rows = (q.lines || []).map(function (x) { return [x.code, x.description || "", M.num(x.qty) || 1, M.num(x.cost), lt(x)]; });
-    var codesT = sumL(q.lines);
-    rows.push(["Microhub codes total", "", "", "", codesT]);
-    y = doc.table(y, ["Code", "Description", "Qty", "Cost (" + cc + ")", "Total (" + cc + ")"], rows, tOpt) + 18;
-    room(70);
-    doc.text(doc.w - 36, y, "Mechanical " + rs(sumL(mL)) + "  +  Electrical " + rs(sumL(eL)) + "  +  Microhub codes " + rs(codesT), { size: 9, color: "#555555", align: "right" }); y += 18;
-    doc.text(doc.w - 36, y, "Grand total: " + rs(q.total), { size: 13, bold: true, color: BLUE, align: "right" });
-    doc.footer("Microhub Portal - Quotation request " + q.quote_no, "Microhub · K1/518/3, Makarpura GIDC, Vadodara, Gujarat, India");
-    M.saveBlob(doc.blob(), M.safeName((q.quote_no || "quotation") + " " + l.company) + ".pdf");
+    frame(true);
+    M.saveBlob(doc.blob(), M.safeName((q.quote_no || "quotation") + " " + name) + ".pdf");
   }
 
   function loadTimeline(l) {
@@ -1209,6 +1432,12 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R9.0", date: "2026-12-20", items: [
+      "Quotation PDF in the Microhub quotation format: header with logo, address, GSTIN, Quot. No. and date; M/s block with customer address and GSTIN; Sr / Product / HSN / Qty / Unit / Rate / Amount with • points; runs over as many pages as needed; Sub Total, Bill Amount in words and Total",
+      "New quotation asks: multi-line items (each code priced) or single-line item (one qty × one unit cost)",
+      "Picking a Microhub code fills its product name, HSN, unit and description – all editable in the quotation; “✎ Code descriptions” keeps the master text",
+      "“⧉ Copy as new” makes a revised quotation for the same inquiry (new number, everything copied)",
+      "Payment terms on every quotation (from the Customer Master when set)"] },
     { v: "R8.1", date: "2026-12-19", items: [
       "“＋ Add new customer…” also asks for the city and state (needed for zone-wise filters in Customer Master)"] },
     { v: "R8.0", date: "2026-12-19", items: [
