@@ -581,7 +581,7 @@
   // new quotation: multi-line (every code priced) or single-line (one qty x one unit cost)
   function chooseMode(l, base) {
     M.openModal("<h2>New quotation · " + esc(l.company) + '</h2><div class="sub">How should the prices be shown?</div>' +
-      '<div class="modepick"><button class="modebtn" data-m="multi"><b>Multi-line items</b><span>Every Microhub code is its own line with qty, unit and rate. Total = sum of the lines.</span></button>' +
+      '<div class="modepick"><button class="modebtn" data-m="multi"><b>Multi-line items</b><span>Every Microhub code is its own line with qty and rate. Total = sum of the lines.</span></button>' +
       '<button class="modebtn" data-m="single"><b>Single-line item</b><span>Codes and their descriptions are listed, but the quotation has one qty and one unit cost. Total = qty × unit cost.</span></button></div>' +
       '<div class="foot"><button class="btn" id="cm-back">← Back</button></div>', { wide: true, noFocus: true });
     $("cm-back").onclick = function () { quoteList(l); };
@@ -610,10 +610,10 @@
       var draw = function () {
         var c = codes.filter(function (x) { return x.name === cur; })[0] || {};
         var info = codeInfo(cur);
-        M.openModal('<h2>Microhub codes – quotation text</h2><div class="sub">What is printed for each code: product name, HSN / SAC, unit and the description points. Each line of the description becomes one • point.</div>' +
+        M.openModal('<h2>Microhub codes – quotation text</h2><div class="sub">What is printed for each code: product name, HSN / SAC and the description points. Each line of the description becomes one • point.</div>' +
           '<div class="cmgrid"><div class="cmlist">' + codes.map(function (x) { return '<button class="' + (x.name === cur ? "on" : "") + '" data-c="' + esc(x.name) + '"><b>' + esc(x.name) + "</b><span>" + esc(x.title || x.detail || "") + "</span>" + (x.long_desc ? "" : '<i>no description yet</i>') + "</button>"; }).join("") + "</div>" +
           '<div class="cmedit"><h3>' + esc(cur || "") + '</h3><label>Product name (printed after the code)</label><input id="cm-title" value="' + esc(info.title) + '">' +
-          '<div class="fgrid"><div><label>HSN / SAC code</label><input id="cm-hsn" value="' + esc(info.hsn) + '"></div><div><label>Unit</label><input id="cm-unit" value="' + esc(info.unit) + '"></div></div>' +
+          '<label>HSN / SAC code</label><input id="cm-hsn" value="' + esc(info.hsn) + '">' +
           '<label>Description – one point per line</label><textarea id="cm-desc" rows="14">' + esc(info.desc) + "</textarea>" +
           '<div class="err" id="cm-err"></div></div></div><div class="foot"><button class="btn" id="cm-close">← Back to quotation</button>' + (canEditPeople() ? '<button class="btn pri" id="cm-save">Save ' + esc(cur || "") + "</button>" : "") + "</div>", { wide: true, noFocus: true });
         document.querySelectorAll(".cmlist button").forEach(function (b) { b.onclick = function () { cur = b.dataset.c; draw(); }; });
@@ -621,7 +621,7 @@
         if (!canEditPeople()) document.querySelectorAll(".cmedit input, .cmedit textarea").forEach(function (x) { x.disabled = true; });
         if ($("cm-save")) $("cm-save").onclick = function () {
           var b = this; b.disabled = true;
-          var o = { title: $("cm-title").value.trim() || null, hsn: $("cm-hsn").value.trim() || null, unit: $("cm-unit").value.trim() || null, long_desc: $("cm-desc").value.replace(/\s+$/, "") || null };
+          var o = { title: $("cm-title").value.trim() || null, hsn: $("cm-hsn").value.trim() || null, long_desc: $("cm-desc").value.replace(/\s+$/, "") || null };
           M.update("crm_people", c.id, o).then(loadPeople).then(function () {
             codes = people.filter(function (x) { return x.kind === "qcode" && x.active; }).sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name); });
             M.toast(cur + " saved."); draw();
@@ -735,10 +735,9 @@
         '<div class="full"><label for="q-s-title">Item name (printed as the line)</label><input id="q-s-title" value="' + esc(single.title) + '" placeholder="e.g. PCBA Tester with Single Side Test Points"></div>' +
         '<div><label for="q-s-hsn">HSN / SAC</label><input id="q-s-hsn" value="' + esc(single.hsn) + '"></div>' +
         '<div><label for="q-s-qty">Qty</label><input id="q-s-qty" type="number" min="0" step="any" value="' + esc(single.qty) + '"></div>' +
-        '<div><label for="q-s-unit">Unit</label><input id="q-s-unit" value="' + esc(single.unit) + '"></div>' +
-        '<div><label for="q-s-rate">Unit cost (' + curSym(cur) + ')</label><input id="q-s-rate" type="number" min="0" step="any" value="' + esc(single.rate) + '"></div>' +
+        '<div><label for="q-s-rate">Rate per unit (' + curSym(cur) + ')</label><input id="q-s-rate" type="number" min="0" step="any" value="' + esc(single.rate) + '"></div>' +
         '<div><label>Total</label><div class="qs-tot" id="q-s-tot">' + money(singleTotal()) + "</div></div></div></div>";
-      ["title", "hsn", "qty", "unit", "rate"].forEach(function (k) { $("q-s-" + k).oninput = function () { single[k] = this.value; $("q-s-tot").textContent = money(singleTotal()); drawSum(); }; });
+      ["title", "hsn", "qty", "rate"].forEach(function (k) { $("q-s-" + k).oninput = function () { single[k] = this.value; $("q-s-tot").textContent = money(singleTotal()); drawSum(); }; });
       if (ro) $("q-single").querySelectorAll("input").forEach(function (x) { x.disabled = true; });
     };
     // add-on lines: description, qty, cost (old quotations had free text – it becomes the first line)
@@ -787,7 +786,6 @@
           '<div class="qc-title"><label>Product name</label><input type="text" data-l="' + i + '" data-k="title" value="' + esc(x.title || "") + '"></div>' +
           '<div class="qc-hsn"><label>HSN / SAC</label><input type="text" data-l="' + i + '" data-k="hsn" value="' + esc(x.hsn || "") + '"></div>' +
           (sg ? "" : '<div class="qc-qty"><label>Qty</label><input type="number" min="0" step="any" data-l="' + i + '" data-k="qty" value="' + esc(x.qty == null ? 1 : x.qty) + '"></div>' +
-          '<div class="qc-unit"><label>Unit</label><input type="text" data-l="' + i + '" data-k="unit" value="' + esc(x.unit || "NOS") + '"></div>' +
           '<div class="qc-rate"><label>Rate (' + curSym(cur) + ')</label><input type="number" min="0" step="any" data-l="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '"></div>' +
           '<div class="qc-amt"><label>Amount</label><div id="q-lt-' + i + '">' + money((M.num(x.qty) || 0) * M.num(x.cost)) + "</div></div>") +
           (ro ? "" : '<button class="btn sm qc-del" data-ldel="' + i + '" title="Remove this code">×</button>') + "</div>" +
@@ -804,7 +802,7 @@
           var was = codeInfo(lines[i].code), now = codeInfo(this.value), card = this.closest(".qcode-card");
           lines[i].code = this.value;
           // fill what is still empty or still the old code's default text
-          [["title", was.title, now.title], ["hsn", was.hsn, now.hsn], ["unit", was.unit, now.unit], ["description", was.desc, now.desc]].forEach(function (f) {
+          [["title", was.title, now.title], ["hsn", was.hsn, now.hsn], ["description", was.desc, now.desc]].forEach(function (f) {
             if (!lines[i][f[0]] || lines[i][f[0]] === f[1] || (f[0] === "title" && lines[i].title === codeDetail(lines[i].code))) {
               lines[i][f[0]] = f[2]; var el = card.querySelector('[data-k="' + f[0] + '"]'); if (el) el.value = f[2];
             }
@@ -894,7 +892,7 @@
       .then(function (b) { logoJpg = { bytes: new Uint8Array(b), w: 700, h: 122 }; return logoJpg; }).catch(function () { return null; });
   }
   function quotePdf(l, q) { Promise.all([loadLogo(), loadPeople()]).then(function (r) { quotePdfDoc(l, q, r[0]); }); }
-  /* ---------- quotation PDF in the Microhub format (header box, M/s, Sr / Product / HSN / Qty / Unit / Rate / Amount) ---------- */
+  /* ---------- quotation PDF in the Microhub format (header box, M/s, Sr / Product / HSN / Qty / Rate / Amount) ---------- */
   var COMPANY = { address: "K1/518/3, Makarpura, GIDC, Vadodara - 390010, Gujarat, India", phone: "9904353830, 8866882299", email: "info@microhubtech.com", web: "www.microhubtech.com", gstin: "24AOMPC4147E1ZA" };
   function numWords(n, usd) {
     n = Math.round(M.num(n) * 100) / 100;
@@ -946,7 +944,7 @@
   function quotePdfDoc(l, q, lg) {
     var doc = new M.PDFDoc({}), K = "#000000", usd = q.currency === "USD";
     var L = 28, R = 567, W = R - L;
-    var X = { sr: L, prod: L + 20, hsn: 336, qty: 376, unit: 414, rate: 447, amt: 505 };   // column left edges
+    var X = { sr: L, prod: L + 20, hsn: 350, qty: 400, rate: 440, amt: 500 };   // column left edges
     var num2 = function (n) { return M.num(n).toFixed(2); };
     var grp = function (n) { return M.num(n).toLocaleString(usd ? "en-US" : "en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); };
     var c = custById(l.customer_id) || {};
@@ -990,7 +988,7 @@
       // table header
       var th = cy + ch;
       doc.rect(L, th, W, 22, { stroke: K, width: 0.8 });
-      [["Sr\nNo", X.sr, X.prod], ["Product Name", X.prod, X.hsn], ["HSN/SAC\nCode", X.hsn, X.qty], ["Qty", X.qty, X.unit], ["Unit", X.unit, X.rate], ["Rate", X.rate, X.amt], ["Amount", X.amt, R]].forEach(function (h) {
+      [["Sr\nNo", X.sr, X.prod], ["Product Name", X.prod, X.hsn], ["HSN/SAC\nCode", X.hsn, X.qty], ["Qty", X.qty, X.rate], ["Rate", X.rate, X.amt], ["Amount", X.amt, R]].forEach(function (h) {
         var ls = h[0].split("\n"), mid = (h[1] + h[2]) / 2;
         ls.forEach(function (t, i) { doc.text(mid, th + (ls.length > 1 ? 9 + i * 8 : 13.5), t, { size: 6.8, bold: true, color: K, align: "center" }); });
       });
@@ -998,7 +996,7 @@
     };
     var frame = function (last) {
       // column lines down to the footer, a closing row, then the footer box
-      [X.prod, X.hsn, X.qty, X.unit, X.rate, X.amt].forEach(function (x) { doc.line(x, bodyTop - 22, x, FOOT_Y, { color: K, width: 0.6 }); });
+      [X.prod, X.hsn, X.qty, X.rate, X.amt].forEach(function (x) { doc.line(x, bodyTop - 22, x, FOOT_Y, { color: K, width: 0.6 }); });
       doc.line(L, bodyTop - 22, L, FOOT_Y, { color: K, width: 0.8 }); doc.line(R, bodyTop - 22, R, FOOT_Y, { color: K, width: 0.8 });
       doc.line(L, FOOT_Y - 10, R, FOOT_Y - 10, { color: K, width: 0.6 });
       doc.rect(L, FOOT_Y, W, FOOT_H, { stroke: K, width: 0.8 });
@@ -1020,8 +1018,7 @@
       doc.text(X.sr + 10, y, String(n + 1), { size: 7.8, color: K, align: "center" });
       tl.forEach(function (t, i) { doc.text(X.prod + 3, y + i * LH, t, { size: 7.8, bold: true, color: K }); });
       doc.text((X.hsn + X.qty) / 2, y, it.hsn || "", { size: 7.2, color: K, align: "center" });
-      doc.text(X.unit - 4, y, num2(it.qty), { size: 7.8, color: K, align: "right" });
-      doc.text((X.unit + X.rate) / 2, y, it.unit || "", { size: 7.2, color: K, align: "center" });
+      doc.text(X.rate - 4, y, num2(it.qty), { size: 7.8, color: K, align: "right" });
       doc.text(X.amt - 4, y, num2(it.rate), { size: 7.8, color: K, align: "right" });
       doc.text(R - 3, y, num2(it.amount), { size: 7.8, color: K, align: "right" });
       running += it.amount;
@@ -1428,6 +1425,8 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R9.2", date: "2026-12-20", items: [
+      "Unit column removed: the quotation table is Sr No / Product Name / HSN/SAC Code / Qty / Rate / Amount (rate is per unit); no unit field in the quotation form or code master"] },
     { v: "R9.1", date: "2026-12-20", items: [
       "Mechanical and electrical add-ons are internal only: never printed on the quotation and not part of the quotation total – the quotation has only Microhub codes"] },
     { v: "R9.0", date: "2026-12-20", items: [
