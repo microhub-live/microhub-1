@@ -139,3 +139,5 @@ create policy crm_products_delete on public.crm_products for delete to authentic
 
 -- R9.6 (migration quote_uut_tp_na_wiring_list): crm_people.kind also 'wiring' (Wired / Open wires / No wiring),
 --   crm_quotations.tp_na boolean (test point location not applicable). pcb_* columns now hold the UUT (unit under test) size.
+
+-- R9.7 (migration quote_uut_fields_text): crm_quotations.pcb_length, pcb_width, pcb_thickness, max_comp_height, test_points are text
