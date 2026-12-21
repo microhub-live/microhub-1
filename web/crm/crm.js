@@ -490,7 +490,7 @@
           { key: "created_at", label: "Date", fmt: function (q) { return esc(M.fmtDate(q.quote_date || q.created_at)); } },
           { key: "model", label: "Model" }, { key: "fixture_type", label: "Type" },
           { key: "line_mode", label: "Lines", fmt: function (q) { return q.line_mode === "single" ? "Single-line" : "Multi-line"; } },
-          { key: "total", label: "Total", num: true, fmt: function (q) { return curMoney(q.currency, q.total); } },
+          { key: "total", label: "Total", num: true, fmt: function (q) { return curMoney(q.currency, q.total) + (M.num(q.discount_amount) > 0 ? '<div class="hint">discount ' + (q.discount_type === "pct" ? esc(M.num(q.discount_value)) + "% · " : "") + esc(curMoney(q.currency, q.discount_amount)) + (q.discount_show === false ? " (hidden)" : "") + "</div>" : ""); } },
           { key: "status", label: "Status", fmt: function (q) { return M.pill(q.status, Q_STATUS_KIND[q.status]); } },
           { key: "project_code", label: "Project", fmt: function (q) { return q.project_code ? "<b>" + esc(q.project_code) + "</b><div class=\"hint\">PO " + esc(q.po_number) + "</div>" : ""; } }],
         rows: qs, empty: "No quotations.",
@@ -662,7 +662,7 @@
   function copyQuote(l, q) {
     var o = {};
     ["lead_id", "model", "fixture_type", "cavities", "pcb_length", "pcb_width", "pcb_thickness", "max_comp_height", "test_points", "tp_top", "tp_bottom", "tp_side", "tp_na", "wiring", "high_amp", "high_amp_pins",
-      "mech_lines", "elec_lines", "mech_addons", "elec_addons", "notes", "lines", "currency", "line_mode", "single_title", "single_hsn", "single_unit", "single_qty", "single_rate", "payment_terms", "tc", "tc_close", "delivery_weeks", "transport_mode", "transport_incl"].forEach(function (k) { if (q[k] !== undefined) o[k] = q[k]; });
+      "mech_lines", "elec_lines", "mech_addons", "elec_addons", "notes", "lines", "currency", "line_mode", "single_title", "single_hsn", "single_unit", "single_qty", "single_rate", "payment_terms", "tc", "tc_close", "delivery_weeks", "transport_mode", "transport_incl", "discount_type", "discount_value", "discount_show"].forEach(function (k) { if (q[k] !== undefined) o[k] = q[k]; });
     o.copied_from = q.quote_no;
     M.sb.from("crm_quotations").insert(o).select("id").single().then(function (r) {
       if (r.error) throw r.error;
@@ -764,6 +764,11 @@
       '<h3>7. Electrical add-ons <span class="hint">(internal)</span></h3><div id="q-elec"></div>' +
       '<h3>8. Microhub codes' + '<span id="q-h8"></span></h3><div id="q-lines"></div>' +
       '<div id="q-single"></div>' +
+      '<div class="qdisc"><div class="qdisc-h"><b>Discount</b> <span class="hint">(when the customer asks – percent or direct value)</span></div>' +
+        '<div class="qdisc-r"><select id="q-dtype"><option value="pct">%</option><option value="amt">Value</option></select>' +
+        '<input id="q-dval" type="number" min="0" step="any" placeholder="0" value="' + (M.num(q.discount_value) > 0 ? esc(q.discount_value) : "") + '">' +
+        '<label class="chk"><input type="checkbox" id="q-dshow"' + (q.discount_show === false ? "" : " checked") + '> Show the discount on the quotation</label></div>' +
+        '<div class="hint" id="q-dhint"></div></div>' +
       '<div class="qgrand" id="q-sum"></div>' +
       '<h3>9. Terms &amp; Conditions <span class="hint">(printed on the last page of the quotation)</span></h3>' +
       '<div class="fgrid"><div class="full"><label for="q-terms">Payment terms (also printed at the bottom of every page)</label><input id="q-terms" value="' + esc(terms) + '"></div>' +
@@ -859,10 +864,17 @@
       return a;
     };
     var mech = addonInit(q.mech_lines, q.mech_addons), elec = addonInit(q.elec_lines, q.elec_addons);
+    var dInfo = function (sub) {
+      var t = $("q-dtype") ? $("q-dtype").value : "pct", v = $("q-dval") ? $("q-dval").value : "", d = discAmt(sub, t, v);
+      return { type: t, value: v, amt: d, show: $("q-dshow") ? $("q-dshow").checked : true, label: t === "pct" ? M.num(v) + "%" : "value" };
+    };
     var drawSum = function () {
-      if (mode === "single") { $("q-sum").innerHTML = '<span class="qsum-parts">Single-line: qty <b>' + esc(single.qty || 0) + "</b> × unit cost <b>" + money(single.rate || 0) + '</b></span><span>Grand total</span><b id="q-grand">' + money(singleTotal()) + "</b>"; return; }
-      var c = total(), m = lineSum(mech), e = lineSum(elec);
-      $("q-sum").innerHTML = '<span class="qsum-parts">Quotation = Microhub codes only' + (m || e ? ' · internal add-ons (not quoted): mechanical <b>' + money(m) + "</b>, electrical <b>" + money(e) + "</b>" : "") + '</span><span>Quotation total</span><b id="q-grand">' + money(c) + "</b>";
+      var sub = mode === "single" ? singleTotal() : total(), di = dInfo(sub), fin = M.r2(sub - di.amt);
+      var dl = di.amt ? '<span class="qsum-parts">Sub total <b>' + money(sub) + "</b> − discount " + (di.type === "pct" ? esc(M.num(di.value)) + "% " : "") + "<b>" + money(di.amt) + "</b>" + (di.show ? "" : ' <span class="pill">hidden on PDF</span>') + "</span>" : "";
+      if ($("q-dhint")) $("q-dhint").textContent = !di.amt ? "" : di.show ? "The quotation shows Sub Total, Discount and the final Total." : "Discount not shown: the rates on the quotation are lowered so the lines add up to the final total.";
+      if (mode === "single") { $("q-sum").innerHTML = '<span class="qsum-parts">Single-line: qty <b>' + esc(single.qty || 0) + "</b> × unit cost <b>" + money(single.rate || 0) + "</b></span>" + dl + '<span>' + (di.amt ? "Final total" : "Grand total") + '</span><b id="q-grand">' + money(fin) + "</b>"; return; }
+      var m = lineSum(mech), e = lineSum(elec);
+      $("q-sum").innerHTML = '<span class="qsum-parts">Quotation = Microhub codes only' + (m || e ? ' · internal add-ons (not quoted): mechanical <b>' + money(m) + "</b>, electrical <b>" + money(e) + "</b>" : "") + "</span>" + dl + '<span>' + (di.amt ? "Final total" : "Quotation total") + '</span><b id="q-grand">' + money(fin) + "</b>";
     };
     var addonTable = function (host, arr, what) {
       var draw = function () {
@@ -948,6 +960,10 @@
     $("q-currency").value = cur;
     $("q-currency").onchange = function () { cur = this.value; drawAll(); };
     drawAll(); pickModel();
+    $("q-dtype").value = q.discount_type === "amt" ? "amt" : "pct";
+    ["q-dtype", "q-dval", "q-dshow"].forEach(function (id) { $(id).addEventListener("input", drawSum); $(id).addEventListener("change", drawSum); });
+    if (ro) ["q-dtype", "q-dval", "q-dshow"].forEach(function (id) { $(id).disabled = true; });
+    drawSum();
     // terms & conditions
     wireList("q-", "tmode", "tmode", q.transport_mode || null, DEFAULT_TMODE);
     $("q-tincl").value = q.transport_incl || DEFAULT_TINCL;
@@ -1002,6 +1018,7 @@
         pcb_length: tv("pcb_length"), pcb_width: tv("pcb_width"), pcb_thickness: tv("pcb_thickness"), max_comp_height: tv("max_comp_height"), test_points: tv("test_points"),
         wiring: $("q-wiring").value, currency: cur, mech_lines: mech, elec_lines: elec, mech_addons: "", elec_addons: "", notes: $("q-notes").value, lines: lines, high_amp: $("q-high_amp").value === "yes", high_amp_pins: pins,
         line_mode: mode, single_title: single.title, single_hsn: single.hsn, single_unit: single.unit, single_qty: single.qty, single_rate: single.rate, payment_terms: $("q-terms").value,
+        discount_type: $("q-dtype").value, discount_value: M.num($("q-dval").value), discount_show: $("q-dshow").checked,
         tc: tc, tc_close: close, delivery_weeks: wkVal(), transport_mode: $("q-tmode").value !== ADD ? $("q-tmode").value : q.transport_mode, transport_incl: $("q-tincl").value,
         tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null, tp_na: $("q-tp-na").checked };
     };
@@ -1017,6 +1034,7 @@
         wiring: $("q-wiring").value, high_amp: $("q-high_amp").value === "yes",
         high_amp_pins: $("q-high_amp").value === "yes" ? pins.filter(function (p) { return p.amps || p.qty || p.type; }).map(function (p) { return { amps: M.num(p.amps), qty: M.num(p.qty), type: p.type || "" }; }) : [],
         mech_lines: cleanAddons(mech), elec_lines: cleanAddons(elec), notes: $("q-notes").value.trim(), currency: cur, line_mode: mode, payment_terms: $("q-terms").value.trim() || DEFAULT_TERMS,
+        discount_type: $("q-dtype").value, discount_value: M.num($("q-dval").value), discount_show: $("q-dshow").checked,
         tc: tcRead(), tc_close: { greet: String(close.greet || "").trim(), sign: String(close.sign || "").trim(), foot: String(close.foot || "").trim() }, delivery_weeks: wkVal(), transport_mode: $("q-tmode").value, transport_incl: $("q-tincl").value,
         lines: lines.filter(function (x) { return x.code || M.num(x.cost); }).map(function (x) { return { code: x.code || "", title: String(x.title || "").trim(), description: String(x.description || "").replace(/\s+$/, ""), hsn: String(x.hsn || "").trim(), unit: String(x.unit || "").trim() || "NOS", qty: M.num(x.qty) || 1, cost: mode === "single" ? 0 : M.num(x.cost) }; }) };
       if (mode === "single") {
@@ -1026,6 +1044,9 @@
         if (!(o.single_qty > 0)) throw new Error("Enter the quantity for the single-line quotation.");
         if (!(o.single_rate > 0)) throw new Error("Enter the unit cost for the single-line quotation.");
       }
+      if (o.discount_value < 0) throw new Error("Discount cannot be negative.");
+      if (o.discount_type === "pct" && o.discount_value > 100) throw new Error("Discount cannot be more than 100%.");
+      if (o.discount_type === "amt" && o.discount_value > (mode === "single" ? singleTotal() : total())) throw new Error("Discount cannot be more than the quotation amount.");
       if (!o.fixture_type || o.fixture_type === ADD) throw new Error("Choose the fixture type.");
       if (!o.pcb_length || !o.pcb_width) throw new Error("Enter the UUT length and width.");
       ["model", "cavities"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose the " + { model: "model number", cavities: "cavities" }[k] + "."); });
@@ -1095,6 +1116,8 @@
   function isNum(v) { return /^\s*-?\d+(\.\d+)?\s*$/.test(String(v == null ? "" : v)); }
   function mm(v) { return isNum(v) ? String(v).trim() + " mm" : String(v).trim(); }
   function leadNum(v) { var m = String(v == null ? "" : v).match(/-?\d+(\.\d+)?/); return m ? +m[0] : null; }
+  // discount: percent or direct value off the codes total
+  function discAmt(sub, type, val) { sub = M.num(sub); val = M.num(val); if (!(val > 0)) return 0; return M.r2(type === "amt" ? Math.min(val, sub) : sub * Math.min(val, 100) / 100); }
   function fixtureBullets(q) {
     var loc = [["Top", q.tp_top], ["Bottom", q.tp_bottom], ["Side", q.tp_side]].filter(function (x) { return x[1] != null; });
     var locTxt = loc.length === 1 ? loc[0][0] : loc.map(function (x) { return x[0] + (x[1] ? " (" + x[1] + ")" : ""); }).join(", ");
@@ -1148,7 +1171,17 @@
     var gst = l.gst_number || c.gst_number || "URP";
     var qd = q.quote_date || String(q.created_at || M.today()).slice(0, 10);
     var dstr = qd.slice(8, 10) + "/" + qd.slice(5, 7) + "/" + qd.slice(0, 4);
-    var items = quoteItems(q), grand = M.r2(items.reduce(function (s, it) { return s + it.amount; }, 0));
+    var items = quoteItems(q), sub = M.r2(items.reduce(function (s, it) { return s + it.amount; }, 0));
+    var disc = discAmt(sub, q.discount_type, q.discount_value), grand = M.r2(sub - disc), showDisc = disc > 0 && q.discount_show !== false;
+    if (disc > 0 && !showDisc) {
+      // discount not shown: lower every rate in the same ratio so the lines add up to the final total
+      var f = grand / sub, acc = 0;
+      items.forEach(function (it, i) {
+        var qty = M.num(it.qty) || 1;
+        if (i < items.length - 1) { it.rate = M.r2(it.rate * f); it.amount = M.r2(qty * it.rate); acc += it.amount; }
+        else { it.amount = M.r2(grand - acc); it.rate = M.r2(it.amount / qty); }
+      });
+    }
     var words = numWords(grand, usd);
     var terms = "Payments Terms : " + (q.payment_terms || DEFAULT_TERMS);  // as on the Microhub format
     var addrW = [];
@@ -1199,6 +1232,12 @@
       doc.text(sx + 4, FOOT_Y + 13, "Sub Total", { size: 7.5, bold: true, color: K }); doc.text(R - 4, FOOT_Y + 13, num2(running), { size: 8, bold: true, color: K, align: "right" });
       doc.text(L + 4, FOOT_Y + 77, "Bill Amount :", { size: 8, bold: true, color: K });
       doc.text(L + 8 + doc.width("Bill Amount :", 8, true), FOOT_Y + 77, words, { size: 8, italic: true, color: K, maxWidth: sx - L - 70 });
+      if (last && showDisc) {
+        doc.text(sx + 4, FOOT_Y + 34, "Discount" + (q.discount_type === "pct" ? " (" + num2(q.discount_value).replace(/\.00$/, "") + "%)" : ""), { size: 7.5, bold: true, color: K });
+        doc.text(R - 4, FOOT_Y + 34, "- " + num2(disc), { size: 8, bold: true, color: K, align: "right" });
+        doc.line(sx, FOOT_Y + 42, R, FOOT_Y + 42, { color: K, width: 0.4 });
+        doc.text(sx + 4, FOOT_Y + 54, "Amount after discount", { size: 7.2, color: K }); doc.text(R - 4, FOOT_Y + 54, num2(grand), { size: 8, color: K, align: "right" });
+      }
       if (last) { doc.text(sx + 4, FOOT_Y + 77, "Total", { size: 7.5, bold: true, color: K }); doc.text(R - 4, FOOT_Y + 77, (usd ? "USD " : "") + grp(grand), { size: 8.5, bold: true, color: K, align: "right" }); }
     };
     var newPage = function () { frame(false); doc.addPage(); header(); };
@@ -1652,6 +1691,10 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R9.9", date: "2026-12-21", items: [
+      "Discount on the quotation: percent or direct value, final total = sub total − discount (also the PO / project value)",
+      "Show the discount on the quotation or not: shown = Sub Total, Discount, Total on the PDF; hidden = the rates are lowered so the lines add up to the final total",
+      "Quotation list shows the discount under the total"] },
     { v: "R9.8", date: "2026-12-21", items: [
       "PO received asks for the project owner (dropdown of portal users) – the project goes to that person in Project Management, who may differ from the inquiry engineer"] },
     { v: "R9.7", date: "2026-12-21", items: [
