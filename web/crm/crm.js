@@ -17,12 +17,12 @@
   var ADD = "__add__", DEL = "__del__";
   // editable dropdown lists (one table, by kind); old leads keep whatever they had
   var KINDS = { engineer: "Inquiry handling engineer", sales: "Sales person", country: "Country", company: "Company", source: "Lead came from", interest: "Inquiry is for", temperature: "Lead type", stage: "Stage",
-    model: "Model number", fixture_type: "Fixture type", cavity: "Cavities", qcode: "Microhub code", tmode: "Mode of transport" };
+    model: "Model number", fixture_type: "Fixture type", cavity: "Cavities", qcode: "Microhub code", tmode: "Mode of transport", wiring: "Wiring" };
   var ADD_LABEL = { engineer: "＋ Add new engineer…", sales: "＋ Add new sales person…", country: "＋ Add new country…", company: "＋ Add new company…",
     source: "＋ Add new source…", interest: "＋ Add new option…", temperature: "＋ Add new lead type…", stage: "＋ Add new stage…",
-    model: "＋ Add new model…", fixture_type: "＋ Add new type…", cavity: "＋ Add new option…", qcode: "＋ Add new code…", tmode: "＋ Add new mode…" };
+    model: "＋ Add new model…", fixture_type: "＋ Add new type…", cavity: "＋ Add new option…", qcode: "＋ Add new code…", tmode: "＋ Add new mode…", wiring: "＋ Add new wiring option…" };
   var FALLBACK = { source: SOURCES, interest: ["Product", "System"], temperature: TEMPS, stage: STAGES,
-    fixture_type: ["Toggle", "PSM", "Test Bench"], cavity: ["Single cavity", "Dual cavity", "3 cavity", "4 cavity"], tmode: ["By Road", "By Courier", "By Air", "By Sea", "Customer pickup"] };
+    fixture_type: ["Toggle", "PSM", "Test Bench"], cavity: ["Single cavity", "Dual cavity", "3 cavity", "4 cavity"], tmode: ["By Road", "By Courier", "By Air", "By Sea", "Customer pickup"], wiring: ["Wired", "Open wires", "No wiring"] };
   // active names of a list (falls back to the built-in list until the table is loaded)
   function names(kind) {
     var l = listOf(kind).filter(function (p) { return p.active; }).map(function (p) { return p.name; });
@@ -531,13 +531,13 @@
   function suggestModel(type, L, W, H) {
     var rows = (guide || []).filter(function (g) { return g.active && String(g.family).toLowerCase() === String(type || "").toLowerCase(); });
     if (!rows.length) return null;
-    if (!L || !W) return { need: "Enter the PCB length and width to pick the " + type + " model." };
+    if (!L || !W) return { need: "Enter the UUT length and width to pick the " + type + " model." };
     var big = Math.max(L, W), small = Math.min(L, W), h = H || 0;
     var fit = rows.filter(function (g) {
       var gd = Math.max(M.num(g.max_d), M.num(g.max_e)), ge = Math.min(M.num(g.max_d), M.num(g.max_e));
       return big <= gd && small <= ge && (g.max_h == null || g.max_h === "" || h <= M.num(g.max_h));
     }).sort(function (a, b) { return M.num(a.max_d) * M.num(a.max_e) - M.num(b.max_d) * M.num(b.max_e) || (a.max_h == null ? 1e9 : +a.max_h) - (b.max_h == null ? 1e9 : +b.max_h) || (a.sort || 0) - (b.sort || 0); });
-    if (!fit.length) return { none: "PCB " + L + " x " + W + " mm" + (h ? ", height " + h + " mm" : "") + " is bigger than every standard " + type + " model – custom design needed." };
+    if (!fit.length) return { none: "UUT " + L + " x " + W + " mm" + (h ? ", height " + h + " mm" : "") + " is bigger than every standard " + type + " model – custom design needed." };
     return { g: fit[0] };
   }
   function guideModal(after) {
@@ -545,7 +545,7 @@
     loadGuide().then(function () {
       var rows = guide.slice();
       var draw = function () {
-        M.openModal('<h2>Model selection guide</h2><p class="hint">The quotation picks the smallest model of the chosen fixture type whose D x E holds the PCB (either way round) and whose height limit (R) covers the max. component height. Empty height = no limit (TC71 is used when R is above 25 mm). All sizes in mm.</p>' +
+        M.openModal('<h2>Model selection guide</h2><p class="hint">The quotation picks the smallest model of the chosen fixture type whose D x E holds the UUT (either way round) and whose height limit (R) covers the max. component height. Empty height = no limit (TC71 is used when R is above 25 mm). All sizes in mm.</p>' +
           '<div class="wrap"><table><thead><tr><th>Fixture type</th><th>Model</th><th class="num">D</th><th class="num">E</th><th class="num">Max height R</th><th>Fixture size / note</th><th>Active</th></tr></thead><tbody>' + rows.map(function (g, i) {
             var inp = function (k, w, t) { return can ? '<input data-g="' + i + '" data-k="' + k + '" type="' + (t || "text") + '" value="' + esc(g[k] == null ? "" : g[k]) + '" style="width:' + w + 'px">' : esc(g[k] == null ? "–" : g[k]); };
             return "<tr><td>" + inp("family", 90) + "</td><td>" + inp("model", 110) + '</td><td class="num">' + inp("max_d", 60, "number") + '</td><td class="num">' + inp("max_e", 60, "number") + '</td><td class="num">' + inp("max_h", 60, "number") + "</td><td>" + inp("dims", 220) + "</td><td>" +
@@ -646,7 +646,7 @@
   // revised quotation for the same inquiry: everything copied, new number, Draft
   function copyQuote(l, q) {
     var o = {};
-    ["lead_id", "model", "fixture_type", "cavities", "pcb_length", "pcb_width", "pcb_thickness", "max_comp_height", "test_points", "tp_top", "tp_bottom", "tp_side", "wiring", "high_amp", "high_amp_pins",
+    ["lead_id", "model", "fixture_type", "cavities", "pcb_length", "pcb_width", "pcb_thickness", "max_comp_height", "test_points", "tp_top", "tp_bottom", "tp_side", "tp_na", "wiring", "high_amp", "high_amp_pins",
       "mech_lines", "elec_lines", "mech_addons", "elec_addons", "notes", "lines", "currency", "line_mode", "single_title", "single_hsn", "single_unit", "single_qty", "single_rate", "payment_terms", "tc", "tc_close", "delivery_weeks", "transport_mode", "transport_incl"].forEach(function (k) { if (q[k] !== undefined) o[k] = q[k]; });
     o.copied_from = q.quote_no;
     M.sb.from("crm_quotations").insert(o).select("id").single().then(function (r) {
@@ -734,10 +734,11 @@
       '<div class="qcur"><label for="q-currency">Quotation currency</label><select id="q-currency"><option value="INR">INR – Indian rupees (₹)</option><option value="USD">USD – US dollars ($)</option></select><span class="hint">All costs and totals are in this currency.</span></div>' +
       '<h3>1. Fixture</h3><div class="fgrid">' + sel("fixture_type", "Fixture type") + sel("model", "Model number") + sel("cavities", "Cavities") + "</div>" +
         '<div class="mguide" id="q-mg"></div>' +
-      '<h3>2. PCB details</h3><div class="fgrid">' + num("pcb_length", "PCB length", q.pcb_length, "mm") + num("pcb_width", "PCB width", q.pcb_width, "mm") + num("pcb_thickness", "PCB thickness", q.pcb_thickness, "mm") +
+      '<h3>2. UUT details <span class="hint">(Unit Under Test – PCB, product or box)</span></h3><div class="fgrid">' + num("pcb_length", "UUT length", q.pcb_length, "mm") + num("pcb_width", "UUT width", q.pcb_width, "mm") + num("pcb_thickness", "UUT thickness", q.pcb_thickness, "mm") +
         num("max_comp_height", "Max. component height", q.max_comp_height, "mm") + num("test_points", "Total test points", q.test_points) + "</div>" +
-      '<h3>3. Test point location</h3><div class="tpbox">' + tp("top", "Top") + "<br>" + tp("bottom", "Bottom") + "<br>" + tp("side", "Side access") + "</div>" +
-      '<h3>4. Wiring</h3><div class="fgrid"><div><label for="q-wiring">Wiring</label><select id="q-wiring"><option value="">Select…</option><option>Wired</option><option>Open wires</option><option>No wiring</option></select><div class="hint" id="q-wire-hint"></div></div></div>' +
+      '<h3>3. Test point location</h3><div class="tpbox">' + tp("top", "Top") + "<br>" + tp("bottom", "Bottom") + "<br>" + tp("side", "Side access") + "<br>" +
+        '<label class="chk"><input type="checkbox" id="q-tp-na"' + (q.tp_na ? " checked" : "") + '> <b>NA</b> – not applicable (no test points, e.g. the UUT is a product / box)</label></div>' +
+      '<h3>4. Wiring</h3><div class="fgrid"><div><label for="q-wiring">Wiring <span class="req">*</span></label><select id="q-wiring"></select><div class="hint" id="q-wire-hint"></div></div></div>' +
       '<h3>5. High ampere pogo pins</h3><div class="fgrid"><div><label for="q-high_amp">High ampere pins?</label><select id="q-high_amp"><option value="no">No</option><option value="yes">Yes</option></select></div></div>' +
         '<div id="q-pins"></div>' +
       '<div class="qinternal"><b>Internal only:</b> mechanical and electrical add-ons are for our own costing – they are not printed on the quotation and not in the quotation total.</div>' +
@@ -760,7 +761,7 @@
     wireList("q-", "model", "model", q.model || null, null);
     wireList("q-", "fixture_type", "fixture_type", q.fixture_type || null, null);
     wireList("q-", "cavities", "cavity", q.cavities || null, null);
-    $("q-wiring").value = q.wiring || "";
+    wireList("q-", "wiring", "wiring", q.wiring || null, null);
     var hintWire = function () {
       var t = $("q-fixture_type").value;
       if ((t === "Semi automatic" || t === "Full automatic") && !$("q-wiring").value) $("q-wiring").value = "Wired";
@@ -779,12 +780,12 @@
       var t = $("q-fixture_type").value, n = function (id) { var x = $("q-" + id).value; return x === "" ? 0 : +x; };
       var r = suggestModel(t, n("pcb_length"), n("pcb_width"), n("max_comp_height"));
       var box = $("q-mg");
-      if (!r) { box.innerHTML = t && t !== ADD ? "" : '<span class="hint">Choose the fixture type – Toggle and PSM models are picked automatically from the PCB size.</span>'; return; }
+      if (!r) { box.innerHTML = t && t !== ADD ? "" : '<span class="hint">Choose the fixture type – Toggle and PSM models are picked automatically from the UUT size.</span>'; return; }
       if (r.need || r.none) { box.innerHTML = '<span class="' + (r.none ? "mg-warn" : "hint") + '">' + esc(r.need || r.none) + '</span> <a href="#" id="q-gd">Model guide</a>'; }
       else {
         var g = r.g, cur = $("q-model").value;
         if (!cur || cur === autoModel || cur === ADD) { setModel(g.model); autoModel = g.model; }
-        box.innerHTML = '✔ Suggested model <b>' + esc(g.model) + "</b> – PCB up to " + esc(g.max_d) + " x " + esc(g.max_e) + " mm" + (g.max_h != null && g.max_h !== "" ? ", component height up to " + esc(g.max_h) + " mm" : "") +
+        box.innerHTML = '✔ Suggested model <b>' + esc(g.model) + "</b> – UUT up to " + esc(g.max_d) + " x " + esc(g.max_e) + " mm" + (g.max_h != null && g.max_h !== "" ? ", component height up to " + esc(g.max_h) + " mm" : "") +
           (g.dims ? " · " + esc(g.dims) : "") + ($("q-model").value !== g.model ? ' <span class="mg-warn">(you chose ' + esc($("q-model").value) + ")</span>" : "") + ' · <a href="#" id="q-gd">Model guide</a>';
       }
       if ($("q-gd")) $("q-gd").onclick = function (e) { e.preventDefault(); var snap = readLoose(); guideModal(function () { quoteForm(l, Object.assign({}, q, snap)); }); };
@@ -793,7 +794,13 @@
     $("q-fixture_type").addEventListener("change", pickModel);
     $("q-model").addEventListener("change", pickModel);
     if (q.model) autoModel = null;
-    ["top", "bottom", "side"].forEach(function (k) { $("q-has-" + k).onchange = function () { $("q-tp-" + k).style.display = this.checked ? "" : "none"; }; });
+    ["top", "bottom", "side"].forEach(function (k) { $("q-has-" + k).onchange = function () { $("q-tp-" + k).style.display = this.checked ? "" : "none"; if (this.checked) { $("q-tp-na").checked = false; } }; });
+    // NA: no test point location – clears and locks top / bottom / side
+    var tpNa = function () {
+      var na = $("q-tp-na").checked;
+      ["top", "bottom", "side"].forEach(function (k) { if (na) { $("q-has-" + k).checked = false; $("q-tp-" + k).style.display = "none"; } $("q-has-" + k).disabled = na || ro; });
+    };
+    $("q-tp-na").onchange = tpNa; tpNa();
     $("q-high_amp").value = q.high_amp ? "yes" : "no";
     var drawPins = function () {
       if ($("q-high_amp").value !== "yes") { $("q-pins").innerHTML = ""; return; }
@@ -875,7 +882,7 @@
           '<div class="qc-rate"><label>Rate (' + curSym(cur) + ')</label><input type="number" min="0" step="any" data-l="' + i + '" data-k="cost" value="' + esc(x.cost == null ? "" : x.cost) + '"></div>' +
           '<div class="qc-amt"><label>Amount</label><div id="q-lt-' + i + '">' + money((M.num(x.qty) || 0) * M.num(x.cost)) + "</div></div>") +
           (ro ? "" : '<button class="btn sm qc-del" data-ldel="' + i + '" title="Remove this code">×</button>') + "</div>" +
-          '<div class="qc-dh"><label>Description – one point per line, ## for a sub-heading (filled from the code master, change it here for this quotation)' + (i === 0 ? ' · the fixture details (model, type, PCB size…) are printed above these points' : "") + '</label>' +
+          '<div class="qc-dh"><label>Description – one point per line, ## for a sub-heading (filled from the code master, change it here for this quotation)' + (i === 0 ? ' · the fixture details (model, type, UUT size…) are printed above these points' : "") + '</label>' +
           (ro ? "" : '<button type="button" class="btn sm" data-lmaster="' + i + '" title="Take the product name, HSN and description from the code master again">↻ Master text</button>') + "</div>" +
           '<textarea rows="' + Math.min(12, Math.max(3, String(x.description || "").split("\n").length + 1)) + '" data-l="' + i + '" data-k="description">' + esc(x.description || "") + "</textarea></div>";
       }).join("") + "</div>" +
@@ -977,7 +984,7 @@
         wiring: $("q-wiring").value, currency: cur, mech_lines: mech, elec_lines: elec, mech_addons: "", elec_addons: "", notes: $("q-notes").value, lines: lines, high_amp: $("q-high_amp").value === "yes", high_amp_pins: pins,
         line_mode: mode, single_title: single.title, single_hsn: single.hsn, single_unit: single.unit, single_qty: single.qty, single_rate: single.rate, payment_terms: $("q-terms").value,
         tc: tc, tc_close: close, delivery_weeks: wkVal(), transport_mode: $("q-tmode").value !== ADD ? $("q-tmode").value : q.transport_mode, transport_incl: $("q-tincl").value,
-        tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null };
+        tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null, tp_na: $("q-tp-na").checked };
     };
     if (ro) document.querySelectorAll(".qform input, .qform select, .qform textarea").forEach(function (x) { x.disabled = true; });
     $("q-back").onclick = function () { quoteList(l); };
@@ -986,7 +993,7 @@
       var v = function (id) { var x = $("q-" + id).value; return x === "" ? null : +x; };
       var o = { lead_id: l.id, model: $("q-model").value, fixture_type: $("q-fixture_type").value, cavities: $("q-cavities").value,
         pcb_length: v("pcb_length"), pcb_width: v("pcb_width"), pcb_thickness: v("pcb_thickness"), max_comp_height: v("max_comp_height"), test_points: v("test_points"),
-        tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null,
+        tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null, tp_na: $("q-tp-na").checked,
         wiring: $("q-wiring").value, high_amp: $("q-high_amp").value === "yes",
         high_amp_pins: $("q-high_amp").value === "yes" ? pins.filter(function (p) { return p.amps || p.qty || p.type; }).map(function (p) { return { amps: M.num(p.amps), qty: M.num(p.qty), type: p.type || "" }; }) : [],
         mech_lines: cleanAddons(mech), elec_lines: cleanAddons(elec), notes: $("q-notes").value.trim(), currency: cur, line_mode: mode, payment_terms: $("q-terms").value.trim() || DEFAULT_TERMS,
@@ -1000,10 +1007,10 @@
         if (!(o.single_rate > 0)) throw new Error("Enter the unit cost for the single-line quotation.");
       }
       if (!o.fixture_type || o.fixture_type === ADD) throw new Error("Choose the fixture type.");
-      if (!o.pcb_length || !o.pcb_width) throw new Error("Enter the PCB length and width.");
+      if (!o.pcb_length || !o.pcb_width) throw new Error("Enter the UUT length and width.");
       ["model", "cavities"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose the " + { model: "model number", cavities: "cavities" }[k] + "."); });
-      if (o.tp_top == null && o.tp_bottom == null && o.tp_side == null) throw new Error("Tick where the test points are (top / bottom / side).");
-      if (!o.wiring) throw new Error("Choose the wiring.");
+      if (!o.tp_na && o.tp_top == null && o.tp_bottom == null && o.tp_side == null) throw new Error("Tick where the test points are (top / bottom / side) or NA.");
+      if (!o.wiring || o.wiring === ADD) throw new Error("Choose the wiring.");
       if (!$("q-wk1").value.trim()) { $("q-wk1").focus(); throw new Error("Enter the delivery time in weeks (terms & conditions)."); }
       if ($("q-wk2").value.trim() && +$("q-wk2").value < +$("q-wk1").value) { $("q-wk2").focus(); throw new Error("Delivery: the second number of weeks must not be smaller than the first."); }
       if (!o.transport_mode || o.transport_mode === ADD) throw new Error("Choose the mode of transport (terms & conditions).");
@@ -1068,8 +1075,8 @@
     var loc = [["Top", q.tp_top], ["Bottom", q.tp_bottom], ["Side", q.tp_side]].filter(function (x) { return x[1] != null; });
     var locTxt = loc.length === 1 ? loc[0][0] : loc.map(function (x) { return x[0] + (x[1] ? " (" + x[1] + ")" : ""); }).join(", ");
     return [["Model number", q.model], ["Type", q.fixture_type], ["Cavities", q.cavities],
-      ["PCB size (L x W)", q.pcb_length && q.pcb_width ? q.pcb_length + " x " + q.pcb_width + " mm" : null], ["PCB thickness", q.pcb_thickness != null ? q.pcb_thickness + " mm" : null],
-      ["Total test points", q.test_points != null ? q.test_points : null], ["Test point location", locTxt || null], ["Wiring", q.wiring || null],
+      ["UUT size (L x W)", q.pcb_length && q.pcb_width ? q.pcb_length + " x " + q.pcb_width + " mm" : null], ["UUT thickness", q.pcb_thickness != null ? q.pcb_thickness + " mm" : null],
+      ["Total test points", q.test_points != null ? q.test_points : null], ["Test point location", q.tp_na ? "NA" : locTxt || null], ["Wiring", q.wiring || null],
       ["High ampere pogo pins", q.high_amp ? "Yes – " + (q.high_amp_pins || []).map(function (p) { return p.qty + " pins x " + p.amps + " A" + (p.type ? " (" + p.type + ")" : ""); }).join("; ") : "No"],
       ["Max. component height", q.max_comp_height != null ? q.max_comp_height + " mm" : "NA"]]
       .filter(function (x) { return x[1] != null && x[1] !== ""; }).map(function (x) { return x[0] + " : " + x[1]; });
@@ -1621,6 +1628,10 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R9.6", date: "2026-12-21", items: [
+      "Quotation asks for UUT details (Unit Under Test): UUT length, width, thickness – printed as UUT size / UUT thickness",
+      "Test point location: NA option (no test points, e.g. product / box level UUT) – printed as NA",
+      "Wiring is a list with ＋ Add / － Remove like the other dropdowns"] },
     { v: "R9.5", date: "2026-12-20", items: [
       "T&C last page: closing line, two empty lines, then For MICROHUB and the mobile numbers (no dashes); address footer moved to the bottom of the page; closing & footer editable (✎) and part of the default set",
       "Delivery is entered as [ ] to [ ] weeks – empty on a new quotation and compulsory; 1 week / 2 to 3 weeks printed correctly",

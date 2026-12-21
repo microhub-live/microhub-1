@@ -136,3 +136,6 @@ create policy crm_products_delete on public.crm_products for delete to authentic
 --   variables in the text: {payment} {weeks} {mode} {transport}
 
 -- R9.5 (migration quote_tc_closing_block): crm_people.kind also 'tcclose' (greet / sign / foot), crm_quotations.tc_close jsonb
+
+-- R9.6 (migration quote_uut_tp_na_wiring_list): crm_people.kind also 'wiring' (Wired / Open wires / No wiring),
+--   crm_quotations.tp_na boolean (test point location not applicable). pcb_* columns now hold the UUT (unit under test) size.
