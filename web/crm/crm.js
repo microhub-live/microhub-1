@@ -507,22 +507,37 @@
     }).catch(function (e) { M.toast(M.msg(e), true); });
   }
   function poModal(l, q) {
-    M.openModal("<h2>PO received · " + esc(q.quote_no) + '</h2><div class="sub">' + esc(l.company) + " · " + M.money(q.total) + '</div>' +
-      '<p class="hint">Saving gives this order the next project code and creates the project for <b>' + esc(l.handled_by || "the engineer") + '</b> in Project Management. The lead becomes Won.</p>' +
-      M.formHtml([{ key: "po", label: "PO number / order ID", required: true }, { key: "po_date", label: "PO date", type: "date", "default": M.today() }, { key: "target", label: "Delivery target date", type: "date" }], {}, "po-") +
-      '<div class="err" id="po-err"></div><div class="foot"><button class="btn" id="po-cancel">Cancel</button><button class="btn pri" id="po-ok">Create project</button></div>', { wide: false });
-    $("po-cancel").onclick = function () { quoteList(l); };
-    $("po-ok").onclick = function () {
-      var b = this, po = $("po-po").value.trim();
-      if (!po) { $("po-err").textContent = "Enter the PO number."; return; }
-      b.disabled = true;
-      M.rpc("crm_quote_to_project", { p_quote: q.id, p_po: po, p_po_date: $("po-po_date").value || null, p_target: $("po-target").value || null })
-        .then(function (code) {
-          M.openModal('<h2>✔ Project created</h2><p style="font-size:18px">Project code <b>' + esc(code) + "</b> is assigned to PO " + esc(po) + ".</p><p class=\"hint\">It now appears in Project Management under " + esc(l.handled_by || "the engineer") + ".</p>" +
-            '<div class="foot"><a class="btn" href="/projects/" target="_blank">Open Project Management</a><button class="btn pri" id="po-done">Done</button></div>');
-          $("po-done").onclick = function () { M.closeModal(); A.show(A.cur, true); };
-        }).catch(function (e) { $("po-err").textContent = M.msg(e); b.disabled = false; });
-    };
+    // project owner: any portal user (not only the inquiry engineer); the project shows in that person's Project Management
+    M.rpc("crm_project_owners", {}).catch(function () { return []; }).then(function (rows) {
+      var names = (rows || []).map(function (r) { return typeof r === "string" ? r : r.name; }).filter(Boolean);
+      if (l.handled_by && names.indexOf(l.handled_by) < 0) names.unshift(l.handled_by);
+      var def = l.handled_by && names.indexOf(l.handled_by) >= 0 ? l.handled_by : "";
+      M.openModal("<h2>PO received · " + esc(q.quote_no) + '</h2><div class="sub">' + esc(l.company) + (seeMoney() ? " · " + M.money(q.total) : "") + " · inquiry handled by " + esc(l.handled_by || "-") + "</div>" +
+        '<p class="hint">Saving gives this order the next project code and creates the project in Project Management for the <b>project owner</b> you choose. The lead becomes Won.</p>' +
+        M.formHtml([{ key: "po", label: "PO number / order ID", required: true }, { key: "po_date", label: "PO date", type: "date", "default": M.today() }, { key: "target", label: "Delivery target date", type: "date" }], {}, "po-") +
+        '<div class="ownerbox"><label for="po-owner">Project owner <span class="req">*</span></label><select id="po-owner"><option value="">Select the person…</option>' +
+          names.map(function (n) { return '<option value="' + esc(n) + '"' + (n === def ? " selected" : "") + ">" + esc(n) + (n === l.handled_by ? " (handled the inquiry)" : "") + "</option>"; }).join("") +
+          '</select><div class="owner-pv" id="po-owner-pv"></div></div>' +
+        '<div class="err" id="po-err"></div><div class="foot"><button class="btn" id="po-cancel">Cancel</button><button class="btn pri" id="po-ok">Create project</button></div>', { wide: false });
+      var pv = function () {
+        var o = $("po-owner").value;
+        $("po-owner-pv").innerHTML = o ? '<span class="owner-av">' + esc(o.trim().charAt(0).toUpperCase()) + "</span><span>The project will be in <b>" + esc(o) + "</b>’s Project Management" + (o !== l.handled_by && l.handled_by ? " (inquiry was handled by " + esc(l.handled_by) + ")" : "") + ".</span>" : '<span class="hint">Choose who will own the project.</span>';
+      };
+      $("po-owner").onchange = pv; pv();
+      $("po-cancel").onclick = function () { quoteList(l); };
+      $("po-ok").onclick = function () {
+        var b = this, po = $("po-po").value.trim(), owner = $("po-owner").value;
+        if (!po) { $("po-err").textContent = "Enter the PO number."; return; }
+        if (!owner) { $("po-err").textContent = "Choose the project owner."; $("po-owner").focus(); return; }
+        b.disabled = true;
+        M.rpc("crm_quote_to_project", { p_quote: q.id, p_po: po, p_po_date: $("po-po_date").value || null, p_target: $("po-target").value || null, p_owner: owner })
+          .then(function (code) {
+            M.openModal('<h2>✔ Project created</h2><p style="font-size:18px">Project code <b>' + esc(code) + "</b> is assigned to PO " + esc(po) + ".</p><p class=\"hint\">It now appears in Project Management under <b>" + esc(owner) + "</b>.</p>" +
+              '<div class="foot"><a class="btn" href="/projects/" target="_blank">Open Project Management</a><button class="btn pri" id="po-done">Done</button></div>');
+            $("po-done").onclick = function () { M.closeModal(); A.show(A.cur, true); };
+          }).catch(function (e) { $("po-err").textContent = M.msg(e); b.disabled = false; });
+      };
+    });
   }
   /* model selection guide (Toggle TC51 / TC71, PSM100-300): PCB L x W must fit inside D x E,
      max component height R above the TC51 limit (25 mm) moves to TC71 */
@@ -1637,6 +1652,8 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R9.8", date: "2026-12-21", items: [
+      "PO received asks for the project owner (dropdown of portal users) – the project goes to that person in Project Management, who may differ from the inquiry engineer"] },
     { v: "R9.7", date: "2026-12-21", items: [
       "UUT details (length, width, thickness, max. component height, total test points) accept text too – e.g. 180 approx, 1.6 to 2.0, As per sample; the model guide uses the first number"] },
     { v: "R9.6", date: "2026-12-21", items: [

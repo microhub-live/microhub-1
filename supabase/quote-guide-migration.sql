@@ -141,3 +141,6 @@ create policy crm_products_delete on public.crm_products for delete to authentic
 --   crm_quotations.tp_na boolean (test point location not applicable). pcb_* columns now hold the UUT (unit under test) size.
 
 -- R9.7 (migration quote_uut_fields_text): crm_quotations.pcb_length, pcb_width, pcb_thickness, max_comp_height, test_points are text
+
+-- R9.8 (migration quote_to_project_owner): crm_project_owners() lists active portal users + PM team;
+--   crm_quote_to_project(p_quote, p_po, p_po_date, p_target, p_owner) creates the project for the chosen owner (engineer + team)
