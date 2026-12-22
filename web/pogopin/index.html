@@ -89,6 +89,9 @@
   .chart path.hov { transform:scale(1.04); }
   .chart .legend div[data-i]:hover, .bars .row:hover { background:var(--hover); border-radius:6px; }
   .chart.clickable [data-i], .bars.clickable .row { cursor:pointer; }
+  .specbox { margin-top:12px; padding:10px; border:1px dashed #c7d2fe; border-radius:10px; background:rgba(99,102,241,.05); }
+  .specgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:4px 10px; margin-top:6px; }
+  .spec { font-size:12px; color:#475569; white-space:normal; min-width:140px; }
   .count.clk { cursor:pointer; } .count.clk:hover { filter:brightness(1.06); transform:translateY(-1px); }
   .count.c5 { background:linear-gradient(135deg,#0ea5e9,#0284c7); } .count.c6 { background:linear-gradient(135deg,#8b5cf6,#6d28d9); }
   .dfilt { background:var(--card); border-radius:12px; padding:8px 10px; box-shadow:var(--shadow); }
@@ -205,6 +208,8 @@
         <div class="card"><h3>Stock quantity by group</h3><div class="pie-wrap" id="pie-group"></div></div>
         <div class="card"><h3>Stock quantity by brand</h3><div class="pie-wrap" id="pie-brand"></div></div>
         <div class="card"><h3>Stock quantity by type</h3><div class="pie-wrap" id="pie-type"></div></div>
+        <div class="card"><h3>Stock quantity by tip style</h3><div class="pie-wrap" id="pie-tip"></div></div>
+        <div class="card"><h3>Stock quantity by current rating</h3><div id="bar-amp"></div></div>
         <div class="card"><h3>Stock value by group</h3><div class="pie-wrap" id="pie-val"></div></div>
         <div class="card"><h3>Pins issued by project (top 8)</h3><div class="pie-wrap" id="pie-proj"></div></div>
         <div class="card"><h3>Last 30 days: in / issued / removed (pcs)</h3><div id="bar-30"></div></div>
@@ -225,6 +230,7 @@
         </select>
         <select id="f-loc"></select>
         <select id="f-vendor"></select>
+        <select id="f-tip"></select><select id="f-dia"></select><select id="f-collar"></select><select id="f-amp"></select><select id="f-plat"></select><select id="f-term"></select>
         <select id="f-has"><option value="">In stock or zero</option><option value="yes">In stock (qty &gt; 0)</option><option value="no">Zero stock</option></select>
         <input type="search" id="q" placeholder="Search part, brand, location, vendor, remarks…">
         <button class="btn sm" id="f-clear">Clear</button>
@@ -234,8 +240,8 @@
       <div class="wrap">
         <table>
           <thead><tr>
-            <th>Group</th><th>Type</th><th>Brand</th><th>Part</th>
-            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Location</th><th class="num">Rate</th><th class="num">Value</th><th>Vendor</th><th></th>
+            <th>Pitch / group</th><th>Type</th><th>Make / brand</th><th>Part</th>
+            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Specification</th><th>Location</th><th class="num">Rate</th><th class="num">Value</th><th>Vendor</th><th></th>
           </tr></thead>
           <tbody id="pins"></tbody>
         </table>
@@ -252,8 +258,8 @@
       <div class="wrap">
         <table>
           <thead><tr>
-            <th>Group</th><th>Type</th><th>Brand</th><th>Part</th>
-            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Location</th><th class="num">Rate</th><th class="num">Value</th><th>Vendor</th><th class="num">Order qty</th>
+            <th>Pitch / group</th><th>Type</th><th>Make / brand</th><th>Part</th>
+            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Specification</th><th>Location</th><th class="num">Rate</th><th class="num">Value</th><th>Vendor</th><th class="num">Order qty</th>
           </tr></thead>
           <tbody id="orders"></tbody>
         </table>
@@ -314,10 +320,10 @@
         <div class="card form admin-only hide" id="card-new">
           <h3>New item</h3>
           <div class="row">
-            <div><label>Group</label><select id="ni-grp"></select></div>
-            <div><label>Type</label><select id="ni-typ"></select></div>
+            <div><label>Pitch (mil) / group</label><select id="ni-grp"></select></div>
+            <div><label>Type (probe / receptacle)</label><select id="ni-typ"></select></div>
           </div>
-          <label>Brand</label>
+          <label>Make / brand</label>
           <select id="ni-brand"></select>
           <label>Part number</label><input id="ni-part">
           <div class="row">
@@ -331,6 +337,7 @@
           </div>
           <label>Vendor</label><input id="ni-vendor" list="dl-vendor">
           <label>Remarks</label><input id="ni-rem">
+          <div class="specbox"><b>Specification</b> <span class="hint" style="margin:0">(optional – used for filtering and picking pins for a project)</span><div id="ni-spec"></div></div>
           <div class="err" id="ni-err"></div>
           <div class="foot"><button class="btn pri" id="ni-go">Add item</button></div>
         </div>
@@ -397,7 +404,51 @@ var DEF = {
   brand: ["Microhub", "Ingun", "Fenimental", "MSB"],
   reason: ["Damaged / scrap", "Returned to supplier", "Lost / missing", "Stock count correction"]
 };
-var KIND_NAME = { group: "group / family", type: "type", brand: "brand", reason: "reason", project: "project code" };
+var KIND_NAME = { group: "pitch (mil) / group", type: "type", brand: "make / brand", reason: "reason", project: "project code", tipstyle: "tip style", plating: "plating", termination: "termination" };
+DEF.tipstyle = ["Crown (4 point)", "Crown (9 point)", "Spear / pointed", "Concave", "Flat", "Chisel", "Serrated", "Ball / radius", "Cup", "Star", "Flat with serration"];
+DEF.plating = ["Gold", "Rhodium", "Nickel", "Silver", "Hardened steel"];
+DEF.termination = ["Press-fit", "Wire wrap", "Solder cup", "Crimp", "Screw-in", "Quick connect"];
+// pin specification (optional fields on every pin)
+var SPEC = [
+  { k: "series", l: "Series / model", t: "text", ph: "e.g. GKS-100" },
+  { k: "tip_style", l: "Tip style", t: "list", kind: "tipstyle" },
+  { k: "tip_dia", l: "Tip diameter (mm)", t: "num" },
+  { k: "collar_height", l: "Collar height (mm)", t: "num" },
+  { k: "current_a", l: "Current rating (A)", t: "num" },
+  { k: "full_length", l: "Full length (mm)", t: "num" },
+  { k: "travel", l: "Working travel (mm)", t: "num" },
+  { k: "spring_force", l: "Spring force (gf)", t: "num" },
+  { k: "plating", l: "Plating", t: "list", kind: "plating" },
+  { k: "termination", l: "Termination (receptacle)", t: "list", kind: "termination" }];
+var SPEC_KIND = { tipstyle: "tip_style", plating: "plating", termination: "termination" };
+function specHtml(pre, p) {
+  return '<div class="specgrid">' + SPEC.map(function (f) {
+    var v = p && p[f.k] != null ? p[f.k] : "";
+    return '<div><label>' + esc(f.l) + "</label>" + (f.t === "list" ? '<select id="' + pre + "-" + f.k + '"></select>'
+      : '<input id="' + pre + "-" + f.k + '"' + (f.t === "num" ? ' type="number" min="0" step="any"' : "") + ' value="' + esc(v) + '" placeholder="' + esc(f.ph || "") + '">') + "</div>";
+  }).join("") + "</div>";
+}
+function specWire(pre, p) { SPEC.forEach(function (f) { if (f.t === "list") listSelect($(pre + "-" + f.k), f.kind, p && p[f.k] ? p[f.k] : "", "—"); }); }
+function specRead(pre) {
+  var o = {};
+  SPEC.forEach(function (f) { var el = $(pre + "-" + f.k), v = el ? el.value.trim() : ""; if (v === ADD || v === DEL) v = ""; if (f.t === "num" && v !== "" && !(+v >= 0)) throw new Error(f.l + " must be a number."); o[f.k] = v; });
+  return o;
+}
+function num0(v) { return v == null || v === "" ? "" : String(+v); }
+function specText(p) {
+  var a = [];
+  if (p.series) a.push(p.series);
+  if (p.tip_style) a.push(p.tip_style);
+  if (p.tip_dia != null && p.tip_dia !== "") a.push("Ø" + num0(p.tip_dia) + " mm");
+  if (p.collar_height != null && p.collar_height !== "") a.push("collar " + num0(p.collar_height) + " mm");
+  if (p.current_a != null && p.current_a !== "") a.push(num0(p.current_a) + " A");
+  if (p.full_length != null && p.full_length !== "") a.push("L " + num0(p.full_length) + " mm");
+  if (p.travel != null && p.travel !== "") a.push("travel " + num0(p.travel) + " mm");
+  if (p.spring_force != null && p.spring_force !== "") a.push(num0(p.spring_force) + " gf");
+  if (p.plating) a.push(p.plating);
+  if (p.termination) a.push(p.termination);
+  return a.join(" · ");
+}
 var ADD = "__add__", DEL = "__del__", NEWPIN = "__newpin__";
 var GROUP_ALIAS = { "40": "40 mil", "50": "50 mil", "75": "75 mil", "100": "100 mil", "125": "125 mil",
   "25a": "High Amp 25A", "high amp 25a": "High Amp 25A", "40a": "High Amp 40A", "high amp 40a": "High Amp 40A",
@@ -448,7 +499,8 @@ function L(kind) {
   var saved = (S.lists || []).filter(function (x) { return x.kind === kind && x.active; })
     .sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name); }).map(function (x) { return x.name; });
   var base = saved.length ? saved : (DEF[kind] || []);
-  var used = kind === "group" ? S.pins.map(function (p) { return p.group; }) : kind === "type" ? S.pins.map(function (p) { return p.type; }) : kind === "brand" ? S.pins.map(function (p) { return p.brand; }) : [];
+  var used = kind === "group" ? S.pins.map(function (p) { return p.group; }) : kind === "type" ? S.pins.map(function (p) { return p.type; }) : kind === "brand" ? S.pins.map(function (p) { return p.brand; })
+    : SPEC_KIND[kind] ? S.pins.map(function (p) { return p[SPEC_KIND[kind]]; }) : [];
   var hidden = {}; (S.lists || []).forEach(function (x) { if (x.kind === kind && !x.active) hidden[x.name.toLowerCase()] = 1; });
   // values removed from the list stay on the pins that use them, but are not offered again
   return uniqKeep(base.concat(used.filter(function (u) { return u && !hidden[String(u).toLowerCase()]; }).sort()));
@@ -491,7 +543,9 @@ async function getData() {
     pins: res[0].map(function (p) {
       return { id: p.id, group: p.grp, type: p.type || "Other", brand: p.brand, part: p.part,
                qty: p.qty || 0, min: p.min || 0, max: p.max || 0, location: p.location || "", rate: Number(p.unit_cost) || 0,
-               vendor: p.vendor || "", remarks: p.remarks || "" };
+               vendor: p.vendor || "", remarks: p.remarks || "",
+               series: p.series || "", tip_style: p.tip_style || "", tip_dia: p.tip_dia, collar_height: p.collar_height, current_a: p.current_a,
+               full_length: p.full_length, travel: p.travel, spring_force: p.spring_force, plating: p.plating || "", termination: p.termination || "" };
     }),
     logs: res[1].map(function (l) {
       return { id: l.id, ts: Date.parse(l.ts) || 0, type: l.type, pinId: l.pin_id, label: l.label, qty: l.qty,
@@ -510,7 +564,7 @@ function call(fn) {
     case "addPin": var o = a[0];
       return rpc("add_pin", { p_group: o.group, p_type: o.type, p_brand: o.brand, p_part: o.part,
         p_qty: Number(o.qty) || 0, p_min: Number(o.min) || 0, p_max: Number(o.max) || 0,
-        p_location: o.location || null, p_rate: Number(o.rate) || 0, p_vendor: o.vendor || null, p_remarks: o.remarks || null });
+        p_location: o.location || null, p_rate: Number(o.rate) || 0, p_vendor: o.vendor || null, p_remarks: o.remarks || null, p_spec: o.spec || null });
     case "bulkImport": return rpc("bulk_import", { p_rows: a[0] });
   }
   return Promise.reject(new Error("Unknown action " + fn));
@@ -575,6 +629,13 @@ function fillFilters() {
   keepValue($("f-type"), opts(L("type"), "All types"));
   keepValue($("f-loc"), opts(unique(S.pins.map(function (p) { return p.location; })), "All locations"));
   keepValue($("f-vendor"), opts(unique(S.pins.map(function (p) { return p.vendor; })), "All vendors"));
+  var distinct = function (k, fmt) { var o = {}; S.pins.forEach(function (p) { if (p[k] != null && p[k] !== "") o[String(+p[k])] = 1; }); return Object.keys(o).sort(function (a, b) { return a - b; }).map(function (v) { return '<option value="' + v + '">' + esc(fmt(v)) + "</option>"; }).join(""); };
+  keepValue($("f-tip"), opts(unique(S.pins.map(function (p) { return p.tip_style; })), "All tip styles"));
+  keepValue($("f-dia"), '<option value="">All tip Ø</option>' + distinct("tip_dia", function (v) { return "Tip Ø " + v + " mm"; }));
+  keepValue($("f-collar"), '<option value="">All collar heights</option>' + distinct("collar_height", function (v) { return "Collar " + v + " mm"; }));
+  keepValue($("f-amp"), '<option value="">All current ratings</option>' + distinct("current_a", function (v) { return v + " A"; }));
+  keepValue($("f-plat"), opts(unique(S.pins.map(function (p) { return p.plating; })), "All plating"));
+  keepValue($("f-term"), opts(unique(S.pins.map(function (p) { return p.termination; })), "All terminations"));
   keepValue($("df-grp"), opts(L("group"), "All groups"));
   keepValue($("df-brand"), opts(brandList(), "All brands"));
   keepValue($("df-type"), opts(L("type"), "All types"));
@@ -647,6 +708,8 @@ function fillForms() {
   listSelect($("ni-brand"), "brand", $("ni-brand").dataset.prev || L("brand")[0]);
   listSelect($("rm-why"), "reason", $("rm-why").dataset.prev || L("reason")[0]);
   listSelect($("is-proj"), "project", $("is-proj").dataset.prev || "", "Choose the project…");
+  if (!$("ni-tip_style")) $("ni-spec").innerHTML = specHtml("ni", null);
+  SPEC.forEach(function (f) { if (f.t === "list") listSelect($("ni-" + f.k), f.kind, $("ni-" + f.k).dataset.prev || "", "—"); });
   ["is", "rc", "rm"].forEach(function (p) {
     listSelect($(p + "-fam"), "group", $(p + "-fam").dataset.prev || "", "Choose a family…");
     listSelect($(p + "-typ"), "type", $(p + "-typ").dataset.prev || "", "All types");
@@ -663,7 +726,8 @@ function setupCascade(p) {
     var list = !f ? [] : S.pins.filter(function (x) { return x.group === f && (!t || x.type === t); })
       .sort(function (a, b) { return (a.brand + a.part).localeCompare(b.brand + b.part, undefined, { numeric: true }); });
     pin.innerHTML = '<option value="">' + (f ? (list.length ? "Select a pin…" : "No pins match") : "Choose a family first") + "</option>" +
-      list.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.brand + " " + x.part) + " (qty " + x.qty + (x.location ? " · " + x.location : "") + ")</option>"; }).join("") +
+      list.map(function (x) { var sp = [x.tip_style, x.tip_dia != null && x.tip_dia !== "" ? "Ø" + num0(x.tip_dia) : "", x.current_a != null && x.current_a !== "" ? num0(x.current_a) + "A" : ""].filter(Boolean).join(" ");
+        return '<option value="' + esc(x.id) + '">' + esc(x.brand + " " + x.part + (x.type ? " · " + x.type : "") + (sp ? " · " + sp : "")) + " (qty " + x.qty + (x.location ? " · " + x.location : "") + ")</option>"; }).join("") +
       (can(["admin"]) ? '<option value="' + NEWPIN + '">＋ Add new pin…</option>' : "");
     // restore the previous selection only if that pin is still in the list
     if (prev && list.some(function (x) { return x.id === prev; })) pin.value = prev;
@@ -708,9 +772,9 @@ function drillPins(title, rows) {
   rows = rows.slice().sort(sortPins);
   var tq = rows.reduce(function (s, p) { return s + p.qty; }, 0), tv = rows.reduce(function (s, p) { return s + value(p); }, 0);
   $("modalbox").innerHTML = "<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + " pin type(s) · " + tq.toLocaleString() + " pcs" + (tv ? " · " + money(tv) : "") + "</div>" +
-    '<div class="dtbl wrap"><table><thead><tr><th>Group</th><th>Type</th><th>Brand</th><th>Part</th><th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Location</th><th class="num">Value</th></tr></thead><tbody>' +
-    (rows.length ? rows.map(function (p) { var s = status(p); return "<tr><td>" + esc(p.group) + "</td><td>" + esc(p.type) + "</td><td>" + esc(p.brand) + "</td><td>" + esc(p.part) + '</td><td class="num"><b>' + p.qty.toLocaleString() + '</b></td><td class="num">' + p.min + '</td><td class="num">' + p.max + '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + "</span></td><td>" + esc(p.location) + '</td><td class="num">' + (p.rate ? money(value(p)) : "") + "</td></tr>"; }).join("")
-      : '<tr><td colspan="10" class="empty">Nothing here.</td></tr>') + "</tbody></table></div>" +
+    '<div class="dtbl wrap"><table><thead><tr><th>Pitch / group</th><th>Type</th><th>Make / brand</th><th>Part</th><th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Specification</th><th>Location</th><th class="num">Value</th></tr></thead><tbody>' +
+    (rows.length ? rows.map(function (p) { var s = status(p); return "<tr><td>" + esc(p.group) + "</td><td>" + esc(p.type) + "</td><td>" + esc(p.brand) + "</td><td>" + esc(p.part) + '</td><td class="num"><b>' + p.qty.toLocaleString() + '</b></td><td class="num">' + p.min + '</td><td class="num">' + p.max + '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + '</span></td><td class="spec">' + esc(specText(p)) + "</td><td>" + esc(p.location) + '</td><td class="num">' + (p.rate ? money(value(p)) : "") + "</td></tr>"; }).join("")
+      : '<tr><td colspan="11" class="empty">Nothing here.</td></tr>') + "</tbody></table></div>" +
     '<div class="foot"><button class="btn" id="d-xlsx">⬇ Excel</button><button class="btn pri" id="d-close">Close</button></div>';
   $("modal").classList.remove("hide");
   $("d-close").onclick = closeModal;
@@ -743,6 +807,9 @@ function renderDash() {
   MH.pie("pie-group", sumBy(function (p) { return p.group; }, q, pins), { onClick: byKey("group", "Group"), tip: tipPins("group") });
   MH.pie("pie-brand", sumBy(function (p) { return p.brand; }, q, pins), { onClick: byKey("brand", "Brand"), tip: tipPins("brand") });
   MH.pie("pie-type", sumBy(function (p) { return p.type; }, q, pins), { onClick: byKey("type", "Type"), tip: tipPins("type") });
+  MH.pie("pie-tip", sumBy(function (p) { return p.tip_style || "(not given)"; }, q, pins), { top: 8, onClick: function (lab) { drillPins("Tip style: " + lab, pins.filter(function (p) { return (p.tip_style || "(not given)") === lab; })); } });
+  MH.bars("bar-amp", sumBy(function (p) { return p.current_a != null && p.current_a !== "" ? num0(p.current_a) + " A" : "(not given)"; }, q, pins),
+    { onClick: function (lab) { drillPins("Current rating: " + lab, pins.filter(function (p) { return (p.current_a != null && p.current_a !== "" ? num0(p.current_a) + " A" : "(not given)") === lab; })); } });
   var vals = sumBy(function (p) { return p.group; }, value, pins);
   if (vals.length) MH.pie("pie-val", vals, { donut: true, fmt: money, centerLabel: "value", onClick: byKey("group", "Stock value – group") });
   else $("pie-val").innerHTML = '<div class="empty" style="padding:16px">Add a rate on the pins (Edit) to see the stock value.</div>';
@@ -771,12 +838,14 @@ function pinRowHtml(p, extra) {
   var s = status(p);
   return "<td>" + esc(p.group) + "</td><td>" + esc(p.type) + "</td><td>" + esc(p.brand) + "</td><td>" + esc(p.part) + (p.remarks ? '<div class="hint" style="margin:0">' + esc(p.remarks) + "</div>" : "") +
     '</td><td class="num"><b>' + p.qty.toLocaleString() + '</b></td><td class="num">' + p.min + '</td><td class="num">' + p.max +
-    '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + "</span></td><td>" + esc(p.location) + '</td><td class="num">' + (p.rate ? money(p.rate) : "") +
+    '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + '</span></td><td class="spec">' + esc(specText(p)) + "</td><td>" + esc(p.location) + '</td><td class="num">' + (p.rate ? money(p.rate) : "") +
     '</td><td class="num">' + (p.rate ? money(value(p)) : "") + "</td><td>" + esc(p.vendor) + "</td>" + extra;
 }
 
 function stockRows() {
   var g = $("f-grp").value, b = $("f-brand").value, t = $("f-type").value, st = $("f-status").value, lo = $("f-loc").value, ve = $("f-vendor").value, has = $("f-has").value;
+  var tp = $("f-tip").value, di = $("f-dia").value, co = $("f-collar").value, am = $("f-amp").value, pl = $("f-plat").value, te = $("f-term").value;
+  var same = function (a, v) { return a != null && a !== "" && +a === +v; };
   var q = $("q").value.trim().toLowerCase();
   return S.pins.filter(function (p) {
     if (g && p.group !== g) return false;
@@ -785,9 +854,15 @@ function stockRows() {
     if (st && status(p) !== st) return false;
     if (lo && p.location !== lo) return false;
     if (ve && p.vendor !== ve) return false;
+    if (tp && p.tip_style !== tp) return false;
+    if (di && !same(p.tip_dia, di)) return false;
+    if (co && !same(p.collar_height, co)) return false;
+    if (am && !same(p.current_a, am)) return false;
+    if (pl && p.plating !== pl) return false;
+    if (te && p.termination !== te) return false;
     if (has === "yes" && !(p.qty > 0)) return false;
     if (has === "no" && p.qty > 0) return false;
-    if (q && [p.part, p.brand, p.group, p.type, p.location, p.vendor, p.remarks].join(" ").toLowerCase().indexOf(q) < 0) return false;
+    if (q && [p.part, p.brand, p.group, p.type, p.location, p.vendor, p.remarks, specText(p)].join(" ").toLowerCase().indexOf(q) < 0) return false;
     return true;
   }).sort(sortPins);
 }
@@ -795,7 +870,7 @@ function renderPins() {
   var rows = stockRows(), mover = can(["admin", "storekeeper"]);
   $("stock-sum").innerHTML = "<b>" + rows.length + "</b> of " + S.pins.length + " pin type(s) · <b>" + rows.reduce(function (s, p) { return s + p.qty; }, 0).toLocaleString() + "</b> pcs" +
     (rows.some(function (p) { return p.rate; }) ? " · stock value <b>" + money(rows.reduce(function (s, p) { return s + value(p); }, 0)) + "</b>" : "");
-  if (!rows.length) { $("pins").innerHTML = '<tr><td colspan="13" class="empty">No items match.</td></tr>'; return; }
+  if (!rows.length) { $("pins").innerHTML = '<tr><td colspan="14" class="empty">No items match.</td></tr>'; return; }
   $("pins").innerHTML = rows.map(function (p) {
     return "<tr>" + pinRowHtml(p, '<td class="act">' + (mover ? '<button class="btn sm" data-id="' + esc(p.id) + '">+ Stock</button> ' : "") +
       (can(["admin"]) ? '<button class="btn sm" data-edit="' + esc(p.id) + '">Edit</button> <button class="btn sm bad" data-del="' + esc(p.id) + '">Delete</button>' : "") + "</td>") + "</tr>";
@@ -810,7 +885,7 @@ function orderRows() {
 function renderOrder() {
   var rows = orderRows(), units = rows.reduce(function (s, r) { return s + r.order; }, 0), cost = rows.reduce(function (s, r) { return s + r.order * (r.p.rate || 0); }, 0);
   $("order-sum").innerHTML = "<b>" + rows.length + "</b> item(s) low or out &middot; <b>" + units.toLocaleString() + "</b> pcs to order" + (cost ? " &middot; approx. <b>" + money(cost) + "</b>" : "");
-  if (!rows.length) { $("orders").innerHTML = '<tr><td colspan="13" class="empty">Nothing to order. All pins are available.</td></tr>'; return; }
+  if (!rows.length) { $("orders").innerHTML = '<tr><td colspan="14" class="empty">Nothing to order. All pins are available.</td></tr>'; return; }
   $("orders").innerHTML = rows.map(function (r) {
     return "<tr>" + pinRowHtml(r.p, '<td class="num"><b>' + r.order.toLocaleString() + "</b></td>") + "</tr>";
   }).join("");
@@ -922,9 +997,9 @@ function parseBulk(text) {
 }
 
 /* ---------- events ---------- */
-["f-grp", "f-brand", "f-type", "f-status", "f-loc", "f-vendor", "f-has"].forEach(function (id) { $(id).onchange = renderPins; });
+["f-grp", "f-brand", "f-type", "f-status", "f-loc", "f-vendor", "f-has", "f-tip", "f-dia", "f-collar", "f-amp", "f-plat", "f-term"].forEach(function (id) { $(id).onchange = renderPins; });
 $("q").oninput = renderPins;
-$("f-clear").onclick = function () { ["f-grp", "f-brand", "f-type", "f-status", "f-loc", "f-vendor", "f-has", "q"].forEach(function (id) { $(id).value = ""; }); renderPins(); };
+$("f-clear").onclick = function () { ["f-grp", "f-brand", "f-type", "f-status", "f-loc", "f-vendor", "f-has", "f-tip", "f-dia", "f-collar", "f-amp", "f-plat", "f-term", "q"].forEach(function (id) { $(id).value = ""; }); renderPins(); };
 ["df-grp", "df-brand", "df-type", "df-loc"].forEach(function (id) { $(id).onchange = renderDash; });
 $("df-clear").onclick = function () { ["df-grp", "df-brand", "df-type", "df-loc"].forEach(function (id) { $(id).value = ""; }); renderDash(); };
 document.querySelectorAll(".count.clk").forEach(function (c) {
@@ -949,8 +1024,8 @@ $("master").onclick = function () {
     .catch(function (e) { toast(msg(e), true); }).then(function () { b.disabled = false; });
 };
 
-var PIN_HEAD = ["Group", "Type", "Brand", "Part", "Qty", "Min", "Max", "Status", "Location", "Rate", "Value", "Vendor", "Remarks"];
-function pinCells(p) { return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], p.location, p.rate, value(p), p.vendor, p.remarks]; }
+var PIN_HEAD = ["Pitch / group", "Type", "Make / brand", "Part", "Qty", "Min", "Max", "Status", "Location", "Rate", "Value", "Vendor", "Remarks"].concat(SPEC.map(function (f) { return f.l; }));
+function pinCells(p) { return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], p.location, p.rate, value(p), p.vendor, p.remarks].concat(SPEC.map(function (f) { return p[f.k] == null ? "" : p[f.k]; })); }
 $("stock-xlsx").onclick = function () { var rows = stockRows(); MH.exportExcel("pogo-pin-stock-" + stamp(), [{ name: "Stock", header: PIN_HEAD, rows: rows.map(pinCells) }]); };
 $("order-csv").onclick = function () {
   var rows = orderRows();
@@ -1004,26 +1079,27 @@ $("pins").onclick = function (e) {
 function pinModal(p, pre, after) {
   var isNew = !p; p = p || { group: (pre && pre.group) || L("group")[0], type: (pre && pre.type) || "Probe", brand: L("brand")[0], part: "", min: 0, max: 0, location: "", rate: 0, vendor: "", remarks: "" };
   $("modalbox").innerHTML = "<h2>" + (isNew ? "New pin" : "Edit pin") + '</h2><div class="sub">' + (isNew ? "Opening quantity is added as stock." : "Stock quantity changes only through receive / issue / remove.") + "</div>" +
-    '<div class="row"><div><label>Group / family</label><select id="e-grp"></select></div><div><label>Type</label><select id="e-typ"></select></div></div>' +
-    '<label>Brand</label><select id="e-brand"></select><label>Part number</label><input id="e-part" value="' + esc(p.part) + '">' +
+    '<div class="row"><div><label>Pitch (mil) / group</label><select id="e-grp"></select></div><div><label>Type (probe / receptacle)</label><select id="e-typ"></select></div></div>' +
+    '<label>Make / brand</label><select id="e-brand"></select><label>Part number</label><input id="e-part" value="' + esc(p.part) + '">' +
     '<div class="row">' + (isNew ? '<div><label>Opening qty</label><input id="e-qty" type="number" min="0" step="1" value="0"></div>' : "") +
     '<div><label>Min</label><input id="e-min" type="number" min="0" value="' + p.min + '"></div><div><label>Max</label><input id="e-max" type="number" min="0" value="' + p.max + '"></div></div>' +
     '<div class="row"><div><label>Location / rack</label><input id="e-loc" list="dl-loc" value="' + esc(p.location) + '"></div><div><label>Rate (₹ per pc)</label><input id="e-rate" type="number" min="0" step="any" value="' + (p.rate || "") + '"></div></div>' +
     '<label>Vendor</label><input id="e-vendor" list="dl-vendor" value="' + esc(p.vendor) + '"><label>Remarks</label><input id="e-rem" value="' + esc(p.remarks) + '">' +
+    '<div class="specbox"><b>Specification</b>' + specHtml("e", p) + "</div>" +
     '<div class="err" id="e-err"></div><div class="foot"><button class="btn" id="e-cancel">Cancel</button><button class="btn pri" id="e-ok">' + (isNew ? "Add pin" : "Save") + "</button></div>";
   $("modal").classList.remove("hide");
-  listSelect($("e-grp"), "group", p.group); listSelect($("e-typ"), "type", p.type); listSelect($("e-brand"), "brand", p.brand);
+  listSelect($("e-grp"), "group", p.group); listSelect($("e-typ"), "type", p.type); listSelect($("e-brand"), "brand", p.brand); specWire("e", p);
   $("e-cancel").onclick = closeModal;
   $("e-ok").onclick = function () {
     var o = {};
     act($("e-ok"), $("e-err"), function () {
       o = { group: pickVal($("e-grp"), "group"), type: pickVal($("e-typ"), "type"), brand: pickVal($("e-brand"), "brand"), part: $("e-part").value.trim(),
         min: Math.max(0, Math.trunc(+$("e-min").value || 0)), max: Math.max(0, Math.trunc(+$("e-max").value || 0)), location: $("e-loc").value.trim(),
-        rate: Math.max(0, +$("e-rate").value || 0), vendor: $("e-vendor").value.trim(), remarks: $("e-rem").value.trim() };
+        rate: Math.max(0, +$("e-rate").value || 0), vendor: $("e-vendor").value.trim(), remarks: $("e-rem").value.trim(), spec: specRead("e") };
       if (!o.part) throw new Error("Enter the part number.");
       if (isNew) { o.qty = Math.max(0, Math.trunc(+$("e-qty").value || 0)); return call("addPin", o); }
       return sb.rpc("edit_pin", { p_pin: p.id, p_group: o.group, p_type: o.type, p_brand: o.brand, p_part: o.part, p_min: o.min, p_max: o.max,
-        p_location: o.location, p_rate: o.rate, p_vendor: o.vendor, p_remarks: o.remarks }).then(function (r) { if (r.error) throw r.error; });
+        p_location: o.location, p_rate: o.rate, p_vendor: o.vendor, p_remarks: o.remarks, p_spec: o.spec }).then(function (r) { if (r.error) throw r.error; });
     }, isNew ? "Pin added." : "Saved.", function () { closeModal(); if (after) setTimeout(function () { after(o); }, 0); });
   };
   // after a successful add, the list is reloaded by act(); run "after" once the data is back
@@ -1063,8 +1139,9 @@ $("rm-go").onclick = function () {
 $("ni-go").onclick = function () {
   act($("ni-go"), $("ni-err"), function () {
     return call("addPin", { group: pickVal($("ni-grp"), "group"), type: pickVal($("ni-typ"), "type"), brand: pickVal($("ni-brand"), "brand"), part: $("ni-part").value.trim(),
-      qty: $("ni-qty").value, min: $("ni-min").value, max: $("ni-max").value, location: $("ni-loc").value.trim(), rate: $("ni-rate").value, vendor: $("ni-vendor").value.trim(), remarks: $("ni-rem").value.trim() });
-  }, "Item added.", function () { ["ni-part", "ni-loc", "ni-rate", "ni-vendor", "ni-rem"].forEach(function (id) { $(id).value = ""; }); $("ni-qty").value = "0"; });
+      qty: $("ni-qty").value, min: $("ni-min").value, max: $("ni-max").value, location: $("ni-loc").value.trim(), rate: $("ni-rate").value, vendor: $("ni-vendor").value.trim(), remarks: $("ni-rem").value.trim(), spec: specRead("ni") });
+  }, "Item added.", function () { ["ni-part", "ni-loc", "ni-rate", "ni-vendor", "ni-rem"].forEach(function (id) { $(id).value = ""; }); $("ni-qty").value = "0";
+    SPEC.forEach(function (f) { var el = $("ni-" + f.k); if (f.t === "list") { el.value = ""; el.dataset.prev = ""; } else el.value = ""; }); });
 };
 // bulk
 $("bulkgo").onclick = function () {

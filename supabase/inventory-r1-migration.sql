@@ -13,3 +13,6 @@
 
 -- Inventory R1.1 (migration inv_item_prefix_code): inv_items.prefix; before-insert trigger gives code PREFIX-001, PREFIX-002 …
 --   (running number per prefix); code and prefix cannot change after the item exists
+
+-- Inventory R1.2 (migration pins_specification): pins.series, tip_style, tip_dia, collar_height, current_a, full_length, travel,
+--   spring_force, plating, termination; pin_lists kinds tipstyle / plating / termination; add_pin / edit_pin take p_spec jsonb

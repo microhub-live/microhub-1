@@ -3,7 +3,7 @@
   var db = { pins: [], log: [], pin_lists: [], projects: [{code:'MH0007',title:'Fixture for ABC',src:'pm'}],
     users: [{email:'a@x.com',name:'Admin',is_admin:true,active:true,modules:{}}],
     modules: [{slug:'pogopin',name:'Pogo Pin Stock',description:'Inventory for pogo pins',path:'/pogopin/',tag:'PP',color:'indigo',roles:['admin','storekeeper','viewer'],active:true,sort:10,tabs:[{key:'dash',label:'Dashboard'},{key:'stock',label:'Stock'},{key:'issue',label:'Issue to Project'}]},{slug:'crm',name:'Sales CRM',description:'Leads',path:'/crm/',tag:'CRM',color:'blue',roles:['admin','editor','viewer'],active:true,sort:20,tabs:[{key:'dash',label:'Dashboard'},{key:'new',label:'New Lead'},{key:'leads',label:'Leads'},{key:'reports',label:'Reports'}]}] };
-  [['group',GROUPS],['type',['Probe','Receptacle','Other']],['brand',['Microhub','Ingun','Fenimental','MSB']],['reason',['Damaged / scrap','Returned to supplier','Lost / missing','Stock count correction']]].forEach(function(k){ k[1].forEach(function(n,i){ db.pin_lists.push({id:'L'+k[0]+i,kind:k[0],name:n,sort:i+1,active:true}); }); });
+  [['tipstyle',['Crown (4 point)','Spear / pointed','Concave','Flat']],['plating',['Gold','Rhodium']],['termination',['Press-fit','Wire wrap']],['group',GROUPS],['type',['Probe','Receptacle','Other']],['brand',['Microhub','Ingun','Fenimental','MSB']],['reason',['Damaged / scrap','Returned to supplier','Lost / missing','Stock count correction']]].forEach(function(k){ k[1].forEach(function(n,i){ db.pin_lists.push({id:'L'+k[0]+i,kind:k[0],name:n,sort:i+1,active:true}); }); });
   window.__db = db; window.__calls = [];
   if (window.__me === undefined) window.__me = 'a@x.com';
   if (window.__signed === undefined) window.__signed = true;
@@ -16,6 +16,7 @@
   function logit(type,pin,qty,project,to,by,ref){
     db.log.push({id:id(),ts:new Date().toISOString(),type:type,pin_id:pin.id,label:pin.grp+' | '+pin.type+' | '+pin.brand+' | '+pin.part,qty:qty,project:project,to_name:to,by_name:by,ref:ref||''});
   }
+  function specApply(p,sp){ ['series','tip_style','plating','termination'].forEach(function(k){ p[k]=sp[k]||null; }); ['tip_dia','collar_height','current_a','full_length','travel','spring_force'].forEach(function(k){ p[k]=sp[k]===''||sp[k]==null?null:+sp[k]; }); [['tipstyle','tip_style'],['plating','plating'],['termination','termination']].forEach(function(x){ if(sp[x[1]] && !db.pin_lists.some(function(l){return l.kind===x[0]&&l.name===sp[x[1]]})) db.pin_lists.push({id:id(),kind:x[0],name:sp[x[1]],sort:100,active:true}); }); }
   function change(pid,d,type,proj,to,by,ref){
     var p=db.pins.filter(function(x){return x.id===pid})[0]; if(!p) return err('Item not found.');
     if(p.qty+d<0) return err('Only '+p.qty+' in stock.');
@@ -54,11 +55,11 @@
     if(name==='pin_projects'){ var seen={},out=[]; db.projects.concat(db.pin_lists.filter(function(l){return l.kind==='project'&&l.active}).map(function(l){return {code:l.name,title:'',src:'added'}})).concat(db.log.filter(function(l){return l.type==='issue'}).map(function(l){return {code:l.project,title:'',src:'used'}})).forEach(function(p){ if(p.code&&!seen[p.code]){seen[p.code]=1;out.push(p);} }); return {data:out}; }
     if(name==='pin_list_add'){ if(a.p_kind==='project'?!mover:role!=='admin') return err('You are not authorised to do this.'); var nm=a.p_kind==='project'?a.p_name.trim().toUpperCase():a.p_name.trim(); var ex=db.pin_lists.filter(function(l){return l.kind===a.p_kind&&l.name.toLowerCase()===nm.toLowerCase()})[0]; if(ex) ex.active=true; else db.pin_lists.push({id:id(),kind:a.p_kind,name:nm,sort:100,active:true}); return {data:nm}; }
     if(name==='pin_list_remove'){ if(role!=='admin') return err('You are not authorised to do this.'); var nm2=a.p_name.trim().toLowerCase(), hit=db.pin_lists.filter(function(l){return l.kind===a.p_kind&&l.name.toLowerCase()===nm2})[0]; if(hit) hit.active=false; else db.pin_lists.push({id:id(),kind:a.p_kind,name:a.p_name.trim(),sort:100,active:false}); return {data:null}; }
-    if(name==='edit_pin'){ if(role!=='admin') return err('You are not authorised to do this.'); var ep=db.pins.filter(function(p){return p.id===a.p_pin})[0]; Object.assign(ep,{grp:a.p_group,type:a.p_type,brand:a.p_brand,part:a.p_part,min:a.p_min,max:a.p_max,location:a.p_location,unit_cost:a.p_rate,vendor:a.p_vendor,remarks:a.p_remarks}); return {data:null}; }
+    if(name==='edit_pin'){ if(role!=='admin') return err('You are not authorised to do this.'); var ep=db.pins.filter(function(p){return p.id===a.p_pin})[0]; Object.assign(ep,{grp:a.p_group,type:a.p_type,brand:a.p_brand,part:a.p_part,min:a.p_min,max:a.p_max,location:a.p_location,unit_cost:a.p_rate,vendor:a.p_vendor,remarks:a.p_remarks}); if(a.p_spec) specApply(ep,a.p_spec); return {data:null}; }
     if(name==='issue_stock'){ if(!mover) return err('You are not authorised to do this.'); if(!a.p_by) return err('Issued by (your name) is required.'); return change(a.p_pin,-a.p_qty,'issue',a.p_project,a.p_to,a.p_by); }
     if(name==='remove_stock'){ if(role!=='admin') return err('You are not authorised to do this.'); return change(a.p_pin,-a.p_qty,'rm',a.p_reason,a.p_remarks,'Admin'); }
     if(name==='add_pin'){ if(role!=='admin') return err('You are not authorised to do this.');
-      db.pins.push({id:id(),grp:a.p_group,type:a.p_type||'Other',brand:a.p_brand,part:a.p_part,qty:a.p_qty,min:a.p_min,max:a.p_max,location:a.p_location,unit_cost:a.p_rate||0,vendor:a.p_vendor,remarks:a.p_remarks}); return {data:null}; }
+      db.pins.push({id:id(),grp:a.p_group,type:a.p_type||'Other',brand:a.p_brand,part:a.p_part,qty:a.p_qty,min:a.p_min,max:a.p_max,location:a.p_location,unit_cost:a.p_rate||0,vendor:a.p_vendor,remarks:a.p_remarks}); if(a.p_spec) specApply(db.pins[db.pins.length-1],a.p_spec); return {data:null}; }
     if(name==='bulk_import'){ var add=0,upd=0;
       a.p_rows.forEach(function(r){ if(!r.group) return;
         var h=db.pins.filter(function(p){return p.grp===r.group&&p.brand.toLowerCase()===r.brand.toLowerCase()&&p.part.toLowerCase()===r.part.toLowerCase()})[0];

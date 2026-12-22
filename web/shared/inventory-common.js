@@ -4,6 +4,11 @@
   "use strict";
   // newest first; the first entry is the current revision
   var CHANGELOG = [
+    { v: "R1.2", date: "2026-12-22", items: [
+      "Pogo Pin Stock: every pin can keep its specification – series / model, tip style (＋ add), tip diameter, collar height, current rating (A), full length, working travel, spring force, plating (＋ add) and termination (＋ add)",
+      "Pogo Pin Stock: Specification column and new filters – tip style, tip Ø, collar height, current rating, plating, termination; search also looks in the specification",
+      "Pogo Pin Stock: dashboard charts by tip style and by current rating (click to see the pins); pin dropdowns show tip style, Ø and current",
+      "Labels: Pitch (mil) / group, Type (probe / receptacle), Make / brand; specification in all Excel exports and the master Excel"] },
     { v: "R1.1", date: "2026-12-22", items: [
       "Back button in Pogo Pin Stock and General Inventory goes to the Inventory page (Pogo Pin Stock / General Inventory), not the portal home",
       "General Inventory: separate tabs ＋ Add New Item, ⬇ Stock In and ⬆ Stock Out (simple screens, numbered steps, stock before / after shown)",
@@ -91,8 +96,10 @@
           { name: "Info", header: ["Field", "Value"], rows: [
             ["File", "Microhub inventory master (backup)"], ["Revision", VERSION], ["Created", dt(new Date())], ["Created by", who || ""],
             ["Pogo pin items", pins.length], ["Pogo log entries", log.length], ["General inventory items", items.length], ["General movements", mv.length]].concat(notes.map(function (x) { return ["Note", x]; })) },
-          { name: "Pogo pins", header: ["Group", "Type", "Brand", "Part number", "Qty", "Min", "Max", "Status", "Order qty (to max)", "Location", "Rate", "Stock value", "Vendor", "Remarks", "Created"],
-            rows: pins.map(function (p) { return [p.grp, p.type, p.brand, p.part, n(p.qty), n(p.min), n(p.max), pinStatus(p), pinStatus(p) === "Available" ? 0 : Math.max(0, n(p.max) - n(p.qty)), p.location || "", n(p.unit_cost), Math.round(n(p.qty) * n(p.unit_cost) * 100) / 100, p.vendor || "", p.remarks || "", dt(p.created_at)]; }) },
+          { name: "Pogo pins", header: ["Pitch / group", "Type", "Make / brand", "Part number", "Qty", "Min", "Max", "Status", "Order qty (to max)", "Location", "Rate", "Stock value", "Vendor", "Remarks",
+              "Series / model", "Tip style", "Tip diameter (mm)", "Collar height (mm)", "Current (A)", "Full length (mm)", "Working travel (mm)", "Spring force (gf)", "Plating", "Termination", "Created"],
+            rows: pins.map(function (p) { var e = function (v) { return v == null ? "" : v; }; return [p.grp, p.type, p.brand, p.part, n(p.qty), n(p.min), n(p.max), pinStatus(p), pinStatus(p) === "Available" ? 0 : Math.max(0, n(p.max) - n(p.qty)), p.location || "", n(p.unit_cost), Math.round(n(p.qty) * n(p.unit_cost) * 100) / 100, p.vendor || "", p.remarks || "",
+              e(p.series), e(p.tip_style), e(p.tip_dia), e(p.collar_height), e(p.current_a), e(p.full_length), e(p.travel), e(p.spring_force), e(p.plating), e(p.termination), dt(p.created_at)]; }) },
           { name: "Pogo log", header: ["Date", "Entry", "Pin", "Qty (+/-)", "Project / reason", "Issued to / supplier / remarks", "By", "Reference"],
             rows: log.slice().reverse().map(function (l) { return [dt(l.ts), names[l.type] || l.type, l.label, (l.type === "in" ? 1 : -1) * n(l.qty), l.project || "", l.to_name || "", l.by_name || "", l.ref || ""]; }) },
           { name: "Pogo lists", header: ["List", "Name", "Active"], rows: pl.map(function (x) { return [x.kind, x.name, x.active ? "Yes" : "No"]; }) },
