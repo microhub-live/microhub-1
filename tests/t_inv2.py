@@ -39,7 +39,7 @@ with sync_playwright() as p:
     pg.click("#dr-c")
     pg.locator("#d-short .row").first.click(); pg.wait_for_timeout(300)
     check("shortfall bar click -> item", "To reorder" in pg.inner_text(".modal")); pg.click("#dr-c")
-    check("revision button R1.1", pg.inner_text("#inv-ver")=="R1.3")
+    check("revision button R1.1", pg.inner_text("#inv-ver")=="R1.4")
     pg.click("#inv-ver"); pg.wait_for_selector(".mhinv-bg"); check("revision history", "General Inventory" in pg.inner_text(".mhinv-bg")); pg.click(".mhinv-bg [data-x]")
     check("portal admin sees master Excel", pg.is_visible("#inv-master"))
     with pg.expect_download() as d: pg.click("#inv-master")

@@ -4,6 +4,9 @@
   "use strict";
   // newest first; the first entry is the current revision
   var CHANGELOG = [
+    { v: "R1.4", date: "2026-12-22", items: [
+      "Pogo Pin Stock: new big tab ＋ Add New Pin (right after Dashboard) – pin, specification and stock in numbered steps; Add and add another; paste-from-Excel import moved here",
+      "Pogo Pin Stock: Receive / Remove Stock (renamed) and Issue to Project only list pins that already exist – no add options in their Family / Type / Pin dropdowns"] },
     { v: "R1.3", date: "2026-12-22", items: [
       "Pogo Pin Stock: \"Series / model\" field removed – the part number already identifies the pin",
       "Pogo Pin Stock: collar height, current rating and spring force are compulsory when a pin is added or edited (so every pin can be filtered); the other specification fields stay optional"] },

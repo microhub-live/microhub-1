@@ -89,6 +89,18 @@
   .chart path.hov { transform:scale(1.04); }
   .chart .legend div[data-i]:hover, .bars .row:hover { background:var(--hover); border-radius:6px; }
   .chart.clickable [data-i], .bars.clickable .row { cursor:pointer; }
+  .newpin { max-width:1000px; margin:0 auto; }
+  .astep { display:flex; gap:14px; padding:14px 0; border-top:1px solid #e5e7eb; }
+  .anum { flex:none; width:34px; height:34px; border-radius:50%; background:#4f46e5; color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .abody { flex:1; min-width:0; } .abody h3 { margin:4px 0 8px; }
+  .grid4 { display:grid; grid-template-columns:repeat(auto-fill,minmax(200px,1fr)); gap:4px 14px; } .grid4 .span2 { grid-column:span 2; }
+  .newpin label { display:block; margin:8px 0 4px; font-size:13px; font-weight:600; }
+  .newpin input, .newpin select { font-size:15px; width:100%; box-sizing:border-box; display:block; margin:0; }
+  .newpin .grid4, .newpin .specgrid { gap:6px 16px; } .newpin .grid4 > div, .newpin .specgrid > div { min-width:0; }
+  .newpin .specgrid { grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); }
+  .btn.big { font-size:16px; padding:10px 18px; }
+  .req { color:#dc2626; }
+  @media (max-width:640px) { .grid4 .span2 { grid-column:auto; } .astep { gap:8px; } }
   .specbox { margin-top:12px; padding:10px; border:1px dashed #c7d2fe; border-radius:10px; background:rgba(99,102,241,.05); }
   .specgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:4px 10px; margin-top:6px; }
   .spec { font-size:12px; color:#475569; white-space:normal; min-width:140px; }
@@ -180,11 +192,12 @@
   <main>
     <div class="tabs" id="tabs">
       <button class="tab on" data-tab="dash">Dashboard</button>
+      <button class="tab admin-only hide bigtab" data-tab="newpin" data-perm="add">＋ Add New Pin</button>
       <button class="tab" data-tab="stock">Stock</button>
       <button class="tab" data-tab="order">To Order</button>
       <button class="tab mover-only hide" data-tab="issue">Issue to Project</button>
       <button class="tab" data-tab="log">Issue Log</button>
-      <button class="tab mover-only hide" data-tab="add">Add / Receive Stock</button>
+      <button class="tab mover-only hide" data-tab="add">Receive / Remove Stock</button>
     </div>
 
     <!-- DASHBOARD -->
@@ -314,34 +327,49 @@
       </div>
     </section>
 
-    <!-- ADD / RECEIVE -->
+    <!-- ADD NEW PIN -->
+    <section id="tab-newpin" class="hide">
+      <div class="card newpin">
+        <h2 style="margin-top:0">＋ Add new pogo pin</h2>
+        <p class="hint" style="margin-top:-6px">Fill the boxes from top to bottom. Boxes with <span class="req">*</span> are required. To add stock to a pin that already exists, use <b>Receive / Remove Stock</b>.</p>
+        <div class="astep"><div class="anum">1</div><div class="abody"><h3>Which pin?</h3>
+          <div class="grid4">
+            <div><label>Pitch (mil) / group <span class="req">*</span></label><select id="ni-grp"></select></div>
+            <div><label>Type (probe / receptacle) <span class="req">*</span></label><select id="ni-typ"></select></div>
+            <div><label>Make / brand <span class="req">*</span></label><select id="ni-brand"></select></div>
+            <div><label>Part number <span class="req">*</span></label><input id="ni-part" placeholder="e.g. GKS-100 214 090 A 2000"></div>
+          </div></div></div>
+        <div class="astep"><div class="anum">2</div><div class="abody"><h3>Specification</h3>
+          <p class="hint" style="margin-top:-4px"><span class="req">*</span> Collar height, current rating and spring force are required so every pin can be filtered. The rest is optional.</p>
+          <div id="ni-spec"></div></div></div>
+        <div class="astep"><div class="anum">3</div><div class="abody"><h3>Stock &amp; price</h3>
+          <div class="grid4">
+            <div><label>Opening qty</label><input id="ni-qty" type="number" min="0" step="1" value="0"></div>
+            <div><label>Min (reorder level)</label><input id="ni-min" type="number" min="0" step="1" value="0"></div>
+            <div><label>Max</label><input id="ni-max" type="number" min="0" step="1" value="0"></div>
+            <div><label>Rate (₹ per pc)</label><input id="ni-rate" type="number" min="0" step="any"></div>
+            <div><label>Location / rack</label><input id="ni-loc" list="dl-loc"></div>
+            <div><label>Vendor</label><input id="ni-vendor" list="dl-vendor"></div>
+            <div class="span2"><label>Remarks</label><input id="ni-rem"></div>
+          </div></div></div>
+        <div class="err" id="ni-err"></div>
+        <div class="foot" style="justify-content:flex-start"><button class="btn pri big" id="ni-go">✔ Add pin</button><button class="btn big" id="ni-go2">✔ Add and add another</button></div>
+      </div>
+      <div class="grid2" style="margin-top:14px">
+        <div class="card form admin-only hide" id="card-bulk">
+          <h3>Add many pins at once (paste from Excel)</h3>
+          <div class="hint">Paste lines from Excel: <b>Group, Brand, Part No, Qty, Min, Max, Type</b><br>
+            Group accepts 40, 50, 75, 100, 125, 25A, 40A, Guide, Other (or the full name). Type is Probe, Receptacle or Other (blank = Other).
+            Existing items get the quantity added. Lines that can't be read stay in the box.</div>
+          <textarea id="bulk" rows="9" placeholder="40, Ingun, GKS-100 090 205 A 2000, 500, 100, 800, Probe"></textarea>
+          <div class="foot"><button class="btn pri" id="bulkgo">Import</button><span id="bulkmsg" class="hint" style="margin:0"></span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RECEIVE / REMOVE -->
     <section id="tab-add" class="hide">
       <div class="grid2">
-        <div class="card form admin-only hide" id="card-new">
-          <h3>New item</h3>
-          <div class="row">
-            <div><label>Pitch (mil) / group</label><select id="ni-grp"></select></div>
-            <div><label>Type (probe / receptacle)</label><select id="ni-typ"></select></div>
-          </div>
-          <label>Make / brand</label>
-          <select id="ni-brand"></select>
-          <label>Part number</label><input id="ni-part">
-          <div class="row">
-            <div><label>Opening qty</label><input id="ni-qty" type="number" min="0" step="1" value="0"></div>
-            <div><label>Min</label><input id="ni-min" type="number" min="0" step="1" value="0"></div>
-            <div><label>Max</label><input id="ni-max" type="number" min="0" step="1" value="0"></div>
-          </div>
-          <div class="row">
-            <div><label>Location / rack</label><input id="ni-loc" list="dl-loc"></div>
-            <div><label>Rate (₹ per pc)</label><input id="ni-rate" type="number" min="0" step="any"></div>
-          </div>
-          <label>Vendor</label><input id="ni-vendor" list="dl-vendor">
-          <label>Remarks</label><input id="ni-rem">
-          <div class="specbox"><b>Specification</b> <span class="hint" style="margin:0">(<span style="color:#dc2626">*</span> collar height, current rating and spring force are required – the rest is optional)</span><div id="ni-spec"></div></div>
-          <div class="err" id="ni-err"></div>
-          <div class="foot"><button class="btn pri" id="ni-go">Add item</button></div>
-        </div>
-
         <div class="card form mover-only hide" id="card-recv">
           <h3>Receive stock</h3>
           <label>Family</label><select id="rc-fam"></select>
@@ -370,14 +398,6 @@
           <div class="foot"><button class="btn badfill" id="rm-go">Remove stock</button></div>
         </div>
 
-        <div class="card form admin-only hide" id="card-bulk">
-          <h3>Bulk add opening stock</h3>
-          <div class="hint">Paste lines from Excel: <b>Group, Brand, Part No, Qty, Min, Max, Type</b><br>
-            Group accepts 40, 50, 75, 100, 125, 25A, 40A, Guide, Other (or the full name). Type is Probe, Receptacle or Other (blank = Other).
-            Existing items get the quantity added. Lines that can't be read stay in the box.</div>
-          <textarea id="bulk" rows="9" placeholder="40, Ingun, GKS-100 090 205 A 2000, 500, 100, 800, Probe"></textarea>
-          <div class="foot"><button class="btn pri" id="bulkgo">Import</button><span id="bulkmsg" class="hint" style="margin:0"></span></div>
-        </div>
       </div>
     </section>
 
@@ -586,7 +606,7 @@ function load(quiet) {
     document.querySelectorAll(".admin-only").forEach(function (el) { el.classList.toggle("hide", !admin); });
     document.querySelectorAll(".mover-only").forEach(function (el) { el.classList.toggle("hide", !mover); });
     // if the open tab is no longer allowed, go back to the dashboard
-    document.querySelectorAll("#tabs .tab").forEach(function (b) { if (S.me.tabs && S.me.tabs.indexOf(b.dataset.tab) < 0) b.classList.add("hide"); });
+    document.querySelectorAll("#tabs .tab").forEach(function (b) { if (S.me.tabs && S.me.tabs.indexOf(b.dataset.perm || b.dataset.tab) < 0) b.classList.add("hide"); });
     var on = document.querySelector(".tab.on");
     if (on && on.classList.contains("hide")) { var first = document.querySelector("#tabs .tab:not(.hide)"); if (first) goTab(first.dataset.tab); }
     fillFilters();
@@ -708,9 +728,12 @@ function fillForms() {
   listSelect($("is-proj"), "project", $("is-proj").dataset.prev || "", "Choose the project…");
   if (!$("ni-tip_style")) $("ni-spec").innerHTML = specHtml("ni", null);
   SPEC.forEach(function (f) { if (f.t === "list") listSelect($("ni-" + f.k), f.kind, $("ni-" + f.k).dataset.prev || "", "—"); });
+  // Receive / Issue / Remove only offer pins that exist – no "add new" there (new pins: ＋ Add New Pin tab)
+  var fams = L("group").filter(function (g) { return S.pins.some(function (p) { return p.group === g; }); });
+  var typs = L("type").filter(function (t) { return S.pins.some(function (p) { return p.type === t; }); });
   ["is", "rc", "rm"].forEach(function (p) {
-    listSelect($(p + "-fam"), "group", $(p + "-fam").dataset.prev || "", "Choose a family…");
-    listSelect($(p + "-typ"), "type", $(p + "-typ").dataset.prev || "", "All types");
+    keepValue($(p + "-fam"), opts(fams, S.pins.length ? "Choose a family…" : "No pins yet – add them in ＋ Add New Pin"));
+    keepValue($(p + "-typ"), opts(typs, "All types"));
   });
 }
 
@@ -720,26 +743,15 @@ function setupCascade(p) {
   var fam = $(p + "-fam"), typ = $(p + "-typ"), pin = $(p + "-pin");
   function rebuild() {
     var prev = pin.value, f = fam.value, t = typ.value;
-    if (f === ADD || f === DEL) f = ""; if (t === ADD || t === DEL) t = "";
     var list = !f ? [] : S.pins.filter(function (x) { return x.group === f && (!t || x.type === t); })
       .sort(function (a, b) { return (a.brand + a.part).localeCompare(b.brand + b.part, undefined, { numeric: true }); });
     pin.innerHTML = '<option value="">' + (f ? (list.length ? "Select a pin…" : "No pins match") : "Choose a family first") + "</option>" +
       list.map(function (x) { var sp = [x.tip_style, x.tip_dia != null && x.tip_dia !== "" ? "Ø" + num0(x.tip_dia) : "", x.current_a != null && x.current_a !== "" ? num0(x.current_a) + "A" : ""].filter(Boolean).join(" ");
-        return '<option value="' + esc(x.id) + '">' + esc(x.brand + " " + x.part + (x.type ? " · " + x.type : "") + (sp ? " · " + sp : "")) + " (qty " + x.qty + (x.location ? " · " + x.location : "") + ")</option>"; }).join("") +
-      (can(["admin"]) ? '<option value="' + NEWPIN + '">＋ Add new pin…</option>' : "");
+        return '<option value="' + esc(x.id) + '">' + esc(x.brand + " " + x.part + (x.type ? " · " + x.type : "") + (sp ? " · " + sp : "")) + " (qty " + x.qty + (x.location ? " · " + x.location : "") + ")</option>"; }).join("");
     // restore the previous selection only if that pin is still in the list
     if (prev && list.some(function (x) { return x.id === prev; })) pin.value = prev;
   }
   fam.addEventListener("change", rebuild); typ.addEventListener("change", rebuild);
-  pin.addEventListener("change", function () {
-    if (pin.value !== NEWPIN) return;
-    pin.value = "";
-    pinModal(null, { group: fam.value && fam.value !== ADD && fam.value !== DEL ? fam.value : "", type: typ.value && typ.value !== ADD && typ.value !== DEL ? typ.value : "" }, function (np) {
-      fam.value = np.group; fam.dataset.prev = np.group; rebuild();
-      var hit = S.pins.filter(function (x) { return x.group === np.group && x.brand.toLowerCase() === np.brand.toLowerCase() && x.part.toLowerCase() === np.part.toLowerCase(); })[0];
-      if (hit) { if (typ.value && hit.type !== typ.value) { typ.value = ""; typ.dataset.prev = ""; rebuild(); } pin.value = hit.id; }
-    });
-  });
   cascades[p] = rebuild;
 }
 function rebuildAllPins() { Object.keys(cascades).forEach(function (k) { cascades[k](); }); }
@@ -945,7 +957,8 @@ function stamp() { return new Date().toISOString().slice(0, 10); }
 /* ---------- tabs ---------- */
 function goTab(name) {
   document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("on", x.dataset.tab === name); });
-  ["dash", "stock", "order", "issue", "log", "add"].forEach(function (n) { $("tab-" + n).classList.toggle("hide", n !== name); });
+  ["dash", "newpin", "stock", "order", "issue", "log", "add"].forEach(function (n) { $("tab-" + n).classList.toggle("hide", n !== name); });
+  if (name === "newpin" && $("ni-part")) setTimeout(function () { $("ni-part").focus(); }, 0);
 }
 document.querySelectorAll(".tab").forEach(function (t) { t.onclick = function () { goTab(t.dataset.tab); }; });
 
@@ -1013,7 +1026,7 @@ document.querySelectorAll(".count.clk").forEach(function (c) {
 ["lf-type", "lf-grp", "lf-brand", "lf-from", "lf-to2"].forEach(function (id) { $(id).onchange = renderLogs; });
 $("lf-clear").onclick = function () { ["lf-proj", "lf-part", "lf-to", "lf-by", "lf-ref", "lf-type", "lf-grp", "lf-brand", "lf-from", "lf-to2"].forEach(function (id) { $(id).value = ""; }); renderLogs(); };
 $("refresh").onclick = function () { load(); };
-$("newprod").onclick = function () { pinModal(null, {}, null); };
+$("newprod").onclick = function () { goTab("newpin"); };
 $("ver").textContent = window.MHInv ? MHInv.VERSION : "R1.0";
 $("ver").onclick = function () { if (window.MHInv) MHInv.versionModal(); };
 $("master").onclick = function () {
@@ -1133,14 +1146,24 @@ $("rm-go").onclick = function () {
     return call("removeStock", pin, wholeQty($("rm-qty").value), pickVal($("rm-why"), "reason"), $("rm-rem").value);
   }, function (n) { return "Removed. " + n + " left."; }, function () { $("rm-qty").value = ""; $("rm-rem").value = ""; });
 };
-// new item
-$("ni-go").onclick = function () {
-  act($("ni-go"), $("ni-err"), function () {
-    return call("addPin", { group: pickVal($("ni-grp"), "group"), type: pickVal($("ni-typ"), "type"), brand: pickVal($("ni-brand"), "brand"), part: $("ni-part").value.trim(),
+// new pin (own tab)
+function addNewPin(again) {
+  var btn = again ? $("ni-go2") : $("ni-go"), part = $("ni-part").value.trim();
+  act(btn, $("ni-err"), function () {
+    if (!part) { $("ni-part").focus(); throw new Error("Enter the part number."); }
+    return call("addPin", { group: pickVal($("ni-grp"), "pitch / group"), type: pickVal($("ni-typ"), "type"), brand: pickVal($("ni-brand"), "make / brand"), part: part,
       qty: $("ni-qty").value, min: $("ni-min").value, max: $("ni-max").value, location: $("ni-loc").value.trim(), rate: $("ni-rate").value, vendor: $("ni-vendor").value.trim(), remarks: $("ni-rem").value.trim(), spec: specRead("ni") });
-  }, "Item added.", function () { ["ni-part", "ni-loc", "ni-rate", "ni-vendor", "ni-rem"].forEach(function (id) { $(id).value = ""; }); $("ni-qty").value = "0";
-    SPEC.forEach(function (f) { var el = $("ni-" + f.k); if (f.t === "list") { el.value = ""; el.dataset.prev = ""; } else el.value = ""; }); });
-};
+  }, "Pin " + part + " added.", function () {
+    ["ni-part", "ni-rem"].forEach(function (id) { $(id).value = ""; }); $("ni-qty").value = "0";
+    if (!again) {
+      ["ni-loc", "ni-rate", "ni-vendor"].forEach(function (id) { $(id).value = ""; }); $("ni-min").value = "0"; $("ni-max").value = "0";
+      SPEC.forEach(function (f) { var el = $("ni-" + f.k); if (f.t === "list") { el.value = ""; el.dataset.prev = ""; } else el.value = ""; });
+      goTab("stock"); $("q").value = part; renderPins();
+    } else $("ni-part").focus();
+  });
+}
+$("ni-go").onclick = function () { addNewPin(false); };
+$("ni-go2").onclick = function () { addNewPin(true); };
 // bulk
 $("bulkgo").onclick = function () {
   var r = parseBulk($("bulk").value);
