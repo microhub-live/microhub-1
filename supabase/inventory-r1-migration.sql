@@ -16,3 +16,6 @@
 
 -- Inventory R1.2 (migration pins_specification): pins.series, tip_style, tip_dia, collar_height, current_a, full_length, travel,
 --   spring_force, plating, termination; pin_lists kinds tipstyle / plating / termination; add_pin / edit_pin take p_spec jsonb
+
+-- Inventory R1.3 (migration pins_spec_required): add_pin / edit_pin require collar_height, current_a, spring_force (numbers);
+--   Series / model no longer on screen (part number is the model)

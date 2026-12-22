@@ -337,7 +337,7 @@
           </div>
           <label>Vendor</label><input id="ni-vendor" list="dl-vendor">
           <label>Remarks</label><input id="ni-rem">
-          <div class="specbox"><b>Specification</b> <span class="hint" style="margin:0">(optional – used for filtering and picking pins for a project)</span><div id="ni-spec"></div></div>
+          <div class="specbox"><b>Specification</b> <span class="hint" style="margin:0">(<span style="color:#dc2626">*</span> collar height, current rating and spring force are required – the rest is optional)</span><div id="ni-spec"></div></div>
           <div class="err" id="ni-err"></div>
           <div class="foot"><button class="btn pri" id="ni-go">Add item</button></div>
         </div>
@@ -410,34 +410,32 @@ DEF.plating = ["Gold", "Rhodium", "Nickel", "Silver", "Hardened steel"];
 DEF.termination = ["Press-fit", "Wire wrap", "Solder cup", "Crimp", "Screw-in", "Quick connect"];
 // pin specification (optional fields on every pin)
 var SPEC = [
-  { k: "series", l: "Series / model", t: "text", ph: "e.g. GKS-100" },
   { k: "tip_style", l: "Tip style", t: "list", kind: "tipstyle" },
   { k: "tip_dia", l: "Tip diameter (mm)", t: "num" },
-  { k: "collar_height", l: "Collar height (mm)", t: "num" },
-  { k: "current_a", l: "Current rating (A)", t: "num" },
+  { k: "collar_height", l: "Collar height (mm)", t: "num", req: true },
+  { k: "current_a", l: "Current rating (A)", t: "num", req: true },
   { k: "full_length", l: "Full length (mm)", t: "num" },
   { k: "travel", l: "Working travel (mm)", t: "num" },
-  { k: "spring_force", l: "Spring force (gf)", t: "num" },
+  { k: "spring_force", l: "Spring force (gf)", t: "num", req: true },
   { k: "plating", l: "Plating", t: "list", kind: "plating" },
   { k: "termination", l: "Termination (receptacle)", t: "list", kind: "termination" }];
 var SPEC_KIND = { tipstyle: "tip_style", plating: "plating", termination: "termination" };
 function specHtml(pre, p) {
   return '<div class="specgrid">' + SPEC.map(function (f) {
     var v = p && p[f.k] != null ? p[f.k] : "";
-    return '<div><label>' + esc(f.l) + "</label>" + (f.t === "list" ? '<select id="' + pre + "-" + f.k + '"></select>'
+    return '<div><label>' + esc(f.l) + (f.req ? ' <span style="color:#dc2626">*</span>' : "") + "</label>" + (f.t === "list" ? '<select id="' + pre + "-" + f.k + '"></select>'
       : '<input id="' + pre + "-" + f.k + '"' + (f.t === "num" ? ' type="number" min="0" step="any"' : "") + ' value="' + esc(v) + '" placeholder="' + esc(f.ph || "") + '">') + "</div>";
   }).join("") + "</div>";
 }
 function specWire(pre, p) { SPEC.forEach(function (f) { if (f.t === "list") listSelect($(pre + "-" + f.k), f.kind, p && p[f.k] ? p[f.k] : "", "—"); }); }
 function specRead(pre) {
   var o = {};
-  SPEC.forEach(function (f) { var el = $(pre + "-" + f.k), v = el ? el.value.trim() : ""; if (v === ADD || v === DEL) v = ""; if (f.t === "num" && v !== "" && !(+v >= 0)) throw new Error(f.l + " must be a number."); o[f.k] = v; });
+  SPEC.forEach(function (f) { var el = $(pre + "-" + f.k), v = el ? el.value.trim() : ""; if (v === ADD || v === DEL) v = ""; if (f.req && v === "") { if (el) el.focus(); throw new Error(f.l + " is required."); } if (f.t === "num" && v !== "" && !(+v >= 0)) throw new Error(f.l + " must be a number."); o[f.k] = v; });
   return o;
 }
 function num0(v) { return v == null || v === "" ? "" : String(+v); }
 function specText(p) {
   var a = [];
-  if (p.series) a.push(p.series);
   if (p.tip_style) a.push(p.tip_style);
   if (p.tip_dia != null && p.tip_dia !== "") a.push("Ø" + num0(p.tip_dia) + " mm");
   if (p.collar_height != null && p.collar_height !== "") a.push("collar " + num0(p.collar_height) + " mm");
