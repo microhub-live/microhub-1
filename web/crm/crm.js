@@ -1201,14 +1201,14 @@
       doc.text(cx, top + 78, "M : " + COMPANY.phone + " Email : " + COMPANY.email, { size: 7.5, color: K, align: "center" });
       doc.text(cx, top + 90, COMPANY.web, { size: 7.5, color: K, align: "center" });
       [[top + 22, "Quot. No.", q.quote_no], [top + 56, "Date", dstr], [top + 84, "GSTIN No.", COMPANY.gstin]].forEach(function (r) {
-        doc.text(split + 8, r[0], r[1], { size: 8, bold: true, color: K }); doc.text(split + 62, r[0], ":  " + r[2], { size: 8, bold: true, color: K });
+        doc.text(split + 8, r[0], r[1], { size: 9.5, bold: true, color: K }); doc.text(split + 64, r[0], ":  " + r[2], { size: 9.5, bold: true, color: K });
       });
       doc.line(split, top + 34, R, top + 34, { color: K, width: 0.6 }); doc.line(split, top + 66, R, top + 66, { color: K, width: 0.6 });
       // customer
-      var cy = top + hh, ch = 22 + addrW.length * 11.5 + 14;
+      var cy = top + hh, ch = 25 + addrW.length * 11.5 + 14;
       doc.rect(L, cy, W, ch, { stroke: K, width: 0.8 });
-      doc.text(L + 8, cy + 14, "M/s :", { size: 9, bold: true, color: K }); doc.text(L + 36, cy + 14, name, { size: 9, bold: true, color: K, maxWidth: W - 46 });
-      addrW.forEach(function (a, i) { doc.text(L + 40, cy + 27 + i * 11.5, a, { size: 8.5, color: K }); });
+      doc.text(L + 8, cy + 15, "M/s :", { size: 10.5, bold: true, color: K }); doc.text(L + 42, cy + 15, name, { size: 10.5, bold: true, color: K, maxWidth: W - 52 });
+      addrW.forEach(function (a, i) { doc.text(L + 42, cy + 30 + i * 11.5, a, { size: 8.5, color: K }); });
       doc.text(L + 8, cy + ch - 5, "GSTIN : " + gst, { size: 7.5, color: K });
       // table header
       var th = cy + ch;
@@ -1691,6 +1691,9 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R10.0", date: "2026-12-22", items: [
+      "Quotation number series starts at SQ/562/26-27 (SQ/ + 3 digits + /financial year); the start number can be changed by the admin in Project Management → Settings",
+      "Quotation PDF: Quot. No., Date and GSTIN one size bigger and bold; customer company name (M/s) one size bigger and bold"] },
     { v: "R9.9", date: "2026-12-21", items: [
       "Discount on the quotation: percent or direct value, final total = sub total − discount (also the PO / project value)",
       "Show the discount on the quotation or not: shown = Sub Total, Discount, Total on the PDF; hidden = the rates are lowered so the lines add up to the final total",
