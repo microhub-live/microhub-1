@@ -1,8 +1,35 @@
 /* Inventory - standard stock management */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var items = [], moves = [];
-  function loadItems() { return M.all("inv_items", { order: "name" }).then(function (r) { items = r; return r; }); }
+  var items = [], moves = [], depts = [];
+  var DEPT_DEFAULT = ["Electrical", "Mechanical", "General"], ADD = "__add__";
+  function loadItems() {
+    return Promise.all([M.all("inv_items", { order: "name" }), M.all("inv_lists", { order: "sort" }).catch(function () { return []; })]).then(function (r) {
+      items = r[0]; depts = r[1].filter(function (x) { return x.kind === "department" && x.active; }).map(function (x) { return x.name; }); return items;
+    });
+  }
+  function deptList() {
+    var seen = {}, out = [];
+    DEPT_DEFAULT.concat(depts).concat(items.map(function (i) { return i.department; }).sort()).forEach(function (d) { if (d && !seen[d.toLowerCase()]) { seen[d.toLowerCase()] = 1; out.push(d); } });
+    return out;
+  }
+  // department dropdown in the item form: ＋ Add new department (saved in inv_lists)
+  function wireDept(sel) {
+    if (!sel) return;
+    var cur = sel.value;
+    sel.innerHTML = deptList().map(function (d) { return '<option value="' + esc(d) + '">' + esc(d) + "</option>"; }).join("") + (canItems() ? '<option value="' + ADD + '">＋ Add new department…</option>' : "");
+    sel.value = cur && deptList().indexOf(cur) >= 0 ? cur : "General";
+    var prev = sel.value;
+    sel.onchange = function () {
+      if (sel.value !== ADD) { prev = sel.value; return; }
+      sel.value = prev;
+      var n = window.prompt("New department:", ""); if (!n || !n.trim()) return;
+      n = n.trim();
+      M.insert("inv_lists", { kind: "department", name: n, sort: 100 }).catch(function (e) { if (!/already exists|duplicate/i.test(M.msg(e))) throw e; })
+        .then(function () { if (depts.indexOf(n) < 0) depts.push(n); wireDept(sel); sel.value = n; prev = n; M.toast("Department " + n + " added."); })
+        .catch(function (e) { M.toast(M.msg(e), true); });
+    };
+  }
   function loadMoves(opts) {
     return M.all("inv_movements", Object.assign({ select: "*, item:inv_items(name,code,unit)", order: "ts", asc: false }, opts || {}))
       .then(function (r) { r.forEach(function (m) { m.item_name = m.item ? m.item.name : "(deleted)"; m.item_code = m.item ? m.item.code : ""; m.unit = m.item ? m.item.unit : ""; }); moves = r; return r; });
@@ -10,7 +37,35 @@
   function status(i) { return M.num(i.qty) <= 0 ? "Out" : (M.num(i.min_qty) > 0 && M.num(i.qty) <= M.num(i.min_qty) ? "Low" : "OK"); }
   var ST_KIND = { OK: "ok", Low: "warn", Out: "bad" };
   function value(i) { return M.r2(M.num(i.qty) * M.num(i.unit_cost)); }
-  function label(i) { return (i.code ? i.code + " - " : "") + i.name; }
+  function label(i) { return (i.code ? i.code + " - " : "") + i.name + (i.part_no ? " (" + i.part_no + ")" : ""); }
+  var ITEM_COLS = [
+    { key: "name", label: "Product", fmt: function (i) { return "<b>" + esc(i.name) + "</b>" + (i.code ? '<div class="hint">' + esc(i.code) + "</div>" : ""); } },
+    { key: "part_no", label: "Part no." }, { key: "make", label: "Make" }, { key: "department", label: "Department" },
+    { key: "qty", label: "In stock", num: true, fmt: function (i) { return "<b>" + M.fmtNum(i.qty) + "</b> " + esc(i.unit); }, text: function (i) { return M.num(i.qty); } },
+    { key: "unit_cost", label: "Rate", num: true, fmt: function (i) { return M.money(i.unit_cost); }, text: function (i) { return M.num(i.unit_cost); } },
+    { key: "value", label: "Value", num: true, fmt: function (i) { return M.money(value(i)); }, text: value, sort: value },
+    { key: "vendor", label: "Vendor" },
+    { key: "status", label: "Status", fmt: function (i) { return M.pill(status(i), ST_KIND[status(i)]); }, text: status, sort: status },
+    { key: "location", label: "Location" }];
+  var ITEM_EXPORT = [{ key: "code", label: "Code" }, { key: "name", label: "Product name" }, { key: "part_no", label: "Part number" }, { key: "make", label: "Make" },
+    { key: "department", label: "Department" }, { key: "category", label: "Category" }, { key: "unit", label: "Unit" }, { key: "location", label: "Location" },
+    { key: "qty", label: "Qty", text: function (i) { return M.num(i.qty); } }, { key: "min_qty", label: "Min qty", text: function (i) { return M.num(i.min_qty); } },
+    { key: "unit_cost", label: "Rate", text: function (i) { return M.num(i.unit_cost); } }, { key: "value", label: "Value", text: value }, { key: "status", label: "Status", text: status },
+    { key: "vendor", label: "Vendor" }, { key: "remarks", label: "Remarks" }, { key: "active", label: "Active", text: function (i) { return i.active ? "Yes" : "No"; } }, { key: "description", label: "Description" }];
+  // pop-up list behind a chart / count
+  function drillItems(title, rows) {
+    rows = rows.slice().sort(function (a, b) { return value(b) - value(a) || a.name.localeCompare(b.name); });
+    M.openModal("<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + " item(s) · stock value " + M.money(rows.reduce(function (s, i) { return s + value(i); }, 0)) + '</div><div id="dr-t" style="max-height:60vh;overflow:auto"></div>' +
+      '<div class="foot"><button class="btn" id="dr-x">⬇ Excel</button><button class="btn pri" id="dr-c">Close</button></div>', { wide: true });
+    M.table($("dr-t"), { columns: ITEM_COLS, rows: rows, empty: "Nothing here." });
+    $("dr-c").onclick = M.closeModal;
+    $("dr-x").onclick = function () { M.exportExcel(title, [{ name: "Items", header: ITEM_EXPORT.map(function (c) { return c.label; }), rows: rows.map(function (i) { return ITEM_EXPORT.map(function (c) { return c.text ? c.text(i) : (i[c.key] == null ? "" : i[c.key]); }); }) }]); };
+  }
+  function drillMoves(title, rows) {
+    M.openModal("<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + ' entr' + (rows.length === 1 ? "y" : "ies") + '</div><div id="dr-t" style="max-height:60vh;overflow:auto"></div><div class="foot"><button class="btn pri" id="dr-c">Close</button></div>', { wide: true });
+    M.table($("dr-t"), { columns: MOVE_COLS, rows: rows, empty: "Nothing here." });
+    $("dr-c").onclick = M.closeModal;
+  }
   var canItems = function () { return A.canWrite() && A.hasTab("items"); };
   var canMove = function () { return A.canWrite() && (A.hasTab("move") || A.hasTab("items")); };
 
@@ -42,24 +97,56 @@
   function dash(el) {
     var since = M.ymd(new Date(Date.now() - 30 * 86400000));
     return Promise.all([loadItems(), loadMoves({ gte: { ts: since } })]).then(function () {
-      var act = items.filter(function (i) { return i.active; });
-      el.innerHTML = '<div id="d-c"></div><div class="grid"><div class="card"><h3>Stock status</h3><div id="d-st"></div></div>' +
-        '<div class="card"><h3>Stock value by category</h3><div id="d-cat"></div></div><div class="card"><h3>In vs out (last 30 days, qty)</h3><div id="d-io"></div></div>' +
-        '<div class="card"><h3>Most used items (out, 30 days)</h3><div id="d-top"></div></div><div class="card"><h3>Stock value by location</h3><div id="d-loc"></div></div></div>' +
+      var all = items.filter(function (i) { return i.active; });
+      var F = [["department", "All departments"], ["category", "All categories"], ["make", "All makes"], ["vendor", "All vendors"], ["location", "All locations"]];
+      el.innerHTML = '<div class="card dfilt"><div class="bar" style="margin:0"><b class="hint" style="margin:0">Filter the dashboard:</b>' +
+        F.map(function (f) { return '<select id="df-' + f[0] + '"><option value="">' + f[1] + "</option>" + M.uniq(all.map(function (i) { return i[f[0]]; })).map(function (v) { return '<option value="' + esc(v) + '">' + esc(v) + "</option>"; }).join("") + "</select>"; }).join("") +
+        '<select id="df-status"><option value="">All status</option><option>OK</option><option>Low</option><option>Out</option></select><button class="btn sm" id="df-clear">Clear</button>' +
+        '<span class="hint" style="margin:0">Click any chart, bar or count to see the items.</span></div></div>' +
+        '<div id="d-c"></div><div class="grid"><div class="card"><h3>Stock status</h3><div id="d-st"></div></div>' +
+        '<div class="card"><h3>Stock value by department</h3><div id="d-dep"></div></div>' +
+        '<div class="card"><h3>Stock value by category</h3><div id="d-cat"></div></div><div class="card"><h3>Items by make</h3><div id="d-make"></div></div>' +
+        '<div class="card"><h3>Stock value by vendor</h3><div id="d-ven"></div></div><div class="card"><h3>In vs out (last 30 days, qty)</h3><div id="d-io"></div></div>' +
+        '<div class="card"><h3>Most used items (out, 30 days)</h3><div id="d-top"></div></div><div class="card"><h3>Stock value by location</h3><div id="d-loc"></div></div>' +
+        '<div class="card"><h3>Low / out – shortfall to minimum</h3><div id="d-short"></div></div></div>' +
         '<div class="card gap"><h3>Latest movements</h3><div id="d-mv"></div></div>';
-      var today = M.today();
-      M.counts("d-c", [
-        { label: "Items", value: act.length, cls: "g1" }, { label: "Stock value", value: M.money(act.reduce(function (s, i) { return s + value(i); }, 0)), cls: "g5" },
-        { label: "Low stock", value: act.filter(function (i) { return status(i) === "Low"; }).length, cls: "g3" },
-        { label: "Out of stock", value: act.filter(function (i) { return status(i) === "Out"; }).length, cls: "g4" },
-        { label: "Movements today", value: moves.filter(function (m) { return M.ymd(new Date(m.ts)) === today; }).length, cls: "g2" }]);
-      M.pie("d-st", M.groupSum(act, status), { colors: { OK: "#22c55e", Low: "#f59e0b", Out: "#ef4444" } });
-      M.pie("d-cat", M.groupSum(act, function (i) { return i.category; }, value), { donut: true, fmt: M.money, top: 8, centerLabel: "value" });
-      M.pie("d-io", [{ label: "In", value: moves.filter(function (m) { return m.type === "in" && m.reference !== "Opening stock"; }).reduce(function (s, m) { return s + M.num(m.qty); }, 0) },
-        { label: "Out", value: moves.filter(function (m) { return m.type === "out"; }).reduce(function (s, m) { return s + M.num(m.qty); }, 0) }], { colors: { In: "#22c55e", Out: "#ef4444" } });
-      M.bars("d-top", M.groupSum(moves.filter(function (m) { return m.type === "out"; }), function (m) { return m.item_name; }, function (m) { return m.qty; }));
-      M.bars("d-loc", M.groupSum(act, function (i) { return i.location || "(no location)"; }, value), { fmt: M.money });
-      M.table($("d-mv"), { columns: MOVE_COLS.slice(0, 8), rows: moves.slice(0, 12), empty: "No movements in the last 30 days." });
+      function draw() {
+        var fv = {}; F.forEach(function (f) { fv[f[0]] = $("df-" + f[0]).value; }); var fs = $("df-status").value;
+        var act = all.filter(function (i) { return F.every(function (f) { return !fv[f[0]] || i[f[0]] === fv[f[0]]; }) && (!fs || status(i) === fs); });
+        var ids = {}; act.forEach(function (i) { ids[i.id] = 1; });
+        var filtered = F.some(function (f) { return fv[f[0]]; }) || fs;
+        var mv = moves.filter(function (m) { return !filtered || ids[m.item_id]; });
+        var today = M.today();
+        M.counts("d-c", [
+          { label: "Items", value: act.length, cls: "g1" }, { label: "Stock value", value: M.money(act.reduce(function (s, i) { return s + value(i); }, 0)), cls: "g5" },
+          { label: "Low stock", value: act.filter(function (i) { return status(i) === "Low"; }).length, cls: "g3" },
+          { label: "Out of stock", value: act.filter(function (i) { return status(i) === "Out"; }).length, cls: "g4" },
+          { label: "Movements today", value: mv.filter(function (m) { return M.ymd(new Date(m.ts)) === today; }).length, cls: "g2" }]);
+        var cards = $("d-c").querySelectorAll(".count");
+        var clicks = [function () { drillItems("All items", act); }, function () { drillItems("Stock value", act.filter(function (i) { return value(i) > 0; })); },
+          function () { drillItems("Low stock", act.filter(function (i) { return status(i) === "Low"; })); }, function () { drillItems("Out of stock", act.filter(function (i) { return status(i) === "Out"; })); },
+          function () { drillMoves("Movements today", mv.filter(function (m) { return M.ymd(new Date(m.ts)) === today; })); }];
+        cards.forEach(function (c, ix) { c.style.cursor = "pointer"; c.title = "Click to see the list"; c.onclick = clicks[ix]; });
+        var by = function (key, title) { return function (lab) { drillItems(title + ": " + lab, act.filter(function (i) { return (i[key] || "(blank)") === lab; })); }; };
+        var g = function (key) { return function (i) { return i[key] || "(blank)"; }; };
+        M.pie("d-st", M.groupSum(act, status), { colors: { OK: "#22c55e", Low: "#f59e0b", Out: "#ef4444" }, onClick: function (lab) { drillItems(lab + " items", act.filter(function (i) { return status(i) === lab; })); } });
+        M.pie("d-dep", M.groupSum(act, g("department"), value), { donut: true, fmt: M.money, centerLabel: "value", onClick: by("department", "Department") });
+        M.pie("d-cat", M.groupSum(act, g("category"), value), { donut: true, fmt: M.money, top: 8, centerLabel: "value", onClick: by("category", "Category") });
+        M.pie("d-make", M.groupSum(act, g("make")), { top: 8, onClick: by("make", "Make") });
+        M.bars("d-ven", M.groupSum(act, g("vendor"), value), { fmt: M.money, onClick: by("vendor", "Vendor") });
+        var ioIn = mv.filter(function (m) { return m.type === "in" && m.reference !== "Opening stock"; }), ioOut = mv.filter(function (m) { return m.type === "out"; });
+        M.pie("d-io", [{ label: "In", value: ioIn.reduce(function (s, m) { return s + M.num(m.qty); }, 0) }, { label: "Out", value: ioOut.reduce(function (s, m) { return s + M.num(m.qty); }, 0) }],
+          { colors: { In: "#22c55e", Out: "#ef4444" }, onClick: function (lab) { drillMoves("Stock " + lab.toUpperCase() + " – last 30 days", lab === "In" ? ioIn : ioOut); } });
+        M.bars("d-top", M.groupSum(ioOut, function (m) { return m.item_name; }, function (m) { return m.qty; }), { onClick: function (lab) { drillMoves("Used: " + lab + " – last 30 days", ioOut.filter(function (m) { return m.item_name === lab; })); } });
+        M.bars("d-loc", M.groupSum(act, g("location"), value), { fmt: M.money, onClick: by("location", "Location") });
+        var low = act.filter(function (i) { return status(i) !== "OK"; });
+        M.bars("d-short", low.map(function (i) { return { label: i.name, value: Math.max(0, M.num(i.min_qty) - M.num(i.qty)) }; }).sort(function (a, b) { return b.value - a.value; }),
+          { onClick: function (lab) { drillItems("To reorder: " + lab, low.filter(function (i) { return i.name === lab; })); } });
+        M.table($("d-mv"), { columns: MOVE_COLS.slice(0, 8), rows: mv.slice(0, 12), empty: "No movements in the last 30 days." });
+      }
+      el.querySelectorAll(".dfilt select").forEach(function (s2) { s2.onchange = draw; });
+      $("df-clear").onclick = function () { el.querySelectorAll(".dfilt select").forEach(function (s2) { s2.value = ""; }); draw(); };
+      draw();
     });
   }
 
@@ -70,30 +157,33 @@
       canAdd: can, canEdit: can, canDelete: A.canDelete(),
       fields: function (i) {
         return [
-          { key: "code", label: "Item code" }, { key: "name", label: "Item name", required: true },
-          { key: "category", label: "Category", type: "datalist", list: M.uniq(items.map(function (x) { return x.category; })), "default": "General" },
+          { key: "name", label: "Product name", required: true }, { key: "part_no", label: "Part number" },
+          { key: "make", label: "Make", type: "datalist", list: M.uniq(items.map(function (x) { return x.make; })) },
+          { key: "department", label: "Department", type: "select", options: deptList(), "default": "General", required: true },
+          i ? { key: "qty", label: "Current qty (change via Stock In / Out)", type: "number", readonly: true } : { key: "qty", label: "Opening qty", type: "number", min: 0 },
           { key: "unit", label: "Unit", "default": "Nos", type: "datalist", list: ["Nos", "Pcs", "Set", "Kg", "Mtr", "Box", "Ltr", "Roll"] },
+          { key: "unit_cost", label: "Rate (₹ per unit)", type: "number", min: 0 },
+          { key: "vendor", label: "Vendor", type: "datalist", list: M.uniq(items.map(function (x) { return x.vendor; })) },
+          { key: "category", label: "Category", type: "datalist", list: M.uniq(items.map(function (x) { return x.category; })), "default": "General" },
           { key: "location", label: "Location / rack", type: "datalist", list: M.uniq(items.map(function (x) { return x.location; })) },
           { key: "min_qty", label: "Minimum qty (reorder level)", type: "number", min: 0 },
-          { key: "unit_cost", label: "Unit cost (₹)", type: "number", min: 0 },
-          i ? { key: "qty", label: "Current qty (change via Stock In / Out)", type: "number", readonly: true } : { key: "qty", label: "Opening qty", type: "number", min: 0 },
+          { key: "code", label: "Item code (optional)" },
           { key: "active", label: "Active", type: "checkbox", "default": true },
-          { key: "description", label: "Description", type: "textarea" }];
+          { key: "remarks", label: "Remarks", type: "textarea", rows: 2 },
+          { key: "description", label: "Description / specification", type: "textarea" }];
       },
-      search: function (i) { return [i.code, i.name, i.category, i.location, i.description].join(" "); },
+      search: function (i) { return [i.code, i.name, i.part_no, i.make, i.vendor, i.department, i.category, i.location, i.remarks, i.description].join(" "); },
+      afterForm: function () { wireDept($("cf-department")); },
+      exportCols: ITEM_EXPORT,
       filters: [
+        { key: "department", label: "Department", options: function (r) { return M.uniq(r.map(function (i) { return i.department; })); } },
+        { key: "make", label: "Make", options: function (r) { return M.uniq(r.map(function (i) { return i.make; })); } },
+        { key: "vendor", label: "Vendor", options: function (r) { return M.uniq(r.map(function (i) { return i.vendor; })); } },
         { key: "category", label: "Category", options: function (r) { return M.uniq(r.map(function (i) { return i.category; })); } },
         { key: "location", label: "Location", options: function (r) { return M.uniq(r.map(function (i) { return i.location; })); } },
         { key: "qty", label: "Status", options: ["OK", "Low", "Out"], match: function (i, v) { return status(i) === v; } },
         { key: "active", label: "Active", options: [{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }], match: function (i, v) { return String(i.active) === v; } }],
-      columns: [
-        { key: "code", label: "Code" }, { key: "name", label: "Item" }, { key: "category", label: "Category" }, { key: "location", label: "Location" },
-        { key: "qty", label: "In stock", num: true, fmt: function (i) { return "<b>" + M.fmtNum(i.qty) + "</b> " + esc(i.unit); }, text: function (i) { return M.num(i.qty); } },
-        { key: "unit", label: "Unit" },
-        { key: "min_qty", label: "Min", num: true, fmt: function (i) { return M.fmtNum(i.min_qty); }, text: function (i) { return M.num(i.min_qty); } },
-        { key: "status", label: "Status", fmt: function (i) { return M.pill(status(i), ST_KIND[status(i)]); }, text: status, sort: status },
-        { key: "unit_cost", label: "Unit cost", num: true, fmt: function (i) { return M.money(i.unit_cost); }, text: function (i) { return M.num(i.unit_cost); } },
-        { key: "value", label: "Value", num: true, fmt: function (i) { return M.money(value(i)); }, text: value, sort: value }],
+      columns: ITEM_COLS,
       summary: function (rows) {
         return '<p class="summary"><b>' + rows.length + "</b> item(s) &middot; Stock value <b>" + M.money(rows.reduce(function (s, i) { return s + value(i); }, 0)) +
           "</b> &middot; Low <b>" + rows.filter(function (i) { return status(i) === "Low"; }).length + "</b> &middot; Out <b>" + rows.filter(function (i) { return status(i) === "Out"; }).length + "</b></p>";
@@ -101,9 +191,9 @@
       prepare: function (o, i) { if (i) delete o.qty; return o; },
       viewTitle: function (i) { return i.name; },
       view: function (i) {
-        return '<dl class="view">' + [["Code", i.code], ["Category", i.category], ["Location", i.location], ["In stock", M.fmtNum(i.qty) + " " + i.unit],
-          ["Minimum qty", M.fmtNum(i.min_qty)], ["Status", status(i)], ["Unit cost", M.money(i.unit_cost)], ["Stock value", M.money(value(i))],
-          ["Active", i.active ? "Yes" : "No"], ["Description", i.description]].map(function (x) { return "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1] || "") + "</dd>"; }).join("") +
+        return '<dl class="view">' + [["Part number", i.part_no], ["Make", i.make], ["Department", i.department], ["Code", i.code], ["Category", i.category], ["Location", i.location], ["In stock", M.fmtNum(i.qty) + " " + i.unit],
+          ["Minimum qty", M.fmtNum(i.min_qty)], ["Status", status(i)], ["Rate", M.money(i.unit_cost)], ["Stock value", M.money(value(i))], ["Vendor", i.vendor],
+          ["Active", i.active ? "Yes" : "No"], ["Remarks", i.remarks], ["Description", i.description]].map(function (x) { return "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1] || "") + "</dd>"; }).join("") +
           '</dl><h3 style="margin:16px 0 6px">Movement history</h3><div id="iv-hist"><div class="hint">Loading…</div></div>';
       },
       afterView: function (i) {
@@ -121,8 +211,9 @@
         if (!can) return;
         tb.innerHTML = '<button class="btn" id="iv-tpl">Template</button> <button class="btn" id="iv-up">⬆ Upload Excel</button> ';
         $("iv-tpl").onclick = function () {
-          M.exportExcel("inventory-upload-template", [{ name: "Items", header: ["Code", "Item Name", "Category", "Unit", "Location", "Min Qty", "Opening Qty", "Unit Cost", "Description"],
-            rows: [["RM-001", "Example resistor 10k", "Electronics", "Nos", "Rack A1", 100, 500, 0.5, ""]] }]);
+          M.exportExcel("inventory-upload-template", [{ name: "Items", header: ["Product Name", "Part No", "Make", "Department", "Qty", "Rate", "Vendor", "Remarks", "Unit", "Category", "Location", "Min Qty", "Code", "Description"],
+            rows: [["Resistor 10k 0805", "RC0805FR-0710KL", "Yageo", "Electrical", 500, 0.5, "Element14", "", "Nos", "Electronics", "Rack A1", 100, "", ""],
+              ["SS linear rod 8 mm", "LR-8-300", "Misumi", "Mechanical", 20, 450, "Misumi India", "300 mm length", "Nos", "Hardware", "Rack M2", 4, "", ""]] }]);
         };
         $("iv-up").onclick = function () {
           M.pickFile().then(importItems).then(function (r) { if (r) { M.toast(r); return ctx.reload(); } }).catch(function (e) { M.toast(M.msg(e), true); });
@@ -136,14 +227,16 @@
     var byName = {}; items.forEach(function (i) { byName[i.name.toLowerCase()] = i; });
     var add = [], upd = [], seen = {}, skipped = 0;
     rows.forEach(function (r) {
-      var name = String(M.pick(r, ["Item Name", "Name", "Item", "Description"]) || "").trim();
+      var name = String(M.pick(r, ["Product Name", "Item Name", "Name", "Item", "Product", "Description"]) || "").trim();
       if (!name || seen[name.toLowerCase()]) { skipped++; return; }
       seen[name.toLowerCase()] = 1;
       var n = function (keys) { var v = M.pick(r, keys); return v !== "" && isFinite(Number(v)) ? Math.max(0, Number(v)) : null; };
       var o = { name: name };
       var code = String(M.pick(r, ["Code", "Item Code", "SKU", "Part No"]) || ""); if (code) o.code = code;
       ["category", "unit", "location"].forEach(function (k) { var v = String(M.pick(r, [k, k === "unit" ? "UOM" : k === "location" ? "Rack" : "Group"]) || ""); if (v) o[k] = v; });
-      var desc = String(M.pick(r, ["Description", "Remarks"]) || ""); if (desc && desc !== name) o.description = desc;
+      [["part_no", ["Part No", "Part Number", "Part No.", "MPN"]], ["make", ["Make", "Brand", "Manufacturer"]], ["vendor", ["Vendor", "Supplier"]], ["department", ["Department", "Dept"]], ["remarks", ["Remarks", "Remark", "Notes"]]]
+        .forEach(function (x) { var v = String(M.pick(r, x[1]) || "").trim(); if (v) o[x[0]] = v; });
+      var desc = String(M.pick(r, ["Description", "Specification"]) || ""); if (desc && desc !== name) o.description = desc;
       var mn = n(["Min Qty", "Minimum", "Reorder Level", "Min"]); if (mn != null) o.min_qty = mn;
       var uc = n(["Unit Cost", "Rate", "Price", "Cost"]); if (uc != null) o.unit_cost = uc;
       var ex = byName[name.toLowerCase()];
@@ -226,20 +319,21 @@
 
   function reports(el) {
     return Promise.all([loadItems(), loadMoves()]).then(function () {
-      el.innerHTML = '<div class="card"><div class="bar"><select id="r-kind"><option value="stock">Stock summary by category</option><option value="loc">Stock summary by location</option><option value="move">Movement summary per item</option><option value="person">Movements by person</option></select>' +
+      el.innerHTML = '<div class="card"><div class="bar"><select id="r-kind"><option value="stock">Stock summary by category</option><option value="dept">Stock summary by department</option><option value="make">Stock summary by make</option><option value="vendor">Stock summary by vendor</option><option value="loc">Stock summary by location</option><option value="move">Movement summary per item</option><option value="person">Movements by person</option></select>' +
         '<label class="hint">From <input type="date" id="r-from"></label><label class="hint">To <input type="date" id="r-to"></label><span class="grow"></span><span id="r-x"></span></div><div class="grid"><div id="r-chart"></div><div id="r-tbl"></div></div></div>';
       var cur;
       function build() {
         var k = $("r-kind").value, f = $("r-from").value, t = $("r-to").value, header, rows, chart;
         var mv = moves.filter(function (m) { var d = M.ymd(new Date(m.ts)); return (!f || d >= f) && (!t || d <= t); });
-        if (k === "stock" || k === "loc") {
+        var GRP = { stock: ["category", "Category"], dept: ["department", "Department"], make: ["make", "Make"], vendor: ["vendor", "Vendor"], loc: ["location", "Location"] };
+        if (GRP[k]) {
           var g = {};
           items.filter(function (i) { return i.active; }).forEach(function (i) {
-            var key = (k === "stock" ? i.category : i.location) || "(blank)";
+            var key = i[GRP[k][0]] || "(blank)";
             var x = g[key] || (g[key] = { k: key, n: 0, v: 0, low: 0, out: 0 }); x.n++; x.v += value(i); if (status(i) === "Low") x.low++; if (status(i) === "Out") x.out++;
           });
           var list = Object.keys(g).map(function (x) { return g[x]; }).sort(function (a, b) { return b.v - a.v; });
-          header = [k === "stock" ? "Category" : "Location", "Items", "Stock value", "Low", "Out"];
+          header = [GRP[k][1], "Items", "Stock value", "Low", "Out"];
           rows = list.map(function (x) { return [x.k, x.n, M.r2(x.v), x.low, x.out]; });
           chart = list.map(function (x) { return { label: x.k, value: M.r2(x.v) }; });
         } else {
@@ -253,13 +347,13 @@
           else { header = ["Person", "Entries", "Qty in", "Qty out"]; rows = l2.map(function (x) { return [x.k, x.n, M.r2(x.i), M.r2(x.o)]; }); }
           chart = l2.map(function (x) { return { label: x.k, value: M.r2(x.o) }; });
         }
-        cur = { title: "Inventory - " + $("r-kind").selectedOptions[0].text.toLowerCase(), subtitle: k === "stock" || k === "loc" ? "Stock as on " + M.fmtDate(M.today()) : (f || "start") + " to " + (t || "today"), header: header, rows: rows };
-        M.pie("r-chart", chart, { donut: true, top: 9, fmt: k === "stock" || k === "loc" ? M.money : null, centerLabel: k === "stock" || k === "loc" ? "value" : "qty out" });
+        cur = { title: "Inventory - " + $("r-kind").selectedOptions[0].text.toLowerCase(), subtitle: GRP[k] ? "Stock as on " + M.fmtDate(M.today()) : (f || "start") + " to " + (t || "today"), header: header, rows: rows };
+        M.pie("r-chart", chart, { donut: true, top: 9, fmt: GRP[k] ? M.money : null, centerLabel: GRP[k] ? "value" : "qty out" });
         M.table($("r-tbl"), { columns: header.map(function (h, i) { return { key: "c" + i, label: h, num: typeof (rows[0] || [])[i] === "number", fmt: function (r) { return h === "Stock value" ? M.money(r[i]) : esc(typeof r[i] === "number" ? M.fmtNum(r[i]) : r[i]); }, sort: function (r) { return r[i]; } }; }), rows: rows, empty: "No data." });
       }
       $("r-x").innerHTML = M.exportBar(function () {
-        var stock = { name: "Stock", header: ["Code", "Item", "Category", "Location", "Unit", "In stock", "Min", "Status", "Unit cost", "Value"],
-          rows: items.map(function (i) { return [i.code, i.name, i.category, i.location, i.unit, M.num(i.qty), M.num(i.min_qty), status(i), M.num(i.unit_cost), value(i)]; }) };
+        var stock = { name: "Stock", header: ITEM_EXPORT.map(function (c) { return c.label; }),
+          rows: items.map(function (i) { return ITEM_EXPORT.map(function (c) { return c.text ? c.text(i) : (i[c.key] == null ? "" : i[c.key]); }); }) };
         return Object.assign({}, cur, { sheets: [{ name: "Report", header: cur.header, rows: cur.rows }, stock] });
       }, function () { return "Inventory-report-" + M.today(); });
       ["r-kind", "r-from", "r-to"].forEach(function (id) { $(id).onchange = build; });
@@ -267,8 +361,26 @@
     });
   }
 
+  // header: inventory revision + master Excel (portal admin)
+  (function headerBits() {
+    var h = document.querySelector(".app-head h1");
+    if (!h || !A.me || !window.MHInv) { setTimeout(headerBits, 300); return; }
+    if ($("inv-ver")) return;
+    h.insertAdjacentHTML("afterend", '<button class="ver-btn btn sm" id="inv-ver" title="Inventory revision history">' + esc(MHInv.VERSION) + "</button>");
+    $("inv-ver").onclick = MHInv.versionModal;
+    var hr = document.querySelector(".app-head .r");
+    if (hr && A.isPortalAdmin()) {
+      hr.insertAdjacentHTML("afterbegin", '<button class="btn sm" id="inv-master" title="Backup of the whole inventory (Pogo pins + General inventory)">⬇ Master Excel</button>');
+      $("inv-master").onclick = function () {
+        var b = this; b.disabled = true; M.toast("Preparing the master Excel…");
+        MHInv.masterExcel(M.sb, A.me.name).then(function (r) { M.toast("Master Excel downloaded: " + r.pins + " pogo pins, " + r.items + " general items."); })
+          .catch(function (e) { M.toast(M.msg(e), true); }).then(function () { b.disabled = false; });
+      };
+    }
+  })();
+
   A.start({
-    module: "inventory", title: "Inventory",
+    module: "inventory", title: "General Inventory",
     tabs: [
       { key: "dash", label: "Dashboard", render: dash },
       { key: "items", label: "Items", render: itemsTab },

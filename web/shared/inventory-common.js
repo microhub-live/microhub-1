@@ -1,0 +1,107 @@
+/* Inventory (Pogo Pin Stock + General Inventory): revision history and the master Excel backup.
+   Used by /pogopin/, /inventory/ and the Inventory group on the portal. */
+(function (g) {
+  "use strict";
+  // newest first; the first entry is the current revision
+  var CHANGELOG = [
+    { v: "R1.0", date: "2026-12-22", items: [
+      "Inventory revisions start here (R1.0) – every later change is listed in this history",
+      "Pogo Pin Stock: interactive dashboard – click any chart slice, bar or count to see the matching pins / entries; dashboard filters (group, brand, type, location)",
+      "Pogo Pin Stock: new charts – stock value by group, last 30 days in / issued / removed, most issued pins, issued per person",
+      "Pogo Pin Stock: more filters on Stock (location, vendor, in stock / zero) and Issue Log (date from / to, group, brand, reference)",
+      "Pogo Pin Stock: ＋ Add new / － Remove in the Group, Type, Brand and Remove-reason dropdowns (Add item, Edit, Receive, Issue, Remove); ＋ Add new pin straight from the Pin dropdown",
+      "Pogo Pin Stock: Issue to Project picks the project from a dropdown (Project Management projects + codes used before) with ＋ Add project code",
+      "Pogo Pin Stock: pins keep location / rack, rate, vendor and remarks; stock value shown; Receive stock records the invoice / PO / inward reference and vendor",
+      "General Inventory: product name, part number, make, quantity, rate, vendor, remarks and department (Electrical / Mechanical / General, ＋ add more)",
+      "General Inventory: interactive dashboard with filters (department, category, make, vendor, location, status); click any chart to see the items",
+      "General Inventory: more filters on Items (department, make, vendor, category, location, status, active)",
+      "Stock entries keep a source / reference / project field, ready for the later link with Inward and PR",
+      "⬇ Master Excel of the whole inventory (Pogo pins, Pogo log, General items, General movements, lists) for backup – admin only"] }
+  ];
+  var VERSION = CHANGELOG[0].v;
+
+  function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]; }); }
+
+  // a small stand-alone pop-up (works on every page, with or without the shared app library)
+  function popup(html) {
+    var bg = document.createElement("div");
+    bg.className = "mhinv-bg";
+    bg.style.cssText = "position:fixed;inset:0;background:rgba(15,23,42,.45);display:flex;align-items:flex-start;justify-content:center;z-index:9999;overflow:auto;padding:40px 12px";
+    bg.innerHTML = '<div class="mhinv-box" style="background:var(--card,#fff);color:inherit;border-radius:14px;max-width:720px;width:100%;padding:18px 20px;box-shadow:0 20px 50px rgba(0,0,0,.25)">' + html +
+      '<div style="text-align:right;margin-top:14px"><button class="btn" data-x="1">Close</button></div></div>';
+    document.body.appendChild(bg);
+    var close = function () { bg.remove(); document.removeEventListener("keydown", key); };
+    var key = function (e) { if (e.key === "Escape") close(); };
+    bg.addEventListener("click", function (e) { if (e.target === bg || e.target.closest("[data-x]")) close(); });
+    document.addEventListener("keydown", key);
+    return bg;
+  }
+
+  function versionModal() {
+    popup("<h2 style=\"margin-top:0\">Inventory – revision history</h2><p style=\"opacity:.75;margin-top:-6px\">Current revision <b>" + esc(VERSION) + "</b> (Pogo Pin Stock + General Inventory)</p>" +
+      CHANGELOG.map(function (c) {
+        return '<div style="border-top:1px solid #e5e7eb;padding:10px 0"><b>' + esc(c.v) + '</b> <span style="opacity:.65">' + esc(c.date) + "</span><ul style=\"margin:6px 0 0 18px;padding:0\">" +
+          c.items.map(function (i) { return "<li>" + esc(i) + "</li>"; }).join("") + "</ul></div>";
+      }).join(""));
+  }
+
+  function ensureLib() {
+    if (g.MH && g.MH.xlsxBlob) return Promise.resolve(g.MH);
+    return new Promise(function (ok, bad) {
+      var s = document.createElement("script"); s.src = "/shared/app.js";
+      s.onload = function () { g.MH && g.MH.xlsxBlob ? ok(g.MH) : bad(new Error("Could not load the Excel writer.")); };
+      s.onerror = function () { bad(new Error("Could not load the Excel writer.")); };
+      document.head.appendChild(s);
+    });
+  }
+  function fetchAll(sb, table, order, select) {
+    var out = [], from = 0, step = 1000;
+    function page() {
+      return sb.from(table).select(select || "*").order(order, { ascending: true }).range(from, from + step - 1).then(function (r) {
+        if (r.error) return { rows: out, err: r.error.message || String(r.error) };
+        out = out.concat(r.data || []);
+        if ((r.data || []).length < step) return { rows: out };
+        from += step; return page();
+      });
+    }
+    return page().catch(function (e) { return { rows: [], err: e.message || String(e) }; });
+  }
+  function n(v) { var x = Number(v); return isFinite(x) ? x : 0; }
+  function dt(v) { if (!v) return ""; var d = new Date(v); return isNaN(d) ? String(v) : d.toLocaleString("en-IN", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }); }
+  function pinStatus(p) { return n(p.qty) <= 0 ? "Out" : n(p.qty) <= n(p.min) ? "Low" : "Available"; }
+  function invStatus(i) { return n(i.qty) <= 0 ? "Out" : (n(i.min_qty) > 0 && n(i.qty) <= n(i.min_qty) ? "Low" : "OK"); }
+
+  // master Excel: everything in Pogo Pin Stock and General Inventory that this user can read
+  function masterExcel(sb, who) {
+    sb = sb || g.__mhSb;
+    return ensureLib().then(function (MH) {
+      return Promise.all([
+        fetchAll(sb, "pins", "grp"), fetchAll(sb, "log", "ts"), fetchAll(sb, "pin_lists", "kind"),
+        fetchAll(sb, "inv_items", "name"), fetchAll(sb, "inv_movements", "ts", "*, item:inv_items(name,code,part_no,unit)"), fetchAll(sb, "inv_lists", "kind")
+      ]).then(function (r) {
+        var pins = r[0].rows, log = r[1].rows, pl = r[2].rows, items = r[3].rows, mv = r[4].rows, il = r[5].rows;
+        var notes = r.map(function (x, i) { return x.err ? ["Pogo pins", "Pogo log", "Pogo lists", "General items", "General movements", "General lists"][i] + ": not included (" + x.err + ")" : null; }).filter(Boolean);
+        var names = { issue: "Issued", "in": "Stock in", rm: "Removed" };
+        var sheets = [
+          { name: "Info", header: ["Field", "Value"], rows: [
+            ["File", "Microhub inventory master (backup)"], ["Revision", VERSION], ["Created", dt(new Date())], ["Created by", who || ""],
+            ["Pogo pin items", pins.length], ["Pogo log entries", log.length], ["General inventory items", items.length], ["General movements", mv.length]].concat(notes.map(function (x) { return ["Note", x]; })) },
+          { name: "Pogo pins", header: ["Group", "Type", "Brand", "Part number", "Qty", "Min", "Max", "Status", "Order qty (to max)", "Location", "Rate", "Stock value", "Vendor", "Remarks", "Created"],
+            rows: pins.map(function (p) { return [p.grp, p.type, p.brand, p.part, n(p.qty), n(p.min), n(p.max), pinStatus(p), pinStatus(p) === "Available" ? 0 : Math.max(0, n(p.max) - n(p.qty)), p.location || "", n(p.unit_cost), Math.round(n(p.qty) * n(p.unit_cost) * 100) / 100, p.vendor || "", p.remarks || "", dt(p.created_at)]; }) },
+          { name: "Pogo log", header: ["Date", "Entry", "Pin", "Qty (+/-)", "Project / reason", "Issued to / supplier / remarks", "By", "Reference"],
+            rows: log.slice().reverse().map(function (l) { return [dt(l.ts), names[l.type] || l.type, l.label, (l.type === "in" ? 1 : -1) * n(l.qty), l.project || "", l.to_name || "", l.by_name || "", l.ref || ""]; }) },
+          { name: "Pogo lists", header: ["List", "Name", "Active"], rows: pl.map(function (x) { return [x.kind, x.name, x.active ? "Yes" : "No"]; }) },
+          { name: "General items", header: ["Code", "Product name", "Part number", "Make", "Department", "Category", "Unit", "Location", "Qty", "Min qty", "Rate", "Stock value", "Status", "Vendor", "Remarks", "Active", "Description"],
+            rows: items.map(function (i) { return [i.code || "", i.name, i.part_no || "", i.make || "", i.department || "", i.category || "", i.unit || "", i.location || "", n(i.qty), n(i.min_qty), n(i.unit_cost), Math.round(n(i.qty) * n(i.unit_cost) * 100) / 100, invStatus(i), i.vendor || "", i.remarks || "", i.active ? "Yes" : "No", i.description || ""]; }) },
+          { name: "General movements", header: ["Date", "Code", "Product", "Part number", "Entry", "Qty (+/-)", "Unit", "Balance after", "Reference", "Project", "Source", "Source ref", "Done by", "Notes"],
+            rows: mv.slice().reverse().map(function (m) { var it = m.item || {}; return [dt(m.ts), it.code || "", it.name || "(deleted)", it.part_no || "", m.type === "in" ? "IN" : "OUT", (m.type === "in" ? 1 : -1) * n(m.qty), it.unit || "", m.balance_after == null ? "" : n(m.balance_after), m.reference || "", m.project_code || "", m.source || "", m.source_ref || "", m.by_name || "", m.notes || ""]; }) },
+          { name: "General lists", header: ["List", "Name", "Active"], rows: il.map(function (x) { return [x.kind, x.name, x.active ? "Yes" : "No"]; }) }];
+        var d = new Date(), ymd = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
+        MH.saveBlob(MH.xlsxBlob(sheets), "Microhub-Inventory-master-" + ymd + ".xlsx");
+        return { pins: pins.length, items: items.length, notes: notes };
+      });
+    });
+  }
+
+  g.MHInv = { CHANGELOG: CHANGELOG, VERSION: VERSION, versionModal: versionModal, masterExcel: masterExcel, popup: popup };
+})(window);

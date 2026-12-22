@@ -6,6 +6,7 @@
 <title>Pogo Pin Stock Dashboard</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 <script src="/shared/app.js"></script>
+<script src="/shared/inventory-common.js"></script>
 <style>
   :root {
     --bg:#f3f5fb; --card:#fff; --ink:#1b2236; --mute:#667085; --line:#e4e8f0; --head:#f8f9fc;
@@ -69,7 +70,30 @@
   .legend i { width:10px; height:10px; border-radius:3px; flex:none; }
   .legend span.v { margin-left:auto; color:var(--mute); padding-left:8px; font-variant-numeric:tabular-nums; }
 
-  .bar { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:center; }
+  /* charts (same look as the shared library) */
+  .chart { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .chart svg { width:140px; height:140px; flex:none; }
+  .bars .row { display:grid; grid-template-columns:minmax(80px,34%) 1fr auto; gap:8px; align-items:center; font-size:12px; padding:3px 0; }
+  .bars .track { background:var(--hover); border-radius:6px; height:12px; overflow:hidden; }
+  .bars .fill { height:100%; border-radius:6px; background:linear-gradient(90deg,#4f46e5,#06b6d4); }
+  .bars .lab { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .bars .val { color:var(--mute); font-variant-numeric:tabular-nums; }
+  .nodata { color:var(--mute); padding:14px; text-align:center; }
+  .mh-tip { position:fixed; z-index:70; display:none; pointer-events:none; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:10px;
+    box-shadow:0 8px 24px rgba(20,30,70,.22); padding:8px 11px; font-size:13px; max-width:300px; }
+  .mh-tip .h { font-weight:700; display:flex; align-items:center; gap:6px; margin-bottom:2px; } .mh-tip .h i { width:10px; height:10px; border-radius:3px; display:inline-block; }
+  .mh-tip .hint { margin-top:4px; font-size:11px; }
+  .mh-tip table { border-collapse:collapse; margin-top:4px; } .mh-tip td { padding:1px 6px 1px 0; font-size:12px; }
+  .chart path, .chart circle { transition:opacity .15s, transform .15s; transform-origin:80px 80px; }
+  .chart svg:hover path:not(.hov) { opacity:.55; }
+  .chart path.hov { transform:scale(1.04); }
+  .chart .legend div[data-i]:hover, .bars .row:hover { background:var(--hover); border-radius:6px; }
+  .chart.clickable [data-i], .bars.clickable .row { cursor:pointer; }
+  .count.clk { cursor:pointer; } .count.clk:hover { filter:brightness(1.06); transform:translateY(-1px); }
+  .count.c5 { background:linear-gradient(135deg,#0ea5e9,#0284c7); } .count.c6 { background:linear-gradient(135deg,#8b5cf6,#6d28d9); }
+  .dfilt { background:var(--card); border-radius:12px; padding:8px 10px; box-shadow:var(--shadow); }
+  .dtbl { max-height:60vh; overflow:auto; } .dtbl table { width:100%; }
+  .bar { flex-wrap:wrap; gap:8px; margin-bottom:12px; align-items:center; }
   input, select, textarea { font:inherit; padding:7px 9px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
   input[type=search] { min-width:200px; flex:1; }
   button { font:inherit; cursor:pointer; }
@@ -143,6 +167,8 @@
     <h1 class="gtitle">Pogo Pin Stock Dashboard</h1>
     <div class="hr">
       <span class="who" id="who"></span>
+      <button class="btn sm" id="ver" title="Inventory revision history">R1.0</button>
+      <button class="btn sm admin-only hide" id="master" title="Backup of the whole inventory (Pogo pins + General inventory)">⬇ Master Excel</button>
       <button class="btn sm" id="refresh">Refresh</button>
       <button class="btn sm" id="signout">Sign out</button>
     </div>
@@ -160,18 +186,31 @@
 
     <!-- DASHBOARD -->
     <section id="tab-dash">
+      <div class="bar dfilt">
+        <b class="hint" style="margin:0">Filter the dashboard:</b>
+        <select id="df-grp"></select><select id="df-brand"></select><select id="df-type"></select><select id="df-loc"></select>
+        <button class="btn sm" id="df-clear">Clear</button>
+        <span class="hint" style="margin:0">Click any chart, bar or count to see the list.</span>
+      </div>
       <div class="counts">
-        <div class="count c1"><div class="n" id="c-total">0</div><div class="l">Total pin types</div></div>
-        <div class="count c2"><div class="n" id="c-ok">0</div><div class="l">Available</div></div>
-        <div class="count c3"><div class="n" id="c-low">0</div><div class="l">Low</div></div>
-        <div class="count c4"><div class="n" id="c-out">0</div><div class="l">Out</div></div>
+        <div class="count c1 clk" data-st=""><div class="n" id="c-total">0</div><div class="l">Total pin types</div></div>
+        <div class="count c2 clk" data-st="ok"><div class="n" id="c-ok">0</div><div class="l">Available</div></div>
+        <div class="count c3 clk" data-st="low"><div class="n" id="c-low">0</div><div class="l">Low</div></div>
+        <div class="count c4 clk" data-st="out"><div class="n" id="c-out">0</div><div class="l">Out</div></div>
+        <div class="count c5 clk" data-st="qty"><div class="n" id="c-qty">0</div><div class="l">Pins in stock (pcs)</div></div>
+        <div class="count c6 clk" data-st="val"><div class="n" id="c-val">0</div><div class="l">Stock value</div></div>
       </div>
       <div class="pies">
         <div class="card"><h3>Pin types by status</h3><div class="pie-wrap" id="pie-status"></div></div>
         <div class="card"><h3>Stock quantity by group</h3><div class="pie-wrap" id="pie-group"></div></div>
         <div class="card"><h3>Stock quantity by brand</h3><div class="pie-wrap" id="pie-brand"></div></div>
         <div class="card"><h3>Stock quantity by type</h3><div class="pie-wrap" id="pie-type"></div></div>
+        <div class="card"><h3>Stock value by group</h3><div class="pie-wrap" id="pie-val"></div></div>
         <div class="card"><h3>Pins issued by project (top 8)</h3><div class="pie-wrap" id="pie-proj"></div></div>
+        <div class="card"><h3>Last 30 days: in / issued / removed (pcs)</h3><div id="bar-30"></div></div>
+        <div class="card"><h3>Most issued pins (last 30 days)</h3><div id="bar-top"></div></div>
+        <div class="card"><h3>Issued per person (last 30 days)</h3><div id="bar-who"></div></div>
+        <div class="card"><h3>Low / out pins to order (pcs to max)</h3><div id="bar-order"></div></div>
       </div>
     </section>
 
@@ -184,18 +223,24 @@
         <select id="f-status">
           <option value="">All status</option><option value="ok">Available</option><option value="low">Low</option><option value="out">Out</option>
         </select>
-        <input type="search" id="q" placeholder="Search part or brand…">
+        <select id="f-loc"></select>
+        <select id="f-vendor"></select>
+        <select id="f-has"><option value="">In stock or zero</option><option value="yes">In stock (qty &gt; 0)</option><option value="no">Zero stock</option></select>
+        <input type="search" id="q" placeholder="Search part, brand, location, vendor, remarks…">
+        <button class="btn sm" id="f-clear">Clear</button>
+        <button class="btn" id="stock-xlsx">⬇ Excel</button>
         <button class="btn pri admin-only hide" id="newprod">+ New product</button>
       </div>
       <div class="wrap">
         <table>
           <thead><tr>
             <th>Group</th><th>Type</th><th>Brand</th><th>Part</th>
-            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th></th>
+            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Location</th><th class="num">Rate</th><th class="num">Value</th><th>Vendor</th><th></th>
           </tr></thead>
           <tbody id="pins"></tbody>
         </table>
       </div>
+      <p class="summary" id="stock-sum"></p>
     </section>
 
     <!-- TO ORDER -->
@@ -208,7 +253,7 @@
         <table>
           <thead><tr>
             <th>Group</th><th>Type</th><th>Brand</th><th>Part</th>
-            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th class="num">Order qty</th>
+            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Location</th><th class="num">Rate</th><th class="num">Value</th><th>Vendor</th><th class="num">Order qty</th>
           </tr></thead>
           <tbody id="orders"></tbody>
         </table>
@@ -224,7 +269,7 @@
         <label>Pin</label><select id="is-pin"></select>
         <div class="row">
           <div><label>Quantity</label><input id="is-qty" type="number" min="1" step="1" inputmode="numeric"></div>
-          <div><label>Project code</label><input id="is-proj" placeholder="e.g. PRJ123" style="text-transform:uppercase"></div>
+          <div><label>Project code *</label><select id="is-proj"></select></div>
         </div>
         <div class="row">
           <div><label>Issued to (person receiving)</label><input id="is-to" list="dl-to"></div>
@@ -245,6 +290,10 @@
         <select id="lf-type">
           <option value="">All entries</option><option value="issue">Issued</option><option value="in">Stock in</option><option value="rm">Removed</option>
         </select>
+        <select id="lf-grp"></select><select id="lf-brand"></select>
+        <input type="search" id="lf-ref" placeholder="Reference / invoice">
+        <label class="hint" style="margin:0">From <input type="date" id="lf-from"></label><label class="hint" style="margin:0">To <input type="date" id="lf-to2"></label>
+        <button class="btn sm" id="lf-clear">Clear</button>
         <button class="btn" id="log-xlsx">⬇ Excel</button> <button class="btn" id="log-pdf">⬇ PDF</button> <button class="btn" id="log-csv">Download CSV</button>
       </div>
       <p class="summary" id="log-sum"></p>
@@ -252,7 +301,7 @@
       <div class="wrap">
         <table>
           <thead><tr>
-            <th>Date</th><th>Project / reason</th><th>Pin</th><th class="num">Qty</th><th>Issued to</th><th>Issued by</th>
+            <th>Date</th><th>Project / reason</th><th>Pin</th><th class="num">Qty</th><th>Issued to / supplier</th><th>Issued by</th><th>Reference</th>
           </tr></thead>
           <tbody id="logs"></tbody>
         </table>
@@ -270,13 +319,18 @@
           </div>
           <label>Brand</label>
           <select id="ni-brand"></select>
-          <input id="ni-brand-other" class="hide" list="dl-brand" placeholder="Type brand name" style="margin-top:6px">
           <label>Part number</label><input id="ni-part">
           <div class="row">
             <div><label>Opening qty</label><input id="ni-qty" type="number" min="0" step="1" value="0"></div>
             <div><label>Min</label><input id="ni-min" type="number" min="0" step="1" value="0"></div>
             <div><label>Max</label><input id="ni-max" type="number" min="0" step="1" value="0"></div>
           </div>
+          <div class="row">
+            <div><label>Location / rack</label><input id="ni-loc" list="dl-loc"></div>
+            <div><label>Rate (₹ per pc)</label><input id="ni-rate" type="number" min="0" step="any"></div>
+          </div>
+          <label>Vendor</label><input id="ni-vendor" list="dl-vendor">
+          <label>Remarks</label><input id="ni-rem">
           <div class="err" id="ni-err"></div>
           <div class="foot"><button class="btn pri" id="ni-go">Add item</button></div>
         </div>
@@ -287,6 +341,10 @@
           <label>Type</label><select id="rc-typ"></select>
           <label>Pin</label><select id="rc-pin"></select>
           <label>Quantity</label><input id="rc-qty" type="number" min="1" step="1" inputmode="numeric">
+          <div class="row">
+            <div><label>Invoice / PO / inward no.</label><input id="rc-ref"></div>
+            <div><label>Vendor</label><input id="rc-vendor" list="dl-vendor"></div>
+          </div>
           <div class="err" id="rc-err"></div>
           <div class="foot"><button class="btn go" id="rc-go">Receive stock</button></div>
         </div>
@@ -322,6 +380,8 @@
 <datalist id="dl-to"></datalist>
 <datalist id="dl-by"></datalist>
 <datalist id="dl-brand"></datalist>
+<datalist id="dl-loc"></datalist>
+<datalist id="dl-vendor"></datalist>
 <div id="modal" class="modal-bg hide"><div class="modal" id="modalbox"></div></div>
 <div id="toast"></div>
 
@@ -330,16 +390,21 @@ var SUPABASE_URL = "https://pmgtullddcendspvyogg.supabase.co";
 var SUPABASE_KEY = "sb_publishable_D_eYgwr1Jk-Abgov7qFgFw_vaoktTWF"; // publishable key: safe in the browser, data is protected by row-level security
 var sb = window.__mhSb || supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
-var GROUPS = ["40 mil", "50 mil", "75 mil", "100 mil", "125 mil", "High Amp 25A", "High Amp 40A", "Guide Pin", "Other"];
-var TYPES = ["Probe", "Receptacle", "Other"];
-var BRANDS = ["Microhub", "Ingun", "Fenimental", "MSB", "Other"];
-var REASONS = ["Damaged / scrap", "Returned to supplier", "Lost / missing", "Stock count correction"];
+// default lists (the live lists come from the pin_lists table and can be extended from the dropdowns)
+var DEF = {
+  group: ["40 mil", "50 mil", "75 mil", "100 mil", "125 mil", "High Amp 25A", "High Amp 40A", "Guide Pin", "Other"],
+  type: ["Probe", "Receptacle", "Other"],
+  brand: ["Microhub", "Ingun", "Fenimental", "MSB"],
+  reason: ["Damaged / scrap", "Returned to supplier", "Lost / missing", "Stock count correction"]
+};
+var KIND_NAME = { group: "group / family", type: "type", brand: "brand", reason: "reason", project: "project code" };
+var ADD = "__add__", DEL = "__del__", NEWPIN = "__newpin__";
 var GROUP_ALIAS = { "40": "40 mil", "50": "50 mil", "75": "75 mil", "100": "100 mil", "125": "125 mil",
   "25a": "High Amp 25A", "high amp 25a": "High Amp 25A", "40a": "High Amp 40A", "high amp 40a": "High Amp 40A",
   "guide": "Guide Pin", "guide pin": "Guide Pin", "other": "Other" };
 var PALETTE = ["#6366f1", "#06b6d4", "#f97316", "#ec4899", "#84cc16", "#a855f7", "#14b8a6", "#eab308", "#64748b"];
 
-var S = { me: null, pins: [], logs: [] };
+var S = { me: null, pins: [], logs: [], lists: [], projects: [] };
 var $ = function (id) { return document.getElementById(id); };
 
 function esc(s) {
@@ -357,22 +422,36 @@ function fmtDate(ts) {
   return d.toLocaleDateString(undefined, { day: "2-digit", month: "short", year: "numeric" }) + " " +
          d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
+function ymd(ts) { var d = new Date(ts); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+function money(n) { return "₹" + (Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 }); }
 function can(roles) { return S.me && roles.indexOf(S.me.role) >= 0; }
 function status(p) {
   if (p.qty <= 0) return "out";
   if (p.qty <= p.min) return "low";
   return "ok";
 }
+function value(p) { return Math.round(p.qty * (p.rate || 0) * 100) / 100; }
 var STATUS_LABEL = { ok: "Available", low: "Low", out: "Out" };
 function opts(list, first) {
   return (first != null ? '<option value="">' + esc(first) + "</option>" : "") +
-    list.map(function (x) { return "<option>" + esc(x) + "</option>"; }).join("");
+    list.map(function (x) { return '<option value="' + esc(x) + '">' + esc(x) + "</option>"; }).join("");
 }
 function unique(arr) { var o = {}; arr.forEach(function (x) { if (x) o[x] = 1; }); return Object.keys(o).sort(); }
+function uniqKeep(arr) { var o = {}, out = []; arr.forEach(function (x) { if (x && !o[x.toLowerCase()]) { o[x.toLowerCase()] = 1; out.push(x); } }); return out; }
 function wholeQty(v) {
   var q = Number(v);
   if (!(q > 0) || q % 1 !== 0) throw new Error("Enter a whole quantity above 0.");
   return q;
+}
+// live list for a dropdown: saved list (in order) + any value already used on a pin
+function L(kind) {
+  var saved = (S.lists || []).filter(function (x) { return x.kind === kind && x.active; })
+    .sort(function (a, b) { return (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name); }).map(function (x) { return x.name; });
+  var base = saved.length ? saved : (DEF[kind] || []);
+  var used = kind === "group" ? S.pins.map(function (p) { return p.group; }) : kind === "type" ? S.pins.map(function (p) { return p.type; }) : kind === "brand" ? S.pins.map(function (p) { return p.brand; }) : [];
+  var hidden = {}; (S.lists || []).forEach(function (x) { if (x.kind === kind && !x.active) hidden[x.name.toLowerCase()] = 1; });
+  // values removed from the list stay on the pins that use them, but are not offered again
+  return uniqKeep(base.concat(used.filter(function (u) { return u && !hidden[String(u).toLowerCase()]; }).sort()));
 }
 
 /* ---------- data layer (Supabase) ---------- */
@@ -399,31 +478,39 @@ async function getMe() {
   r.data.tabs = acc.data ? acc.data.tabs : null;
   return r.data;
 }
+async function loadLists() {
+  var r = await Promise.all([fetchAll("pin_lists", "sort", true).catch(function () { return []; }), rpc("pin_projects").catch(function () { return []; })]);
+  S.lists = r[0]; S.projects = r[1] || [];
+}
 async function getData() {
   var me = await getMe();
-  var res = await Promise.all([fetchAll("pins", "grp", true), fetchAll("log", "ts", false)]);
+  var res = await Promise.all([fetchAll("pins", "grp", true), fetchAll("log", "ts", false),
+    fetchAll("pin_lists", "sort", true).catch(function () { return []; }), rpc("pin_projects").catch(function () { return []; })]);
   return {
     me: me,
     pins: res[0].map(function (p) {
       return { id: p.id, group: p.grp, type: p.type || "Other", brand: p.brand, part: p.part,
-               qty: p.qty || 0, min: p.min || 0, max: p.max || 0 };
+               qty: p.qty || 0, min: p.min || 0, max: p.max || 0, location: p.location || "", rate: Number(p.unit_cost) || 0,
+               vendor: p.vendor || "", remarks: p.remarks || "" };
     }),
     logs: res[1].map(function (l) {
       return { id: l.id, ts: Date.parse(l.ts) || 0, type: l.type, pinId: l.pin_id, label: l.label, qty: l.qty,
-               project: l.project || "", to: l.to_name || "", byName: l.by_name || "" };
-    })
+               project: l.project || "", to: l.to_name || "", byName: l.by_name || "", ref: l.ref || "" };
+    }),
+    lists: res[2], projects: res[3] || []
   };
 }
 function call(fn) {
   var a = Array.prototype.slice.call(arguments, 1);
   switch (fn) {
     case "getData": return getData();
-    case "receive": return rpc("receive_stock", { p_pin: a[0], p_qty: a[1] });
+    case "receive": return rpc("receive_stock", { p_pin: a[0], p_qty: a[1], p_ref: a[2] || "", p_vendor: a[3] || "" });
     case "issue": return rpc("issue_stock", { p_pin: a[0], p_qty: a[1], p_project: a[2], p_to: a[3], p_by: a[4] });
     case "removeStock": return rpc("remove_stock", { p_pin: a[0], p_qty: a[1], p_reason: a[2], p_remarks: a[3] });
     case "addPin": var o = a[0];
       return rpc("add_pin", { p_group: o.group, p_type: o.type, p_brand: o.brand, p_part: o.part,
-        p_qty: Number(o.qty) || 0, p_min: Number(o.min) || 0, p_max: Number(o.max) || 0 });
+        p_qty: Number(o.qty) || 0, p_min: Number(o.min) || 0, p_max: Number(o.max) || 0,
+        p_location: o.location || null, p_rate: Number(o.rate) || 0, p_vendor: o.vendor || null, p_remarks: o.remarks || null });
     case "bulkImport": return rpc("bulk_import", { p_rows: a[0] });
   }
   return Promise.reject(new Error("Unknown action " + fn));
@@ -451,6 +538,7 @@ function load(quiet) {
     var on = document.querySelector(".tab.on");
     if (on && on.classList.contains("hide")) { var first = document.querySelector("#tabs .tab:not(.hide)"); if (first) goTab(first.dataset.tab); }
     fillFilters();
+    fillForms();
     render();
     rebuildAllPins();
     if (!window.__agentOn) { window.__agentOn = 1; var ag = document.createElement("script"); ag.src = "/shared/agent.js";
@@ -479,114 +567,235 @@ function keepValue(sel, html) {
   // only restore the old choice if it is still in the list (never restore an empty/stale value)
   if (prev && Array.prototype.some.call(sel.options, function (o) { return o.value === prev || o.text === prev; })) sel.value = prev;
 }
-function brandList() { return unique(BRANDS.filter(function (b) { return b !== "Other"; }).concat(S.pins.map(function (p) { return p.brand; }))); }
-
+function brandList() { return L("brand"); }
+function dl(id, list) { $(id).innerHTML = list.map(function (x) { return '<option value="' + esc(x) + '">'; }).join(""); }
 function fillFilters() {
-  keepValue($("f-grp"), opts(GROUPS, "All groups"));
+  keepValue($("f-grp"), opts(L("group"), "All groups"));
   keepValue($("f-brand"), opts(brandList(), "All brands"));
-  keepValue($("f-type"), opts(TYPES, "All types"));
-  $("dl-brand").innerHTML = brandList().map(function (b) { return '<option value="' + esc(b) + '">'; }).join("");
-  $("dl-to").innerHTML = unique(S.logs.map(function (l) { return l.type === "issue" ? l.to : ""; })).map(function (x) { return '<option value="' + esc(x) + '">'; }).join("");
-  $("dl-by").innerHTML = unique(S.logs.map(function (l) { return l.byName; })).map(function (x) { return '<option value="' + esc(x) + '">'; }).join("");
+  keepValue($("f-type"), opts(L("type"), "All types"));
+  keepValue($("f-loc"), opts(unique(S.pins.map(function (p) { return p.location; })), "All locations"));
+  keepValue($("f-vendor"), opts(unique(S.pins.map(function (p) { return p.vendor; })), "All vendors"));
+  keepValue($("df-grp"), opts(L("group"), "All groups"));
+  keepValue($("df-brand"), opts(brandList(), "All brands"));
+  keepValue($("df-type"), opts(L("type"), "All types"));
+  keepValue($("df-loc"), opts(unique(S.pins.map(function (p) { return p.location; })), "All locations"));
+  keepValue($("lf-grp"), opts(L("group"), "All groups"));
+  keepValue($("lf-brand"), opts(brandList(), "All brands"));
+  dl("dl-brand", brandList());
+  dl("dl-loc", unique(S.pins.map(function (p) { return p.location; })));
+  dl("dl-vendor", unique(S.pins.map(function (p) { return p.vendor; }).concat(S.logs.map(function (l) { return l.type === "in" ? l.to : ""; }))));
+  dl("dl-to", unique(S.logs.map(function (l) { return l.type === "issue" ? l.to : ""; })));
+  dl("dl-by", unique(S.logs.map(function (l) { return l.byName; })));
+}
+
+/* dropdown with "＋ Add new …" and "－ Remove …" at the bottom (lists stored in pin_lists) */
+function canAddList(kind) { return kind === "project" ? can(["admin", "storekeeper"]) : can(["admin"]); }
+function listSelect(sel, kind, value, first) {
+  var list = kind === "project" ? null : L(kind);
+  var html = first != null ? '<option value="">' + esc(first) + "</option>" : "";
+  if (kind === "project") {
+    html += S.projects.map(function (p) { return '<option value="' + esc(p.code) + '">' + esc(p.code + (p.title ? " – " + p.title : "") + (p.src === "pm" ? "" : p.src === "added" ? " (added here)" : " (used before)")) + "</option>"; }).join("");
+  } else html += opts(list);
+  if (canAddList(kind)) html += '<option value="' + ADD + '">＋ Add new ' + esc(KIND_NAME[kind]) + "…</option>";
+  if (kind !== "project" && can(["admin"])) html += '<option value="' + DEL + '">－ Remove a ' + esc(KIND_NAME[kind]) + " from this list…</option>";
+  sel.innerHTML = html;
+  if (value != null && value !== "" && !Array.prototype.some.call(sel.options, function (o) { return o.value === value; })) {
+    sel.insertAdjacentHTML("afterbegin", '<option value="' + esc(value) + '">' + esc(value) + "</option>");
+  }
+  sel.value = value != null ? value : (first != null ? "" : sel.options[0] ? sel.options[0].value : "");
+  sel.dataset.kind = kind; sel.dataset.prev = sel.value;
+  if (!sel.dataset.wired) {
+    sel.dataset.wired = 1;
+    sel.addEventListener("change", function () {
+      var k = sel.dataset.kind, prev = sel.dataset.prev || "";
+      if (sel.value === ADD) {
+        sel.value = prev;
+        var n = window.prompt("New " + KIND_NAME[k] + ":", "");
+        if (!n || !n.trim()) return;
+        rpc("pin_list_add", { p_kind: k, p_name: n.trim() }).then(function (name) {
+          return loadLists().then(function () {
+            if (k === "project") S.projects.push({ code: name, title: "", src: "added" });
+            refreshListSelects(); listSelect(sel, k, name, sel.options[0] && sel.options[0].value === "" ? sel.options[0].text : null);
+            sel.dispatchEvent(new Event("change")); toast("Added " + name + ".");
+          });
+        }).catch(function (e) { toast(msg(e), true); });
+        return;
+      }
+      if (sel.value === DEL) {
+        sel.value = prev;
+        var cur = L(k), n2 = window.prompt("Remove which " + KIND_NAME[k] + " from the list? (pins that use it keep it)\n\n" + cur.join(", "), prev || "");
+        if (!n2 || !n2.trim()) return;
+        rpc("pin_list_remove", { p_kind: k, p_name: n2.trim() }).then(loadLists).then(function () { refreshListSelects(); toast("Removed " + n2.trim() + " from the list."); })
+          .catch(function (e) { toast(msg(e), true); });
+        return;
+      }
+      sel.dataset.prev = sel.value;
+    });
+  }
+}
+// re-fill every list dropdown on the page, keeping what is chosen
+function refreshListSelects() {
+  document.querySelectorAll("select[data-kind]").forEach(function (sel) {
+    var first = sel.options[0] && sel.options[0].value === "" ? sel.options[0].text : null;
+    listSelect(sel, sel.dataset.kind, sel.dataset.prev || sel.value, first);
+  });
+  fillFilters(); rebuildAllPins();
+}
+function fillForms() {
+  listSelect($("ni-grp"), "group", $("ni-grp").dataset.prev || L("group")[0]);
+  listSelect($("ni-typ"), "type", $("ni-typ").dataset.prev || "Probe");
+  listSelect($("ni-brand"), "brand", $("ni-brand").dataset.prev || L("brand")[0]);
+  listSelect($("rm-why"), "reason", $("rm-why").dataset.prev || L("reason")[0]);
+  listSelect($("is-proj"), "project", $("is-proj").dataset.prev || "", "Choose the project…");
+  ["is", "rc", "rm"].forEach(function (p) {
+    listSelect($(p + "-fam"), "group", $(p + "-fam").dataset.prev || "", "Choose a family…");
+    listSelect($(p + "-typ"), "type", $(p + "-typ").dataset.prev || "", "All types");
+  });
 }
 
 // Family -> Type -> Pin selectors (prefix: is / rc / rm)
 var cascades = {};
 function setupCascade(p) {
   var fam = $(p + "-fam"), typ = $(p + "-typ"), pin = $(p + "-pin");
-  fam.innerHTML = opts(GROUPS, "Choose a family…");
-  typ.innerHTML = opts(TYPES, "All types");
   function rebuild() {
     var prev = pin.value, f = fam.value, t = typ.value;
+    if (f === ADD || f === DEL) f = ""; if (t === ADD || t === DEL) t = "";
     var list = !f ? [] : S.pins.filter(function (x) { return x.group === f && (!t || x.type === t); })
       .sort(function (a, b) { return (a.brand + a.part).localeCompare(b.brand + b.part, undefined, { numeric: true }); });
     pin.innerHTML = '<option value="">' + (f ? (list.length ? "Select a pin…" : "No pins match") : "Choose a family first") + "</option>" +
-      list.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.brand + " " + x.part) + " (qty " + x.qty + ")</option>"; }).join("");
+      list.map(function (x) { return '<option value="' + esc(x.id) + '">' + esc(x.brand + " " + x.part) + " (qty " + x.qty + (x.location ? " · " + x.location : "") + ")</option>"; }).join("") +
+      (can(["admin"]) ? '<option value="' + NEWPIN + '">＋ Add new pin…</option>' : "");
     // restore the previous selection only if that pin is still in the list
     if (prev && list.some(function (x) { return x.id === prev; })) pin.value = prev;
   }
-  fam.onchange = rebuild; typ.onchange = rebuild;
+  fam.addEventListener("change", rebuild); typ.addEventListener("change", rebuild);
+  pin.addEventListener("change", function () {
+    if (pin.value !== NEWPIN) return;
+    pin.value = "";
+    pinModal(null, { group: fam.value && fam.value !== ADD && fam.value !== DEL ? fam.value : "", type: typ.value && typ.value !== ADD && typ.value !== DEL ? typ.value : "" }, function (np) {
+      fam.value = np.group; fam.dataset.prev = np.group; rebuild();
+      var hit = S.pins.filter(function (x) { return x.group === np.group && x.brand.toLowerCase() === np.brand.toLowerCase() && x.part.toLowerCase() === np.part.toLowerCase(); })[0];
+      if (hit) { if (typ.value && hit.type !== typ.value) { typ.value = ""; typ.dataset.prev = ""; rebuild(); } pin.value = hit.id; }
+    });
+  });
   cascades[p] = rebuild;
 }
 function rebuildAllPins() { Object.keys(cascades).forEach(function (k) { cascades[k](); }); }
 
-/* ---------- pie charts (no libraries) ---------- */
-function pie(id, items) {
-  var el = $(id);
-  items = items.filter(function (i) { return i.value > 0; });
-  var tot = items.reduce(function (s, i) { return s + i.value; }, 0);
-  if (!tot) { el.innerHTML = '<div class="empty" style="padding:16px">No data yet</div>'; return; }
-  var C = 80, R = 74, svg = '<svg class="pie" viewBox="0 0 160 160" role="img">';
-  if (items.length === 1) {
-    svg += '<circle cx="' + C + '" cy="' + C + '" r="' + R + '" fill="' + items[0].color + '"><title>' + esc(items[0].label) + ": " + items[0].value + "</title></circle>";
-  } else {
-    var a0 = -Math.PI / 2;
-    items.forEach(function (it) {
-      var a1 = a0 + (it.value / tot) * 2 * Math.PI;
-      var x0 = C + R * Math.cos(a0), y0 = C + R * Math.sin(a0), x1 = C + R * Math.cos(a1), y1 = C + R * Math.sin(a1);
-      svg += '<path d="M' + C + " " + C + " L" + x0.toFixed(2) + " " + y0.toFixed(2) + " A" + R + " " + R + " 0 " + ((a1 - a0) > Math.PI ? 1 : 0) + " 1 " + x1.toFixed(2) + " " + y1.toFixed(2) +
-        ' Z" fill="' + it.color + '" stroke="var(--card)" stroke-width="1.5"><title>' + esc(it.label) + ": " + it.value + "</title></path>";
-      a0 = a1;
-    });
-  }
-  svg += "</svg>";
-  var legend = '<div class="legend">' + items.map(function (it) {
-    return '<div><i style="background:' + it.color + '"></i>' + esc(it.label) + '<span class="v">' + it.value.toLocaleString() + " (" + Math.round(it.value / tot * 100) + "%)</span></div>";
-  }).join("") + "</div>";
-  el.innerHTML = svg + legend;
-}
+/* ---------- charts: shared library (hover tooltip + click to see the list) ---------- */
 function sumBy(keyFn, valFn, list) {
   var o = {};
   list.forEach(function (x) { var k = keyFn(x); if (k) o[k] = (o[k] || 0) + valFn(x); });
   return Object.keys(o).map(function (k) { return { label: k, value: o[k] }; }).sort(function (a, b) { return b.value - a.value; });
 }
-function colour(arr) { return arr.map(function (x, i) { x.color = PALETTE[i % PALETTE.length]; return x; }); }
 
 /* ---------- render ---------- */
 function render() {
   renderDash(); renderPins(); renderOrder(); renderLogs();
 }
+function dashPins() {
+  var g = $("df-grp").value, b = $("df-brand").value, t = $("df-type").value, l = $("df-loc").value;
+  return S.pins.filter(function (p) { return (!g || p.group === g) && (!b || p.brand === b) && (!t || p.type === t) && (!l || p.location === l); });
+}
+function dashLogs(days) {
+  var ids = {}; dashPins().forEach(function (p) { ids[p.id] = 1; });
+  var since = days ? Date.now() - days * 86400000 : 0;
+  var filtered = $("df-grp").value || $("df-brand").value || $("df-type").value || $("df-loc").value;
+  return S.logs.filter(function (l) { return l.ts >= since && (!filtered || ids[l.pinId]); });
+}
+// drill-down pop-ups
+function drillPins(title, rows) {
+  rows = rows.slice().sort(sortPins);
+  var tq = rows.reduce(function (s, p) { return s + p.qty; }, 0), tv = rows.reduce(function (s, p) { return s + value(p); }, 0);
+  $("modalbox").innerHTML = "<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + " pin type(s) · " + tq.toLocaleString() + " pcs" + (tv ? " · " + money(tv) : "") + "</div>" +
+    '<div class="dtbl wrap"><table><thead><tr><th>Group</th><th>Type</th><th>Brand</th><th>Part</th><th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Location</th><th class="num">Value</th></tr></thead><tbody>' +
+    (rows.length ? rows.map(function (p) { var s = status(p); return "<tr><td>" + esc(p.group) + "</td><td>" + esc(p.type) + "</td><td>" + esc(p.brand) + "</td><td>" + esc(p.part) + '</td><td class="num"><b>' + p.qty.toLocaleString() + '</b></td><td class="num">' + p.min + '</td><td class="num">' + p.max + '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + "</span></td><td>" + esc(p.location) + '</td><td class="num">' + (p.rate ? money(value(p)) : "") + "</td></tr>"; }).join("")
+      : '<tr><td colspan="10" class="empty">Nothing here.</td></tr>') + "</tbody></table></div>" +
+    '<div class="foot"><button class="btn" id="d-xlsx">⬇ Excel</button><button class="btn pri" id="d-close">Close</button></div>';
+  $("modal").classList.remove("hide");
+  $("d-close").onclick = closeModal;
+  $("d-xlsx").onclick = function () { MH.exportExcel(title, [{ name: "Pins", header: ["Group", "Type", "Brand", "Part", "Qty", "Min", "Max", "Status", "Location", "Rate", "Value", "Vendor"], rows: rows.map(function (p) { return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], p.location, p.rate, value(p), p.vendor]; }) }]); };
+}
+function drillLogs(title, rows) {
+  var names = { issue: "Issued", "in": "Stock in", rm: "Removed" };
+  rows = rows.slice().sort(function (a, b) { return b.ts - a.ts; });
+  $("modalbox").innerHTML = "<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + " entr" + (rows.length === 1 ? "y" : "ies") + " · " + rows.reduce(function (s, l) { return s + l.qty; }, 0).toLocaleString() + " pcs</div>" +
+    '<div class="dtbl wrap"><table><thead><tr><th>Date</th><th>Entry</th><th>Project / reason</th><th>Pin</th><th class="num">Qty</th><th>To / supplier</th><th>By</th><th>Ref</th></tr></thead><tbody>' +
+    (rows.length ? rows.slice(0, 300).map(function (l) { var plus = l.type === "in"; return "<tr><td>" + esc(fmtDate(l.ts)) + "</td><td>" + esc(names[l.type] || l.type) + "</td><td>" + esc(l.project) + "</td><td>" + esc(l.label) + '</td><td class="num"><span class="' + (plus ? "plus" : "minus") + '">' + (plus ? "+" : "-") + l.qty.toLocaleString() + "</span></td><td>" + esc(l.to) + "</td><td>" + esc(l.byName) + "</td><td>" + esc(l.ref) + "</td></tr>"; }).join("")
+      : '<tr><td colspan="8" class="empty">Nothing here.</td></tr>') + "</tbody></table></div>" +
+    '<div class="foot"><button class="btn pri" id="d-close">Close</button></div>';
+  $("modal").classList.remove("hide");
+  $("d-close").onclick = closeModal;
+}
 
 function renderDash() {
-  var c = { ok: 0, low: 0, out: 0 };
-  S.pins.forEach(function (p) { c[status(p)]++; });
-  $("c-total").textContent = S.pins.length;
+  var pins = dashPins(), c = { ok: 0, low: 0, out: 0 };
+  pins.forEach(function (p) { c[status(p)]++; });
+  $("c-total").textContent = pins.length;
   $("c-ok").textContent = c.ok; $("c-low").textContent = c.low; $("c-out").textContent = c.out;
-  pie("pie-status", [
-    { label: "Available", value: c.ok, color: "#22c55e" },
-    { label: "Low", value: c.low, color: "#f59e0b" },
-    { label: "Out", value: c.out, color: "#ef4444" }]);
+  $("c-qty").textContent = pins.reduce(function (s, p) { return s + p.qty; }, 0).toLocaleString();
+  $("c-val").textContent = money(pins.reduce(function (s, p) { return s + value(p); }, 0));
   var q = function (p) { return p.qty; };
-  pie("pie-group", colour(sumBy(function (p) { return p.group; }, q, S.pins)));
-  pie("pie-brand", colour(sumBy(function (p) { return p.brand; }, q, S.pins)));
-  pie("pie-type", colour(sumBy(function (p) { return p.type; }, q, S.pins)));
-  var issued = S.logs.filter(function (l) { return l.type === "issue"; });
-  pie("pie-proj", colour(sumBy(function (l) { return l.project; }, function (l) { return l.qty; }, issued).slice(0, 8)));
+  var byKey = function (key, label) { return function (lab) { drillPins(label + ": " + lab, pins.filter(function (p) { return p[key] === lab; })); }; };
+  var tipPins = function (key) { return function (lab) { var n = pins.filter(function (p) { return p[key] === lab; }); return '<div class="hint">' + n.length + " pin type(s) · " + n.filter(function (p) { return status(p) !== "ok"; }).length + " low/out</div>"; }; };
+  MH.pie("pie-status", [{ label: "Available", value: c.ok }, { label: "Low", value: c.low }, { label: "Out", value: c.out }],
+    { colors: { Available: "#22c55e", Low: "#f59e0b", Out: "#ef4444" }, onClick: function (lab) { var k = { Available: "ok", Low: "low", Out: "out" }[lab]; drillPins(lab + " pins", pins.filter(function (p) { return status(p) === k; })); } });
+  MH.pie("pie-group", sumBy(function (p) { return p.group; }, q, pins), { onClick: byKey("group", "Group"), tip: tipPins("group") });
+  MH.pie("pie-brand", sumBy(function (p) { return p.brand; }, q, pins), { onClick: byKey("brand", "Brand"), tip: tipPins("brand") });
+  MH.pie("pie-type", sumBy(function (p) { return p.type; }, q, pins), { onClick: byKey("type", "Type"), tip: tipPins("type") });
+  var vals = sumBy(function (p) { return p.group; }, value, pins);
+  if (vals.length) MH.pie("pie-val", vals, { donut: true, fmt: money, centerLabel: "value", onClick: byKey("group", "Stock value – group") });
+  else $("pie-val").innerHTML = '<div class="empty" style="padding:16px">Add a rate on the pins (Edit) to see the stock value.</div>';
+  var issued = dashLogs(0).filter(function (l) { return l.type === "issue"; });
+  MH.pie("pie-proj", sumBy(function (l) { return l.project; }, function (l) { return l.qty; }, issued), { top: 8,
+    onClick: function (lab) { drillLogs("Issued to project " + lab, issued.filter(function (l) { return l.project === lab; })); } });
+  var last = dashLogs(30), names = { "in": "Stock in", issue: "Issued", rm: "Removed" };
+  MH.bars("bar-30", ["in", "issue", "rm"].map(function (t) { return { label: names[t], value: last.filter(function (l) { return l.type === t; }).reduce(function (s, l) { return s + l.qty; }, 0) }; }),
+    { onClick: function (lab) { var t = { "Stock in": "in", Issued: "issue", Removed: "rm" }[lab]; drillLogs(lab + " – last 30 days", last.filter(function (l) { return l.type === t; })); } });
+  var iss30 = last.filter(function (l) { return l.type === "issue"; });
+  MH.bars("bar-top", sumBy(function (l) { return l.label.split(" | ").slice(-2).join(" "); }, function (l) { return l.qty; }, iss30),
+    { top: 8, onClick: function (lab) { drillLogs("Issued – " + lab, iss30.filter(function (l) { return l.label.split(" | ").slice(-2).join(" ") === lab; })); } });
+  MH.bars("bar-who", sumBy(function (l) { return l.to || l.byName || "(not given)"; }, function (l) { return l.qty; }, iss30),
+    { top: 8, onClick: function (lab) { drillLogs("Issued to " + lab + " – last 30 days", iss30.filter(function (l) { return (l.to || l.byName || "(not given)") === lab; })); } });
+  var ord = pins.filter(function (p) { return status(p) !== "ok"; });
+  MH.bars("bar-order", ord.map(function (p) { return { label: p.brand + " " + p.part, value: Math.max(0, p.max - p.qty), id: p.id }; }).sort(function (a, b) { return b.value - a.value; }),
+    { top: 10, onClick: function (lab) { drillPins("To order – " + lab, ord.filter(function (p) { return p.brand + " " + p.part === lab; })); } });
 }
 
 function sortPins(a, b) {
-  return (GROUPS.indexOf(a.group) - GROUPS.indexOf(b.group)) ||
+  var G = L("group");
+  return (G.indexOf(a.group) - G.indexOf(b.group)) ||
     (a.type + a.brand + a.part).localeCompare(b.type + b.brand + b.part, undefined, { numeric: true });
 }
 function pinRowHtml(p, extra) {
   var s = status(p);
-  return "<td>" + esc(p.group) + "</td><td>" + esc(p.type) + "</td><td>" + esc(p.brand) + "</td><td>" + esc(p.part) +
+  return "<td>" + esc(p.group) + "</td><td>" + esc(p.type) + "</td><td>" + esc(p.brand) + "</td><td>" + esc(p.part) + (p.remarks ? '<div class="hint" style="margin:0">' + esc(p.remarks) + "</div>" : "") +
     '</td><td class="num"><b>' + p.qty.toLocaleString() + '</b></td><td class="num">' + p.min + '</td><td class="num">' + p.max +
-    '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + "</span></td>" + extra;
+    '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + "</span></td><td>" + esc(p.location) + '</td><td class="num">' + (p.rate ? money(p.rate) : "") +
+    '</td><td class="num">' + (p.rate ? money(value(p)) : "") + "</td><td>" + esc(p.vendor) + "</td>" + extra;
 }
 
-function renderPins() {
-  var g = $("f-grp").value, b = $("f-brand").value, t = $("f-type").value, st = $("f-status").value;
-  var q = $("q").value.trim().toLowerCase(), mover = can(["admin", "storekeeper"]);
-  var rows = S.pins.filter(function (p) {
+function stockRows() {
+  var g = $("f-grp").value, b = $("f-brand").value, t = $("f-type").value, st = $("f-status").value, lo = $("f-loc").value, ve = $("f-vendor").value, has = $("f-has").value;
+  var q = $("q").value.trim().toLowerCase();
+  return S.pins.filter(function (p) {
     if (g && p.group !== g) return false;
     if (b && p.brand !== b) return false;
     if (t && p.type !== t) return false;
     if (st && status(p) !== st) return false;
-    if (q && (p.part + " " + p.brand).toLowerCase().indexOf(q) < 0) return false;
+    if (lo && p.location !== lo) return false;
+    if (ve && p.vendor !== ve) return false;
+    if (has === "yes" && !(p.qty > 0)) return false;
+    if (has === "no" && p.qty > 0) return false;
+    if (q && [p.part, p.brand, p.group, p.type, p.location, p.vendor, p.remarks].join(" ").toLowerCase().indexOf(q) < 0) return false;
     return true;
   }).sort(sortPins);
-  if (!rows.length) { $("pins").innerHTML = '<tr><td colspan="9" class="empty">No items match.</td></tr>'; return; }
+}
+function renderPins() {
+  var rows = stockRows(), mover = can(["admin", "storekeeper"]);
+  $("stock-sum").innerHTML = "<b>" + rows.length + "</b> of " + S.pins.length + " pin type(s) · <b>" + rows.reduce(function (s, p) { return s + p.qty; }, 0).toLocaleString() + "</b> pcs" +
+    (rows.some(function (p) { return p.rate; }) ? " · stock value <b>" + money(rows.reduce(function (s, p) { return s + value(p); }, 0)) + "</b>" : "");
+  if (!rows.length) { $("pins").innerHTML = '<tr><td colspan="13" class="empty">No items match.</td></tr>'; return; }
   $("pins").innerHTML = rows.map(function (p) {
     return "<tr>" + pinRowHtml(p, '<td class="act">' + (mover ? '<button class="btn sm" data-id="' + esc(p.id) + '">+ Stock</button> ' : "") +
       (can(["admin"]) ? '<button class="btn sm" data-edit="' + esc(p.id) + '">Edit</button> <button class="btn sm bad" data-del="' + esc(p.id) + '">Delete</button>' : "") + "</td>") + "</tr>";
@@ -599,9 +808,9 @@ function orderRows() {
   });
 }
 function renderOrder() {
-  var rows = orderRows(), units = rows.reduce(function (s, r) { return s + r.order; }, 0);
-  $("order-sum").innerHTML = "<b>" + rows.length + "</b> item(s) low or out &middot; <b>" + units.toLocaleString() + "</b> pcs to order";
-  if (!rows.length) { $("orders").innerHTML = '<tr><td colspan="9" class="empty">Nothing to order. All pins are available.</td></tr>'; return; }
+  var rows = orderRows(), units = rows.reduce(function (s, r) { return s + r.order; }, 0), cost = rows.reduce(function (s, r) { return s + r.order * (r.p.rate || 0); }, 0);
+  $("order-sum").innerHTML = "<b>" + rows.length + "</b> item(s) low or out &middot; <b>" + units.toLocaleString() + "</b> pcs to order" + (cost ? " &middot; approx. <b>" + money(cost) + "</b>" : "");
+  if (!rows.length) { $("orders").innerHTML = '<tr><td colspan="13" class="empty">Nothing to order. All pins are available.</td></tr>'; return; }
   $("orders").innerHTML = rows.map(function (r) {
     return "<tr>" + pinRowHtml(r.p, '<td class="num"><b>' + r.order.toLocaleString() + "</b></td>") + "</tr>";
   }).join("");
@@ -609,13 +818,22 @@ function renderOrder() {
 
 function logFiltered() {
   var pj = $("lf-proj").value.trim().toLowerCase(), pt = $("lf-part").value.trim().toLowerCase(),
-      to = $("lf-to").value.trim().toLowerCase(), by = $("lf-by").value.trim().toLowerCase(), ty = $("lf-type").value;
+      to = $("lf-to").value.trim().toLowerCase(), by = $("lf-by").value.trim().toLowerCase(), ty = $("lf-type").value,
+      gr = $("lf-grp").value, br = $("lf-brand").value, rf = $("lf-ref").value.trim().toLowerCase(), fr = $("lf-from").value, tt = $("lf-to2").value;
+  var pinOf = {}; S.pins.forEach(function (p) { pinOf[p.id] = p; });
   return S.logs.filter(function (l) {
     if (ty && l.type !== ty) return false;
     if (pj && l.project.toLowerCase().indexOf(pj) < 0) return false;
     if (pt && l.label.toLowerCase().indexOf(pt) < 0) return false;
     if (to && l.to.toLowerCase().indexOf(to) < 0) return false;
     if (by && l.byName.toLowerCase().indexOf(by) < 0) return false;
+    if (rf && l.ref.toLowerCase().indexOf(rf) < 0) return false;
+    var p = pinOf[l.pinId], parts = l.label.split(" | ");
+    if (gr && (p ? p.group : parts[0]) !== gr) return false;
+    if (br && (p ? p.brand : parts[parts.length - 2]) !== br) return false;
+    var d = ymd(l.ts);
+    if (fr && d < fr) return false;
+    if (tt && d > tt) return false;
     return true;
   }).sort(function (a, b) { return b.ts - a.ts; });
 }
@@ -627,13 +845,13 @@ function renderLogs() {
     "</b> &middot; Stock in <b>" + tot["in"].toLocaleString() + "</b> &middot; Removed <b>" + tot.rm.toLocaleString() + "</b>";
   var per = sumBy(function (l) { return shortLabel(l.label); }, function (l) { return l.qty; }, rows.filter(function (l) { return l.type === "issue"; }));
   $("log-chips").innerHTML = per.slice(0, 40).map(function (x) { return '<span class="chip">' + esc(x.label) + ": <b>" + x.value.toLocaleString() + "</b></span>"; }).join("");
-  if (!rows.length) { $("logs").innerHTML = '<tr><td colspan="6" class="empty">No entries.</td></tr>'; return; }
+  if (!rows.length) { $("logs").innerHTML = '<tr><td colspan="7" class="empty">No entries.</td></tr>'; return; }
   $("logs").innerHTML = rows.slice(0, 500).map(function (l) {
     var plus = l.type === "in";
     return "<tr><td>" + esc(fmtDate(l.ts)) + "</td><td>" + esc(l.project) + "</td><td>" + esc(l.label) +
       '</td><td class="num"><span class="' + (plus ? "plus" : "minus") + '">' + (plus ? "+" : "-") + l.qty.toLocaleString() +
-      "</span></td><td>" + esc(l.to) + "</td><td>" + esc(l.byName) + "</td></tr>";
-  }).join("") + (rows.length > 500 ? '<tr><td colspan="6" class="empty">Showing the latest 500. Narrow the filters or download the CSV for all.</td></tr>' : "");
+      "</span></td><td>" + esc(l.to) + "</td><td>" + esc(l.byName) + "</td><td>" + esc(l.ref) + "</td></tr>";
+  }).join("") + (rows.length > 500 ? '<tr><td colspan="7" class="empty">Showing the latest 500. Narrow the filters or download the CSV for all.</td></tr>' : "");
 }
 
 /* ---------- CSV ---------- */
@@ -663,34 +881,29 @@ function act(btn, errEl, fn, okText, after) {
   btn.disabled = true; if (errEl) errEl.textContent = "";
   Promise.resolve().then(fn).then(function (r) {
     toast(typeof okText === "function" ? okText(r) : okText);
-    if (after) after();
+    if (after) after(r);
     return load(true);
   }).catch(function (e) {
     if (errEl) errEl.textContent = msg(e); else toast(msg(e), true);
   }).then(function () { btn.disabled = false; });
 }
-
-/* ---------- brand picker (drop-down + "Other" text box) ---------- */
-function setupBrand() {
-  var sel = $("ni-brand"), oth = $("ni-brand-other");
-  sel.innerHTML = BRANDS.map(function (b) { return "<option>" + esc(b) + "</option>"; }).join("");
-  sel.onchange = function () { oth.classList.toggle("hide", sel.value !== "Other"); if (sel.value === "Other") oth.focus(); };
-}
-function brandValue() {
-  var v = $("ni-brand").value === "Other" ? $("ni-brand-other").value.trim() : $("ni-brand").value;
-  if (!v) throw new Error("Enter the brand name.");
+function pickVal(sel, what) {
+  var v = sel.value;
+  if (!v || v === ADD || v === DEL) throw new Error("Choose the " + what + ".");
   return v;
 }
 
 /* ---------- bulk import parsing ---------- */
 function normGroup(s) {
-  var k = String(s || "").toLowerCase().replace(/\s+/g, " ").trim().replace(/\s*mil$/, "");
-  return GROUP_ALIAS[k] || "";
+  var raw = String(s || "").trim(), k = raw.toLowerCase().replace(/\s+/g, " ").replace(/\s*mil$/, "");
+  if (GROUP_ALIAS[k]) return GROUP_ALIAS[k];
+  var hit = L("group").filter(function (g) { return g.toLowerCase() === raw.toLowerCase(); })[0];
+  return hit || "";
 }
 function normType(s) {
   var k = String(s || "").trim().toLowerCase();
   if (!k) return "Other";
-  return TYPES.filter(function (t) { return t.toLowerCase() === k; })[0] || "";
+  return L("type").filter(function (t) { return t.toLowerCase() === k; })[0] || "";
 }
 function parseBulk(text) {
   var ok = [], keep = [];
@@ -702,43 +915,60 @@ function parseBulk(text) {
     var num = function (v) { return v === undefined || v === "" ? "0" : (/^\d+$/.test(v) ? v : null); };
     var q = /^\d+$/.test(c[3] || "") ? c[3] : null, mn = num(c[4]), mx = num(c[5]);
     if (!g || !t || !c[1] || !c[2] || q === null || mn === null || mx === null) { keep.push(line); return; }
-    var bk = BRANDS.filter(function (b) { return b.toLowerCase() === c[1].toLowerCase(); })[0];
-    ok.push({ group: g, type: t, brand: bk && bk !== "Other" ? bk : c[1], part: c[2], qty: q, min: mn, max: mx });
+    var bk = brandList().filter(function (b) { return b.toLowerCase() === c[1].toLowerCase(); })[0];
+    ok.push({ group: g, type: t, brand: bk || c[1], part: c[2], qty: q, min: mn, max: mx });
   });
   return { ok: ok, keep: keep };
 }
 
 /* ---------- events ---------- */
-["f-grp", "f-brand", "f-type", "f-status"].forEach(function (id) { $(id).onchange = renderPins; });
+["f-grp", "f-brand", "f-type", "f-status", "f-loc", "f-vendor", "f-has"].forEach(function (id) { $(id).onchange = renderPins; });
 $("q").oninput = renderPins;
-["lf-proj", "lf-part", "lf-to", "lf-by"].forEach(function (id) { $(id).oninput = renderLogs; });
-$("lf-type").onchange = renderLogs;
+$("f-clear").onclick = function () { ["f-grp", "f-brand", "f-type", "f-status", "f-loc", "f-vendor", "f-has", "q"].forEach(function (id) { $(id).value = ""; }); renderPins(); };
+["df-grp", "df-brand", "df-type", "df-loc"].forEach(function (id) { $(id).onchange = renderDash; });
+$("df-clear").onclick = function () { ["df-grp", "df-brand", "df-type", "df-loc"].forEach(function (id) { $(id).value = ""; }); renderDash(); };
+document.querySelectorAll(".count.clk").forEach(function (c) {
+  c.onclick = function () {
+    var st = c.dataset.st, pins = dashPins();
+    if (st === "ok" || st === "low" || st === "out") drillPins(STATUS_LABEL[st] + " pins", pins.filter(function (p) { return status(p) === st; }));
+    else if (st === "qty") drillPins("Pins in stock", pins.filter(function (p) { return p.qty > 0; }));
+    else if (st === "val") drillPins("Stock value", pins.filter(function (p) { return value(p) > 0; }));
+    else drillPins("All pin types", pins);
+  };
+});
+["lf-proj", "lf-part", "lf-to", "lf-by", "lf-ref"].forEach(function (id) { $(id).oninput = renderLogs; });
+["lf-type", "lf-grp", "lf-brand", "lf-from", "lf-to2"].forEach(function (id) { $(id).onchange = renderLogs; });
+$("lf-clear").onclick = function () { ["lf-proj", "lf-part", "lf-to", "lf-by", "lf-ref", "lf-type", "lf-grp", "lf-brand", "lf-from", "lf-to2"].forEach(function (id) { $(id).value = ""; }); renderLogs(); };
 $("refresh").onclick = function () { load(); };
-$("newprod").onclick = function () { goTab("add"); $("ni-part").focus(); };
+$("newprod").onclick = function () { pinModal(null, {}, null); };
+$("ver").textContent = window.MHInv ? MHInv.VERSION : "R1.0";
+$("ver").onclick = function () { if (window.MHInv) MHInv.versionModal(); };
+$("master").onclick = function () {
+  var b = this; b.disabled = true; toast("Preparing the master Excel…");
+  MHInv.masterExcel(sb, S.me && S.me.name).then(function (r) { toast("Master Excel downloaded: " + r.pins + " pins, " + r.items + " general items."); })
+    .catch(function (e) { toast(msg(e), true); }).then(function () { b.disabled = false; });
+};
 
+var PIN_HEAD = ["Group", "Type", "Brand", "Part", "Qty", "Min", "Max", "Status", "Location", "Rate", "Value", "Vendor", "Remarks"];
+function pinCells(p) { return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], p.location, p.rate, value(p), p.vendor, p.remarks]; }
+$("stock-xlsx").onclick = function () { var rows = stockRows(); MH.exportExcel("pogo-pin-stock-" + stamp(), [{ name: "Stock", header: PIN_HEAD, rows: rows.map(pinCells) }]); };
 $("order-csv").onclick = function () {
   var rows = orderRows();
   if (!rows.length) { toast("Nothing to order."); return; }
-  download("order-list-" + stamp() + ".csv", [["Group", "Type", "Brand", "Part", "Qty", "Min", "Max", "Status", "Order qty"]]
-    .concat(rows.map(function (r) { var p = r.p; return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], r.order]; })));
+  download("order-list-" + stamp() + ".csv", [PIN_HEAD.concat(["Order qty"])].concat(rows.map(function (r) { return pinCells(r.p).concat([r.order]); })));
 };
-$("log-csv").onclick = function () {
-  var names = { issue: "Issued", "in": "Stock in", rm: "Removed" };
-  var rows = logFiltered();
-  download("issue-log-" + stamp() + ".csv", [["Date", "Entry", "Project / reason", "Pin", "Qty", "Issued to / remarks", "Issued by"]]
-    .concat(rows.map(function (l) { return [fmtDate(l.ts), names[l.type] || l.type, l.project, l.label, (l.type === "in" ? 1 : -1) * l.qty, l.to, l.byName]; })));
-};
+var LOG_HEAD = ["Date", "Entry", "Project / reason", "Pin", "Qty", "Issued to / supplier / remarks", "Issued by", "Reference"];
+function logCells(l) { var names = { issue: "Issued", "in": "Stock in", rm: "Removed" }; return [fmtDate(l.ts), names[l.type] || l.type, l.project, l.label, (l.type === "in" ? 1 : -1) * l.qty, l.to, l.byName, l.ref]; }
+$("log-csv").onclick = function () { download("issue-log-" + stamp() + ".csv", [LOG_HEAD].concat(logFiltered().map(logCells))); };
 
 function orderReport() {
   var rows = orderRows();
-  return { title: "Pogo pins - order list", subtitle: rows.length + " item(s) low or out", header: ["Group", "Type", "Brand", "Part", "Qty", "Min", "Max", "Status", "Order qty"],
-    rows: rows.map(function (r) { var p = r.p; return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], r.order]; }) };
+  return { title: "Pogo pins - order list", subtitle: rows.length + " item(s) low or out", header: ["Group", "Type", "Brand", "Part", "Qty", "Min", "Max", "Status", "Location", "Vendor", "Order qty"],
+    rows: rows.map(function (r) { var p = r.p; return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], p.location, p.vendor, r.order]; }) };
 }
 function logReport() {
-  var names = { issue: "Issued", "in": "Stock in", rm: "Removed" };
   var rows = logFiltered();
-  return { title: "Pogo pins - issue log", subtitle: rows.length + " entries", header: ["Date", "Entry", "Project / reason", "Pin", "Qty", "Issued to / remarks", "Issued by"],
-    rows: rows.map(function (l) { return [fmtDate(l.ts), names[l.type] || l.type, l.project, l.label, (l.type === "in" ? 1 : -1) * l.qty, l.to, l.byName]; }) };
+  return { title: "Pogo pins - issue log", subtitle: rows.length + " entries", header: LOG_HEAD, rows: rows.map(logCells) };
 }
 $("order-xlsx").onclick = function () { var r = orderReport(); MH.exportExcel("order-list-" + stamp(), [{ name: "Order list", header: r.header, rows: r.rows }]); };
 $("order-pdf").onclick = function () { MH.exportPdf("order-list-" + stamp(), orderReport()); };
@@ -750,52 +980,65 @@ function receiveModal(id) {
   var p = S.pins.filter(function (x) { return x.id === id; })[0]; if (!p) return;
   $("modalbox").innerHTML = "<h2>+ Stock</h2><div class=\"sub\">" + esc(p.group + " | " + p.type + " | " + p.brand + " | " + p.part) +
     " &middot; in stock: <b>" + p.qty + '</b></div><label>Quantity received</label><input type="number" id="m-qty" min="1" step="1" inputmode="numeric">' +
+    '<div class="row"><div><label>Invoice / PO / inward no.</label><input id="m-ref"></div><div><label>Vendor</label><input id="m-vendor" list="dl-vendor" value="' + esc(p.vendor) + '"></div></div>' +
     '<div class="err" id="m-err"></div><div class="foot"><button class="btn" id="m-cancel">Cancel</button><button class="btn go" id="m-ok">Receive</button></div>';
   $("modal").classList.remove("hide"); $("m-qty").focus();
   $("m-cancel").onclick = closeModal;
   $("m-ok").onclick = function () {
-    act($("m-ok"), $("m-err"), function () { return call("receive", id, wholeQty($("m-qty").value)); },
+    act($("m-ok"), $("m-err"), function () { return call("receive", id, wholeQty($("m-qty").value), $("m-ref").value.trim(), $("m-vendor").value.trim()); },
       function (n) { return "Received. Now " + n + " in stock."; }, closeModal);
   };
 }
 function closeModal() { $("modal").classList.add("hide"); $("modalbox").innerHTML = ""; }
 $("pins").onclick = function (e) {
   var b = e.target.closest("button[data-id]"); if (b) return receiveModal(b.dataset.id);
-  var ed = e.target.closest("button[data-edit]"); if (ed) return editModal(ed.dataset.edit);
-  var dl = e.target.closest("button[data-del]");
-  if (dl) {
-    var p = S.pins.filter(function (x) { return x.id === dl.dataset.del; })[0]; if (!p) return;
+  var ed = e.target.closest("button[data-edit]"); if (ed) return pinModal(S.pins.filter(function (x) { return x.id === ed.dataset.edit; })[0], null, null);
+  var dl2 = e.target.closest("button[data-del]");
+  if (dl2) {
+    var p = S.pins.filter(function (x) { return x.id === dl2.dataset.del; })[0]; if (!p) return;
     if (!confirm("Delete " + p.brand + " " + p.part + " (" + p.qty + " in stock)? Its issue log is kept.")) return;
     sb.rpc("delete_pin", { p_pin: p.id }).then(function (r) { if (r.error) throw r.error; toast("Deleted."); return load(true); }).catch(function (err) { toast(msg(err), true); });
   }
 };
-function editModal(id) {
-  var p = S.pins.filter(function (x) { return x.id === id; })[0]; if (!p) return;
-  $("modalbox").innerHTML = '<h2>Edit pin</h2><div class="sub">Stock quantity changes only through receive / issue / remove.</div>' +
-    '<label>Group</label><select id="e-grp">' + opts(GROUPS) + '</select><label>Type</label><select id="e-typ">' + opts(TYPES) + '</select>' +
-    '<label>Brand</label><input id="e-brand" value="' + esc(p.brand) + '"><label>Part number</label><input id="e-part" value="' + esc(p.part) + '">' +
-    '<label>Min</label><input id="e-min" type="number" min="0" value="' + p.min + '"><label>Max</label><input id="e-max" type="number" min="0" value="' + p.max + '">' +
-    '<div class="err" id="e-err"></div><div class="foot"><button class="btn" id="e-cancel">Cancel</button><button class="btn pri" id="e-ok">Save</button></div>';
+// add or edit a pin in a pop-up (group / type / brand dropdowns with ＋ Add new)
+function pinModal(p, pre, after) {
+  var isNew = !p; p = p || { group: (pre && pre.group) || L("group")[0], type: (pre && pre.type) || "Probe", brand: L("brand")[0], part: "", min: 0, max: 0, location: "", rate: 0, vendor: "", remarks: "" };
+  $("modalbox").innerHTML = "<h2>" + (isNew ? "New pin" : "Edit pin") + '</h2><div class="sub">' + (isNew ? "Opening quantity is added as stock." : "Stock quantity changes only through receive / issue / remove.") + "</div>" +
+    '<div class="row"><div><label>Group / family</label><select id="e-grp"></select></div><div><label>Type</label><select id="e-typ"></select></div></div>' +
+    '<label>Brand</label><select id="e-brand"></select><label>Part number</label><input id="e-part" value="' + esc(p.part) + '">' +
+    '<div class="row">' + (isNew ? '<div><label>Opening qty</label><input id="e-qty" type="number" min="0" step="1" value="0"></div>' : "") +
+    '<div><label>Min</label><input id="e-min" type="number" min="0" value="' + p.min + '"></div><div><label>Max</label><input id="e-max" type="number" min="0" value="' + p.max + '"></div></div>' +
+    '<div class="row"><div><label>Location / rack</label><input id="e-loc" list="dl-loc" value="' + esc(p.location) + '"></div><div><label>Rate (₹ per pc)</label><input id="e-rate" type="number" min="0" step="any" value="' + (p.rate || "") + '"></div></div>' +
+    '<label>Vendor</label><input id="e-vendor" list="dl-vendor" value="' + esc(p.vendor) + '"><label>Remarks</label><input id="e-rem" value="' + esc(p.remarks) + '">' +
+    '<div class="err" id="e-err"></div><div class="foot"><button class="btn" id="e-cancel">Cancel</button><button class="btn pri" id="e-ok">' + (isNew ? "Add pin" : "Save") + "</button></div>";
   $("modal").classList.remove("hide");
-  $("e-grp").value = p.group; $("e-typ").value = p.type;
+  listSelect($("e-grp"), "group", p.group); listSelect($("e-typ"), "type", p.type); listSelect($("e-brand"), "brand", p.brand);
   $("e-cancel").onclick = closeModal;
   $("e-ok").onclick = function () {
+    var o = {};
     act($("e-ok"), $("e-err"), function () {
-      return sb.rpc("edit_pin", { p_pin: p.id, p_group: $("e-grp").value, p_type: $("e-typ").value, p_brand: $("e-brand").value, p_part: $("e-part").value,
-        p_min: Math.max(0, Math.trunc(+$("e-min").value || 0)), p_max: Math.max(0, Math.trunc(+$("e-max").value || 0)) }).then(function (r) { if (r.error) throw r.error; });
-    }, "Saved.", closeModal);
+      o = { group: pickVal($("e-grp"), "group"), type: pickVal($("e-typ"), "type"), brand: pickVal($("e-brand"), "brand"), part: $("e-part").value.trim(),
+        min: Math.max(0, Math.trunc(+$("e-min").value || 0)), max: Math.max(0, Math.trunc(+$("e-max").value || 0)), location: $("e-loc").value.trim(),
+        rate: Math.max(0, +$("e-rate").value || 0), vendor: $("e-vendor").value.trim(), remarks: $("e-rem").value.trim() };
+      if (!o.part) throw new Error("Enter the part number.");
+      if (isNew) { o.qty = Math.max(0, Math.trunc(+$("e-qty").value || 0)); return call("addPin", o); }
+      return sb.rpc("edit_pin", { p_pin: p.id, p_group: o.group, p_type: o.type, p_brand: o.brand, p_part: o.part, p_min: o.min, p_max: o.max,
+        p_location: o.location, p_rate: o.rate, p_vendor: o.vendor, p_remarks: o.remarks }).then(function (r) { if (r.error) throw r.error; });
+    }, isNew ? "Pin added." : "Saved.", function () { closeModal(); if (after) setTimeout(function () { after(o); }, 0); });
   };
+  // after a successful add, the list is reloaded by act(); run "after" once the data is back
+  if (after) { var orig = after; after = function (o) { load(true).then(function () { orig(o); }); }; }
 }
 $("modal").onclick = function (e) { if (e.target === $("modal")) closeModal(); };
-document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeModal(); });
+document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !document.querySelector(".mhinv-bg")) closeModal(); });
 
 // issue
 $("is-go").onclick = function () {
   act($("is-go"), $("is-err"), function () {
     var pin = $("is-pin").value;
-    if (!pin) throw new Error("Choose a family, then a pin.");
-    var q = wholeQty($("is-qty").value), pj = $("is-proj").value.trim().toUpperCase(), by = $("is-by").value.trim();
-    if (!pj) throw new Error("Project code is required.");
+    if (!pin || pin === NEWPIN) throw new Error("Choose a family, then a pin.");
+    var q = wholeQty($("is-qty").value), pj = $("is-proj").value, by = $("is-by").value.trim();
+    if (!pj || pj === ADD) throw new Error("Choose the project (or ＋ Add project code).");
     if (!by) throw new Error("Issued by (your name) is required.");
     return call("issue", pin, q, pj, $("is-to").value.trim(), by);
   }, function (n) { return "Issued. " + n + " left."; }, function () { $("is-qty").value = ""; });
@@ -804,24 +1047,24 @@ $("is-go").onclick = function () {
 $("rc-go").onclick = function () {
   act($("rc-go"), $("rc-err"), function () {
     var pin = $("rc-pin").value;
-    if (!pin) throw new Error("Choose a family, then a pin.");
-    return call("receive", pin, wholeQty($("rc-qty").value));
-  }, function (n) { return "Received. Now " + n + " in stock."; }, function () { $("rc-qty").value = ""; });
+    if (!pin || pin === NEWPIN) throw new Error("Choose a family, then a pin.");
+    return call("receive", pin, wholeQty($("rc-qty").value), $("rc-ref").value.trim(), $("rc-vendor").value.trim());
+  }, function (n) { return "Received. Now " + n + " in stock."; }, function () { $("rc-qty").value = ""; $("rc-ref").value = ""; });
 };
 // remove
 $("rm-go").onclick = function () {
   act($("rm-go"), $("rm-err"), function () {
     var pin = $("rm-pin").value;
-    if (!pin) throw new Error("Choose a family, then a pin.");
-    return call("removeStock", pin, wholeQty($("rm-qty").value), $("rm-why").value, $("rm-rem").value);
+    if (!pin || pin === NEWPIN) throw new Error("Choose a family, then a pin.");
+    return call("removeStock", pin, wholeQty($("rm-qty").value), pickVal($("rm-why"), "reason"), $("rm-rem").value);
   }, function (n) { return "Removed. " + n + " left."; }, function () { $("rm-qty").value = ""; $("rm-rem").value = ""; });
 };
 // new item
 $("ni-go").onclick = function () {
   act($("ni-go"), $("ni-err"), function () {
-    return call("addPin", { group: $("ni-grp").value, type: $("ni-typ").value, brand: brandValue(), part: $("ni-part").value.trim(),
-      qty: $("ni-qty").value, min: $("ni-min").value, max: $("ni-max").value });
-  }, "Item added.", function () { $("ni-part").value = ""; $("ni-qty").value = "0"; $("ni-brand-other").value = ""; });
+    return call("addPin", { group: pickVal($("ni-grp"), "group"), type: pickVal($("ni-typ"), "type"), brand: pickVal($("ni-brand"), "brand"), part: $("ni-part").value.trim(),
+      qty: $("ni-qty").value, min: $("ni-min").value, max: $("ni-max").value, location: $("ni-loc").value.trim(), rate: $("ni-rate").value, vendor: $("ni-vendor").value.trim(), remarks: $("ni-rem").value.trim() });
+  }, "Item added.", function () { ["ni-part", "ni-loc", "ni-rate", "ni-vendor", "ni-rem"].forEach(function (id) { $(id).value = ""; }); $("ni-qty").value = "0"; });
 };
 // bulk
 $("bulkgo").onclick = function () {
@@ -838,10 +1081,7 @@ $("bulkgo").onclick = function () {
 
 /* ---------- start ---------- */
 ["is", "rc", "rm"].forEach(setupCascade);
-$("ni-grp").innerHTML = opts(GROUPS);
-$("ni-typ").innerHTML = opts(TYPES);
-$("rm-why").innerHTML = opts(REASONS);
-setupBrand();
+fillForms();
 fillFilters();
 
 sb.auth.getSession().then(function (r) {
@@ -850,7 +1090,7 @@ sb.auth.getSession().then(function (r) {
 sb.auth.onAuthStateChange(function (ev) { if (ev === "SIGNED_OUT") toPortal(); });
 // auto refresh every 60 seconds (not while a pop-up is open or the tab is hidden)
 setInterval(function () {
-  if (S.me && document.visibilityState === "visible" && $("modal").classList.contains("hide")) load(true);
+  if (S.me && document.visibilityState === "visible" && $("modal").classList.contains("hide") && !document.querySelector(".mhinv-bg")) load(true);
 }, 60000);
 </script>
 </body>

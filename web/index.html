@@ -6,6 +6,7 @@
 <title>Microhub Portal</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 <script src="/shared/agent.js"></script>
+<script src="/shared/inventory-common.js"></script>
 <style>
   :root {
     --bg:#f3f5fb; --card:#fff; --ink:#1b2236; --mute:#667085; --line:#e4e8f0; --head:#f8f9fc;
@@ -236,7 +237,7 @@
 <script>
 var SUPABASE_URL = "https://pmgtullddcendspvyogg.supabase.co";
 var SUPABASE_KEY = "sb_publishable_D_eYgwr1Jk-Abgov7qFgFw_vaoktTWF"; // publishable key: safe in the browser, data is protected by row-level security
-var sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+var sb = window.__mhSb || (window.__mhSb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY));
 var COLORS = ["indigo", "blue", "teal", "green", "amber", "rose", "violet", "slate"];
 
 var P = { me: null };
@@ -350,9 +351,19 @@ function renderTiles() {
 }
 function showGroup(g) {
   var G = GROUPS[g], mods = (P.me.modules || []).filter(function (m) { return G.children.indexOf(m.slug) >= 0; });
-  $("tiles").innerHTML = '<div style="grid-column:1/-1;display:flex;align-items:center;gap:10px"><button class="btn" id="grp-back">&larr; All systems</button><h2 style="margin:0">' + esc(G.name) + "</h2></div>" +
+  var inv = g === "inventory" && window.MHInv;
+  $("tiles").innerHTML = '<div style="grid-column:1/-1;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn" id="grp-back">&larr; All systems</button><h2 style="margin:0">' + esc(G.name) + "</h2>" +
+    (inv ? '<button class="btn sm" id="inv-ver" title="Inventory revision history">' + esc(MHInv.VERSION) + "</button>" + (P.me.is_admin ? '<span style="flex:1"></span><button class="btn" id="inv-master" title="Backup of the whole inventory: Pogo pins + General inventory">⬇ Inventory master Excel</button>' : "") : "") + "</div>" +
     mods.map(function (m) { return tileHtml(m.slug === "inventory" ? Object.assign({}, m, { name: "General Inventory", description: "Items, stock in / out, reorder and reports" }) : m, safeHref(m.path)); }).join("");
   $("grp-back").onclick = function () { renderTiles(); };
+  if (inv) {
+    $("inv-ver").onclick = MHInv.versionModal;
+    if ($("inv-master")) $("inv-master").onclick = function () {
+      var b = this; b.disabled = true; toast("Preparing the inventory master Excel…");
+      MHInv.masterExcel(sb, P.me.name).then(function (r) { toast("Downloaded: " + r.pins + " pogo pins, " + r.items + " general items."); })
+        .catch(function (e) { toast(msg(e), true); }).then(function () { b.disabled = false; });
+    };
+  }
 }
 
 /* ---------- administration ---------- */
