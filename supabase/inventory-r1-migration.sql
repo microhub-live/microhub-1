@@ -19,3 +19,5 @@
 
 -- Inventory R1.3 (migration pins_spec_required): add_pin / edit_pin require collar_height, current_a, spring_force (numbers);
 --   Series / model no longer on screen (part number is the model)
+
+-- Inventory R1.5 (migration pins_spec_required_tip_style): tip_style also compulsory in add_pin / edit_pin

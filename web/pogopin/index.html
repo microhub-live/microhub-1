@@ -101,6 +101,9 @@
   .btn.big { font-size:16px; padding:10px 18px; }
   .req { color:#dc2626; }
   @media (max-width:640px) { .grid4 .span2 { grid-column:auto; } .astep { gap:8px; } }
+  .spec-sub { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.5px; color:#64748b; margin:10px 0 0; }
+  .specgrid.req4 { grid-template-columns:repeat(4,minmax(0,1fr)); padding:4px 10px 10px; background:rgba(220,38,38,.04); border:1px solid rgba(220,38,38,.18); border-radius:10px; }
+  @media (max-width:760px) { .specgrid.req4 { grid-template-columns:repeat(2,minmax(0,1fr)); } }
   .specbox { margin-top:12px; padding:10px; border:1px dashed #c7d2fe; border-radius:10px; background:rgba(99,102,241,.05); }
   .specgrid { display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:4px 10px; margin-top:6px; }
   .spec { font-size:12px; color:#475569; white-space:normal; min-width:140px; }
@@ -340,7 +343,7 @@
             <div><label>Part number <span class="req">*</span></label><input id="ni-part" placeholder="e.g. GKS-100 214 090 A 2000"></div>
           </div></div></div>
         <div class="astep"><div class="anum">2</div><div class="abody"><h3>Specification</h3>
-          <p class="hint" style="margin-top:-4px"><span class="req">*</span> Collar height, current rating and spring force are required so every pin can be filtered. The rest is optional.</p>
+          <p class="hint" style="margin-top:-4px"><span class="req">*</span> Tip style, collar height, current rating and spring force are required so every pin can be filtered. The rest is optional.</p>
           <div id="ni-spec"></div></div></div>
         <div class="astep"><div class="anum">3</div><div class="abody"><h3>Stock &amp; price</h3>
           <div class="grid4">
@@ -430,22 +433,26 @@ DEF.plating = ["Gold", "Rhodium", "Nickel", "Silver", "Hardened steel"];
 DEF.termination = ["Press-fit", "Wire wrap", "Solder cup", "Crimp", "Screw-in", "Quick connect"];
 // pin specification (optional fields on every pin)
 var SPEC = [
-  { k: "tip_style", l: "Tip style", t: "list", kind: "tipstyle" },
-  { k: "tip_dia", l: "Tip diameter (mm)", t: "num" },
+  // compulsory – first line, so entry is quick
+  { k: "tip_style", l: "Tip style", t: "list", kind: "tipstyle", req: true },
   { k: "collar_height", l: "Collar height (mm)", t: "num", req: true },
   { k: "current_a", l: "Current rating (A)", t: "num", req: true },
+  { k: "spring_force", l: "Spring force (gf)", t: "num", req: true },
+  // optional
+  { k: "tip_dia", l: "Tip diameter (mm)", t: "num" },
   { k: "full_length", l: "Full length (mm)", t: "num" },
   { k: "travel", l: "Working travel (mm)", t: "num" },
-  { k: "spring_force", l: "Spring force (gf)", t: "num", req: true },
   { k: "plating", l: "Plating", t: "list", kind: "plating" },
   { k: "termination", l: "Termination (receptacle)", t: "list", kind: "termination" }];
 var SPEC_KIND = { tipstyle: "tip_style", plating: "plating", termination: "termination" };
 function specHtml(pre, p) {
-  return '<div class="specgrid">' + SPEC.map(function (f) {
+  var one = function (f) {
     var v = p && p[f.k] != null ? p[f.k] : "";
     return '<div><label>' + esc(f.l) + (f.req ? ' <span style="color:#dc2626">*</span>' : "") + "</label>" + (f.t === "list" ? '<select id="' + pre + "-" + f.k + '"></select>'
       : '<input id="' + pre + "-" + f.k + '"' + (f.t === "num" ? ' type="number" min="0" step="any"' : "") + ' value="' + esc(v) + '" placeholder="' + esc(f.ph || "") + '">') + "</div>";
-  }).join("") + "</div>";
+  };
+  return '<div class="spec-sub">Compulsory</div><div class="specgrid req4">' + SPEC.filter(function (f) { return f.req; }).map(one).join("") + "</div>" +
+    '<div class="spec-sub">Optional</div><div class="specgrid">' + SPEC.filter(function (f) { return !f.req; }).map(one).join("") + "</div>";
 }
 function specWire(pre, p) { SPEC.forEach(function (f) { if (f.t === "list") listSelect($(pre + "-" + f.k), f.kind, p && p[f.k] ? p[f.k] : "", "—"); }); }
 function specRead(pre) {

@@ -16,7 +16,7 @@
   function logit(type,pin,qty,project,to,by,ref){
     db.log.push({id:id(),ts:new Date().toISOString(),type:type,pin_id:pin.id,label:pin.grp+' | '+pin.type+' | '+pin.brand+' | '+pin.part,qty:qty,project:project,to_name:to,by_name:by,ref:ref||''});
   }
-  function specReq(sp){ var L={collar_height:'Collar height (mm)',current_a:'Current rating (A)',spring_force:'Spring force (gf)'}; for(var k in L){ if(!sp||sp[k]===''||sp[k]==null) return L[k]+' is required.'; } return null; }
+  function specReq(sp){ if(!sp||!sp.tip_style) return 'Tip style is required.'; var L={collar_height:'Collar height (mm)',current_a:'Current rating (A)',spring_force:'Spring force (gf)'}; for(var k in L){ if(!sp||sp[k]===''||sp[k]==null) return L[k]+' is required.'; } return null; }
   function specApply(p,sp){ ['series','tip_style','plating','termination'].forEach(function(k){ p[k]=sp[k]||null; }); ['tip_dia','collar_height','current_a','full_length','travel','spring_force'].forEach(function(k){ p[k]=sp[k]===''||sp[k]==null?null:+sp[k]; }); [['tipstyle','tip_style'],['plating','plating'],['termination','termination']].forEach(function(x){ if(sp[x[1]] && !db.pin_lists.some(function(l){return l.kind===x[0]&&l.name===sp[x[1]]})) db.pin_lists.push({id:id(),kind:x[0],name:sp[x[1]],sort:100,active:true}); }); }
   function change(pid,d,type,proj,to,by,ref){
     var p=db.pins.filter(function(x){return x.id===pid})[0]; if(!p) return err('Item not found.');
