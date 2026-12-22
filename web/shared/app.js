@@ -705,7 +705,7 @@
       document.title = cfg.title + " - Microhub";
       document.body.innerHTML =
         '<div id="mh-gate" class="center hide"></div>' +
-        '<div id="mh-app" class="hide"><header class="app-head"><div class="l"><a class="portal-btn" href="/" title="Back to all systems"><span class="ic">⌂</span><span class="tx">Portal</span></a>' +
+        '<div id="mh-app" class="hide"><header class="app-head"><div class="l"><a class="portal-btn" href="' + esc((cfg.back && cfg.back.href) || "/") + '" title="' + esc((cfg.back && cfg.back.title) || "Back to all systems") + '"><span class="ic">' + ((cfg.back && cfg.back.icon) || "⌂") + '</span><span class="tx">' + esc((cfg.back && cfg.back.label) || "Portal") + '</span></a>' +
         '<img class="logo" src="/logo.png" alt="" onerror="this.style.display=\'none\'"><h1>' + esc(cfg.title) + "</h1></div>" +
         '<div class="r"><span class="who" id="mh-who"></span><button class="btn sm" id="mh-refresh">↻ Refresh</button><button class="btn sm" id="mh-out">Sign out</button></div></header>' +
         '<main class="app' + (cfg.wide ? " wide" : "") + '"><nav class="tabs" id="mh-tabs"></nav><div id="mh-sections"></div></main></div>' +
@@ -719,7 +719,8 @@
         if (!(r.data && r.data.session)) { location.replace("/"); return; }
         return rpc("my_access", { p_module: cfg.module }).then(function (me) {
           App.me = me;
-          var tabs = cfg.tabs.filter(function (t) { return App.hasTab(t.key) && (!t.adminOnly || me.role === "admin"); });
+          // a tab may use another tab's permission (perm), e.g. "Stock In" and "Stock Out" both use "move"
+          var tabs = cfg.tabs.filter(function (t) { return App.hasTab(t.perm || t.key) && (!t.adminOnly || me.role === "admin") && (!t.write || App.canWrite()); });
           if (!tabs.length) throw new Error("NOT_AUTHORISED:" + me.email);
           App.tabs = tabs;
           $("mh-who").innerHTML = esc(me.name) + ' <span class="badge">' + esc(me.role) + "</span>";

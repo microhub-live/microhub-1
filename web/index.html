@@ -304,6 +304,10 @@ function loadPortal() {
     $("hello").textContent = "Welcome, " + me.name;
     $("to-admin").classList.toggle("hide", !me.is_admin);
     renderTiles();
+    // coming back from a system inside a group (e.g. Pogo Pin Stock -> Inventory)
+    var gm = /^#group=([\w-]+)/.exec(location.hash || "");
+    if (gm && document.querySelector('.tile[data-slug="group-' + gm[1] + '"]')) showGroup(gm[1]);
+    if (gm) history.replaceState(null, "", location.pathname);
     show("home");
     if (window.MHAgent) MHAgent.init({ sb: sb, module: "" });
     if ((me.modules || []).some(function (m) { return m.slug === "rework"; })) {

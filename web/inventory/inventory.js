@@ -47,7 +47,7 @@
     { key: "vendor", label: "Vendor" },
     { key: "status", label: "Status", fmt: function (i) { return M.pill(status(i), ST_KIND[status(i)]); }, text: status, sort: status },
     { key: "location", label: "Location" }];
-  var ITEM_EXPORT = [{ key: "code", label: "Code" }, { key: "name", label: "Product name" }, { key: "part_no", label: "Part number" }, { key: "make", label: "Make" },
+  var ITEM_EXPORT = [{ key: "code", label: "Code" }, { key: "prefix", label: "Prefix" }, { key: "name", label: "Product name" }, { key: "part_no", label: "Part number" }, { key: "make", label: "Make" },
     { key: "department", label: "Department" }, { key: "category", label: "Category" }, { key: "unit", label: "Unit" }, { key: "location", label: "Location" },
     { key: "qty", label: "Qty", text: function (i) { return M.num(i.qty); } }, { key: "min_qty", label: "Min qty", text: function (i) { return M.num(i.min_qty); } },
     { key: "unit_cost", label: "Rate", text: function (i) { return M.num(i.unit_cost); } }, { key: "value", label: "Value", text: value }, { key: "status", label: "Status", text: status },
@@ -154,7 +154,7 @@
     var can = canItems();
     return M.crud(el, {
       title: "Items", itemName: "item", table: "inv_items", exportName: "Inventory-Items", load: loadItems, wideView: true,
-      canAdd: can, canEdit: can, canDelete: A.canDelete(),
+      canAdd: false, canEdit: can, canDelete: A.canDelete(),
       fields: function (i) {
         return [
           { key: "name", label: "Product name", required: true }, { key: "part_no", label: "Part number" },
@@ -167,16 +167,17 @@
           { key: "category", label: "Category", type: "datalist", list: M.uniq(items.map(function (x) { return x.category; })), "default": "General" },
           { key: "location", label: "Location / rack", type: "datalist", list: M.uniq(items.map(function (x) { return x.location; })) },
           { key: "min_qty", label: "Minimum qty (reorder level)", type: "number", min: 0 },
-          { key: "code", label: "Item code (optional)" },
+          { key: "code", label: "Item code (Microhub prefix – fixed)", readonly: true },
           { key: "active", label: "Active", type: "checkbox", "default": true },
           { key: "remarks", label: "Remarks", type: "textarea", rows: 2 },
           { key: "description", label: "Description / specification", type: "textarea" }];
       },
-      search: function (i) { return [i.code, i.name, i.part_no, i.make, i.vendor, i.department, i.category, i.location, i.remarks, i.description].join(" "); },
+      search: function (i) { return [i.code, i.prefix, i.name, i.part_no, i.make, i.vendor, i.department, i.category, i.location, i.remarks, i.description].join(" "); },
       afterForm: function () { wireDept($("cf-department")); },
       exportCols: ITEM_EXPORT,
       filters: [
         { key: "department", label: "Department", options: function (r) { return M.uniq(r.map(function (i) { return i.department; })); } },
+        { key: "prefix", label: "Prefix", options: function (r) { return M.uniq(r.map(function (i) { return i.prefix; })); } },
         { key: "make", label: "Make", options: function (r) { return M.uniq(r.map(function (i) { return i.make; })); } },
         { key: "vendor", label: "Vendor", options: function (r) { return M.uniq(r.map(function (i) { return i.vendor; })); } },
         { key: "category", label: "Category", options: function (r) { return M.uniq(r.map(function (i) { return i.category; })); } },
@@ -209,7 +210,8 @@
       },
       toolbar: function (tb, ctx) {
         if (!can) return;
-        tb.innerHTML = '<button class="btn" id="iv-tpl">Template</button> <button class="btn" id="iv-up">⬆ Upload Excel</button> ';
+        tb.innerHTML = '<button class="btn pri" id="iv-new">＋ Add new item</button> <button class="btn" id="iv-tpl">Template</button> <button class="btn" id="iv-up">⬆ Upload Excel</button> ';
+        $("iv-new").onclick = function () { A.go("add"); };
         $("iv-tpl").onclick = function () {
           M.exportExcel("inventory-upload-template", [{ name: "Items", header: ["Product Name", "Part No", "Make", "Department", "Qty", "Rate", "Vendor", "Remarks", "Unit", "Category", "Location", "Min Qty", "Code", "Description"],
             rows: [["Resistor 10k 0805", "RC0805FR-0710KL", "Yageo", "Electrical", 500, 0.5, "Element14", "", "Nos", "Electronics", "Rack A1", 100, "", ""],
@@ -250,32 +252,124 @@
     }).then(function () { return "Imported: " + add.length + " added, " + upd.length + " updated" + (skipped ? ", " + skipped + " skipped" : "") + "."; });
   }
 
-  function moveTab(el) {
-    if (!A.canWrite()) { el.innerHTML = '<div class="card">You have view-only access.</div>'; return; }
+  /* ---------- Add New Item (own tab, step by step) ---------- */
+  // next code for a prefix, as the database will give it (PREFIX-001, PREFIX-002 …)
+  function nextCode(pfx) {
+    pfx = String(pfx || "").toUpperCase(); if (!/^[A-Z0-9]{2,4}$/.test(pfx)) return "";
+    var re = new RegExp("^" + pfx + "-(\\d+)$", "i"), mx = 0;
+    items.forEach(function (i) { var m = re.exec(i.code || ""); if (m) mx = Math.max(mx, +m[1]); });
+    return pfx + "-" + ("00" + (mx + 1)).slice(-Math.max(3, String(mx + 1).length));
+  }
+  function addTab(el) {
+    if (!canItems()) { el.innerHTML = '<div class="card">You have view-only access.</div>'; return; }
+    return loadItems().then(function () {
+      var used = {}; items.forEach(function (i) { if (i.prefix) used[i.prefix] = (used[i.prefix] || 0) + 1; });
+      var dl = function (id, list) { return '<datalist id="' + id + '">' + M.uniq(list).map(function (v) { return '<option value="' + esc(v) + '">'; }).join("") + "</datalist>"; };
+      el.innerHTML = '<div class="card addcard"><h2 style="margin-top:0">＋ Add new item</h2><p class="hint" style="margin-top:-6px">Fill the boxes from top to bottom. Boxes with <span class="req">*</span> are required.</p>' +
+        '<div class="astep"><div class="anum">1</div><div class="abody"><h3>What is the item?</h3><div class="fgrid">' +
+          '<div class="full"><label for="an-name">Product name <span class="req">*</span></label><input id="an-name" placeholder="e.g. Resistor 10k 0805, SS linear rod 8 mm" autocomplete="off"></div>' +
+          '<div><label for="an-part">Part number</label><input id="an-part"></div>' +
+          '<div><label for="an-make">Make</label><input id="an-make" list="an-dl-make"></div>' +
+          '<div><label for="an-dept">Department <span class="req">*</span></label><select id="an-dept"></select></div>' +
+          '<div><label for="an-cat">Category</label><input id="an-cat" list="an-dl-cat" placeholder="e.g. Electronics, Hardware"></div></div></div></div>' +
+        '<div class="astep"><div class="anum">2</div><div class="abody"><h3>Microhub prefix &amp; item code</h3>' +
+          '<p class="hint">The prefix (2–4 letters) names the item family, e.g. <b>RES</b> for resistors. The system gives the next number: RES-001, RES-002 … The code cannot be changed later, so every movement can be tracked by it.</p>' +
+          '<div class="fgrid"><div><label for="an-pfx">Prefix <span class="req">*</span></label><input id="an-pfx" maxlength="4" style="text-transform:uppercase;font-weight:700;letter-spacing:1px" placeholder="e.g. RES"></div>' +
+          '<div><label>Item code will be</label><div class="acode" id="an-code">–</div></div></div>' +
+          '<div class="pfxrow"><span class="hint">Suggested:</span> <span id="an-sug"></span></div>' +
+          (Object.keys(used).length ? '<div class="pfxrow"><span class="hint">Already used:</span> ' + Object.keys(used).sort().map(function (k) { return '<button type="button" class="chip pfx" data-p="' + esc(k) + '">' + esc(k) + " <small>(" + used[k] + ")</small></button>"; }).join(" ") + "</div>" : "") +
+        "</div></div>" +
+        '<div class="astep"><div class="anum">3</div><div class="abody"><h3>Stock &amp; price</h3><div class="fgrid">' +
+          '<div><label for="an-qty">Opening quantity</label><input id="an-qty" type="number" min="0" step="any" value="0"></div>' +
+          '<div><label for="an-unit">Unit</label><input id="an-unit" list="an-dl-unit" value="Nos"></div>' +
+          '<div><label for="an-rate">Rate (₹ per unit)</label><input id="an-rate" type="number" min="0" step="any"></div>' +
+          '<div><label for="an-min">Minimum qty (reorder level)</label><input id="an-min" type="number" min="0" step="any"></div>' +
+          '<div><label for="an-loc">Location / rack</label><input id="an-loc" list="an-dl-loc"></div></div></div></div>' +
+        '<div class="astep"><div class="anum">4</div><div class="abody"><h3>Supplier &amp; notes</h3><div class="fgrid">' +
+          '<div><label for="an-vendor">Vendor</label><input id="an-vendor" list="an-dl-vendor"></div>' +
+          '<div class="full"><label for="an-rem">Remarks</label><input id="an-rem"></div>' +
+          '<div class="full"><label for="an-desc">Description / specification</label><textarea id="an-desc" rows="2"></textarea></div></div></div></div>' +
+        '<div class="err" id="an-err"></div><div class="foot" style="justify-content:flex-start"><button class="btn pri big" id="an-save">✔ Add item</button><button class="btn big" id="an-save2">✔ Add and add another</button></div></div>' +
+        dl("an-dl-make", items.map(function (x) { return x.make; })) + dl("an-dl-cat", items.map(function (x) { return x.category; }).concat(["General"])) +
+        dl("an-dl-unit", ["Nos", "Pcs", "Set", "Kg", "Mtr", "Box", "Ltr", "Roll"]) + dl("an-dl-loc", items.map(function (x) { return x.location; })) + dl("an-dl-vendor", items.map(function (x) { return x.vendor; }));
+      wireDept($("an-dept"));
+      var pfxTouched = false;
+      var showCode = function () { var c = nextCode($("an-pfx").value); $("an-code").textContent = c || "–"; $("an-code").classList.toggle("ok", !!c); };
+      var suggest = function () {
+        // item families: first letters of the first word (RES for Resistor), an already-used family first
+        var w = String($("an-name").value || "").toUpperCase().replace(/[^A-Z ]+/g, " ").trim().split(/\s+/)[0] || "";
+        var base = w.length >= 2 ? [w.slice(0, 3), w.slice(0, 4), (w[0] + w.slice(1).replace(/[AEIOU]/g, "")).slice(0, 3)] : [];
+        var fam = Object.keys(used).filter(function (k) { return base.indexOf(k) >= 0 || (w && k.length >= 3 && w.indexOf(k) === 0); });
+        var sug = fam.concat(base).concat(M.suggestPrefixes($("an-name").value, [])).filter(function (k, ix, arr) { return k && k.length >= 2 && arr.indexOf(k) === ix; }).slice(0, 6);
+        $("an-sug").innerHTML = sug.length ? sug.map(function (k) { return '<button type="button" class="chip pfx" data-p="' + esc(k) + '">' + esc(k) + (used[k] ? " <small>(" + used[k] + " used)</small>" : "") + "</button>"; }).join(" ") : '<span class="hint">type the product name</span>';
+        if (!pfxTouched) { $("an-pfx").value = sug[0] || ""; showCode(); }
+      };
+      $("an-name").oninput = suggest;
+      $("an-pfx").oninput = function () { pfxTouched = !!this.value; this.value = this.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4); showCode(); };
+      el.onclick = function (e) { var c = e.target.closest(".chip.pfx"); if (!c) return; $("an-pfx").value = c.dataset.p; pfxTouched = true; showCode(); };
+      suggest();
+      var save = function (again) {
+        var b = again ? $("an-save2") : $("an-save"); $("an-err").textContent = "";
+        var o = { name: $("an-name").value.trim(), part_no: $("an-part").value.trim() || null, make: $("an-make").value.trim() || null, department: $("an-dept").value,
+          category: $("an-cat").value.trim() || "General", prefix: $("an-pfx").value.trim().toUpperCase(), qty: M.num($("an-qty").value), unit: $("an-unit").value.trim() || "Nos",
+          unit_cost: M.num($("an-rate").value), min_qty: M.num($("an-min").value), location: $("an-loc").value.trim() || null, vendor: $("an-vendor").value.trim() || null,
+          remarks: $("an-rem").value.trim() || null, description: $("an-desc").value.trim() || null, active: true };
+        try {
+          if (!o.name) { $("an-name").focus(); throw new Error("Enter the product name."); }
+          if (!o.department || o.department === ADD) throw new Error("Choose the department.");
+          if (!/^[A-Z0-9]{2,4}$/.test(o.prefix)) { $("an-pfx").focus(); throw new Error("Enter a prefix of 2 to 4 letters (or pick a suggestion)."); }
+          if (o.qty < 0 || o.unit_cost < 0 || o.min_qty < 0) throw new Error("Quantity, rate and minimum cannot be negative.");
+        } catch (e) { $("an-err").textContent = e.message; return; }
+        b.disabled = true;
+        M.insert("inv_items", o).then(loadItems).then(function () {
+          var mine = items.filter(function (i) { return i.prefix === o.prefix && i.name === o.name; }).sort(function (a, c) { return String(c.created_at || "").localeCompare(String(a.created_at || "")) || String(c.code).localeCompare(String(a.code)); })[0];
+          M.toast("Added " + (mine && mine.code ? mine.code + " – " : "") + o.name + ".");
+          if (again) { var dep = o.department, pf = o.prefix; return addTab(el).then(function () { $("an-dept").value = dep; $("an-pfx").value = pf; $("an-pfx").dispatchEvent(new Event("input")); $("an-name").focus(); }); }
+          A.go("items");
+        }).catch(function (e) { $("an-err").textContent = M.msg(e); b.disabled = false; });
+      };
+      $("an-save").onclick = function () { save(false); };
+      $("an-save2").onclick = function () { save(true); };
+      $("an-name").focus();
+    });
+  }
+
+  /* ---------- Stock In / Stock Out (separate, simple screens) ---------- */
+  function moveTab(el, type) {
+    if (!canMove()) { el.innerHTML = '<div class="card">You have view-only access.</div>'; return; }
+    var IN = type === "in";
     return Promise.all([loadItems(), loadMoves({ gte: { ts: M.ymd(new Date(Date.now() - 7 * 86400000)) } })]).then(function () {
-      var act = items.filter(function (i) { return i.active; });
-      el.innerHTML = '<div class="card" style="max-width:760px"><h3>Stock in / out</h3>' +
-        '<div class="fgrid"><div class="full"><label>Item <span class="req">*</span></label><input id="sm-item" list="sm-items" placeholder="Type code or name…"><datalist id="sm-items">' +
-        act.map(function (i) { return '<option value="' + esc(label(i)) + '">'; }).join("") + '</datalist><div class="hint" id="sm-now"></div></div>' +
-        '<div><label>Entry <span class="req">*</span></label><select id="sm-type"><option value="in">Stock IN (+)</option><option value="out">Stock OUT (-)</option></select></div>' +
-        '<div><label>Quantity <span class="req">*</span></label><input id="sm-qty" type="number" min="0" step="any" inputmode="decimal"></div>' +
-        '<div><label>Reference (project / PO / reason)</label><input id="sm-ref"></div>' +
-        '<div><label>Done by <span class="req">*</span></label><input id="sm-by" value="' + esc(A.me.name) + '"></div>' +
-        '<div class="full"><label>Notes</label><input id="sm-notes"></div></div>' +
-        '<div class="err" id="sm-err"></div><div class="foot"><button class="btn pri" id="sm-go">Save entry</button></div></div>' +
-        '<div class="card gap"><h3>Entries in the last 7 days</h3><div id="sm-recent"></div></div>';
-      function find() { var v = $("sm-item").value.trim().toLowerCase(); return act.filter(function (i) { return label(i).toLowerCase() === v || i.name.toLowerCase() === v || (i.code && i.code.toLowerCase() === v); })[0]; }
-      $("sm-item").oninput = function () { var i = find(); $("sm-now").innerHTML = i ? "In stock: <b>" + M.fmtNum(i.qty) + " " + esc(i.unit) + "</b> &middot; " + M.pill(status(i), ST_KIND[status(i)]) : ""; };
-      M.table($("sm-recent"), { columns: MOVE_COLS, rows: moves, empty: "No entries in the last 7 days." });
+      var act = items.filter(function (i) { return i.active; }), recent = moves.filter(function (m) { return m.type === type; });
+      el.innerHTML = '<div class="card movecard ' + (IN ? "in" : "out") + '"><h2 style="margin-top:0">' + (IN ? "⬇ Stock IN – material received" : "⬆ Stock OUT – material issued / used") + "</h2>" +
+        '<p class="hint" style="margin-top:-6px">' + (IN ? "Use this when material comes into the store. The quantity is added." : "Use this when material is taken out of the store. The quantity is reduced.") + "</p>" +
+        '<div class="fgrid"><div class="full"><label for="sm-item">1. Item <span class="req">*</span></label><input id="sm-item" list="sm-items" placeholder="Type the code, name or part number…" autocomplete="off"><datalist id="sm-items">' +
+        act.map(function (i) { return '<option value="' + esc(label(i)) + '">'; }).join("") + '</datalist><div class="sm-now" id="sm-now"></div></div>' +
+        '<div><label for="sm-qty">2. Quantity ' + (IN ? "received" : "taken out") + ' <span class="req">*</span></label><input id="sm-qty" type="number" min="0" step="any" inputmode="decimal" class="bigin"></div>' +
+        '<div><label for="sm-ref">3. ' + (IN ? "Invoice / PO / challan no." : "Project code / reason") + '</label><input id="sm-ref" list="sm-refs"><datalist id="sm-refs">' +
+        M.uniq(recent.map(function (m) { return m.reference; })).map(function (v) { return '<option value="' + esc(v) + '">'; }).join("") + "</datalist></div>" +
+        '<div><label for="sm-by">4. ' + (IN ? "Received by" : "Taken by / issued to") + ' <span class="req">*</span></label><input id="sm-by" value="' + esc(A.me.name) + '"></div>' +
+        '<div><label for="sm-notes">Notes</label><input id="sm-notes"></div></div>' +
+        '<div class="err" id="sm-err"></div><div class="foot" style="justify-content:flex-start"><button class="btn big ' + (IN ? "go" : "badfill") + '" id="sm-go">' + (IN ? "⬇ Save Stock IN" : "⬆ Save Stock OUT") + "</button></div></div>" +
+        '<div class="card gap"><h3>' + (IN ? "Stock IN" : "Stock OUT") + " entries in the last 7 days</h3><div id=\"sm-recent\"></div></div>";
+      function find() { var v = $("sm-item").value.trim().toLowerCase(); return act.filter(function (i) { return label(i).toLowerCase() === v || i.name.toLowerCase() === v || (i.code && i.code.toLowerCase() === v) || (i.part_no && i.part_no.toLowerCase() === v); })[0]; }
+      var now = function () {
+        var i = find(), q = M.num($("sm-qty").value);
+        $("sm-now").innerHTML = i ? "<b>" + esc(i.code || "") + "</b> " + esc(i.name) + " &middot; in stock now: <b>" + M.fmtNum(i.qty) + " " + esc(i.unit) + "</b> " + M.pill(status(i), ST_KIND[status(i)]) +
+          (q > 0 ? " &middot; after this entry: <b>" + M.fmtNum(IN ? M.num(i.qty) + q : M.num(i.qty) - q) + " " + esc(i.unit) + "</b>" : "") : "";
+      };
+      $("sm-item").oninput = now; $("sm-qty").oninput = now;
+      M.table($("sm-recent"), { columns: MOVE_COLS, rows: recent, empty: "No entries in the last 7 days." });
       $("sm-go").onclick = function () {
         var b = this; b.disabled = true; $("sm-err").textContent = "";
         Promise.resolve().then(function () {
-          var i = find(); if (!i) throw new Error("Choose an item from the list.");
+          var i = find(); if (!i) throw new Error("Choose the item from the list.");
           var q = Number($("sm-qty").value); if (!(q > 0)) throw new Error("Quantity must be more than 0.");
-          var by = $("sm-by").value.trim(); if (!by) throw new Error("Done by is required.");
-          return M.insert("inv_movements", { item_id: i.id, type: $("sm-type").value, qty: q, reference: $("sm-ref").value.trim(), by_name: by, notes: $("sm-notes").value.trim() });
-        }).then(function () { M.toast("Entry saved."); return moveTab(el); }).catch(function (e) { $("sm-err").textContent = M.msg(e); b.disabled = false; });
+          if (!IN && q > M.num(i.qty)) throw new Error("Only " + M.fmtNum(i.qty) + " " + i.unit + " in stock.");
+          var by = $("sm-by").value.trim(); if (!by) throw new Error((IN ? "Received by" : "Taken by") + " is required.");
+          return M.insert("inv_movements", { item_id: i.id, type: type, qty: q, reference: $("sm-ref").value.trim(), by_name: by, notes: $("sm-notes").value.trim() });
+        }).then(function () { M.toast(IN ? "Stock IN saved." : "Stock OUT saved."); return moveTab(el, type); }).catch(function (e) { $("sm-err").textContent = M.msg(e); b.disabled = false; });
       };
+      $("sm-item").focus();
     });
   }
 
@@ -380,11 +474,13 @@
   })();
 
   A.start({
-    module: "inventory", title: "General Inventory",
+    module: "inventory", title: "General Inventory", back: { href: "/#group=inventory", label: "Inventory", icon: "←", title: "Back to Inventory (Pogo Pin Stock / General Inventory)" },
     tabs: [
       { key: "dash", label: "Dashboard", render: dash },
+      { key: "add", perm: "items", write: true, label: "＋ Add New Item", render: addTab },
+      { key: "in", perm: "move", write: true, label: "⬇ Stock In", render: function (el) { return moveTab(el, "in"); } },
+      { key: "out", perm: "move", write: true, label: "⬆ Stock Out", render: function (el) { return moveTab(el, "out"); } },
       { key: "items", label: "Items", render: itemsTab },
-      { key: "move", label: "Stock In / Out", render: moveTab },
       { key: "log", label: "Movement Log", render: logTab },
       { key: "reorder", label: "Reorder", render: reorderTab },
       { key: "reports", label: "Reports", render: reports }]

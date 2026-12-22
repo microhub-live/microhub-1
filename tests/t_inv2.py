@@ -1,22 +1,22 @@
 from h import *
 import zipfile, re
+MAP={"name":"an-name","part_no":"an-part","make":"an-make","qty":"an-qty","unit_cost":"an-rate","vendor":"an-vendor","remarks":"an-rem","min_qty":"an-min","location":"an-loc","prefix":"an-pfx"}
 def add(pg, **kw):
-    tab(pg,"items"); pg.click("#sec-items button:has-text('+ Add')"); pg.wait_for_selector("#cf-name")
+    tab(pg,"add"); pg.wait_for_selector("#an-name")
     for k,v in kw.items():
-        if k=="department": pg.select_option("#cf-department", v)
-        else: pg.fill("#cf-"+k, str(v))
-    modal_ok(pg); pg.wait_for_timeout(300)
+        if k=="department": pg.select_option("#an-dept", v)
+        else: pg.fill("#"+MAP[k], str(v))
+    pg.click("#an-save"); pg.wait_for_timeout(500)
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path="/usr/bin/google-chrome",args=["--no-sandbox"])
     pg,errs=page(b); pg.add_init_script("window.__portalAdmin=true"); pg.goto(BASE+"/inventory/"); pg.wait_for_selector("#mh-app:not(.hide)")
-    tab(pg,"items"); pg.click("#sec-items button:has-text('+ Add')"); pg.wait_for_selector("#cf-department")
-    labels=pg.inner_text(".modal")
-    check("form asks product name, part no, make, department, qty, rate, vendor, remarks", all(x in labels for x in ["Product name","Part number","Make","Department","Opening qty","Rate","Vendor","Remarks"]), labels[:400])
-    dopts=pg.eval_on_selector_all("#cf-department option","e=>e.map(o=>o.textContent)")
-    check("department dropdown Electrical / Mechanical / General + add", dopts[:3]==["Electrical","Mechanical","General"] and any("Add new department" in o for o in dopts) and pg.input_value("#cf-department")=="General", dopts)
-    pg.evaluate("window.prompt=()=>'Pneumatic'"); pg.select_option("#cf-department","__add__"); pg.wait_for_timeout(400)
-    check("new department added and selected", pg.input_value("#cf-department")=="Pneumatic" and any(x.get("name")=="Pneumatic" for x in db(pg,"inv_lists")))
-    pg.click("#mh-cancel"); pg.wait_for_timeout(200)
+    tab(pg,"items"); pg.click("#iv-new"); pg.wait_for_function("document.querySelectorAll('#an-dept option').length>2"); pg.wait_for_timeout(300)
+    labels=pg.inner_text("#sec-add")
+    check("form asks product name, part no, make, department, qty, rate, vendor, remarks", all(x in labels for x in ["Product name","Part number","Make","Department","Opening quantity","Rate","Prefix","Vendor","Remarks"]), labels[:400])
+    dopts=pg.eval_on_selector_all("#an-dept option","e=>e.map(o=>o.textContent)")
+    check("department dropdown Electrical / Mechanical / General + add", dopts[:3]==["Electrical","Mechanical","General"] and any("Add new department" in o for o in dopts) and pg.input_value("#an-dept")=="General", dopts)
+    pg.evaluate("window.prompt=()=>'Pneumatic'"); pg.select_option("#an-dept","__add__"); pg.wait_for_timeout(400)
+    check("new department added and selected", pg.input_value("#an-dept")=="Pneumatic" and any(x.get("name")=="Pneumatic" for x in db(pg,"inv_lists")))
     add(pg, name="Resistor 10k", part_no="RC0805-10K", make="Yageo", department="Electrical", qty=500, unit_cost=0.5, vendor="Element14", remarks="0805", min_qty=100, location="Rack A1")
     add(pg, name="SS rod 8mm", part_no="LR-8", make="Misumi", department="Mechanical", qty=2, unit_cost=450, vendor="Misumi India", min_qty=4, location="Rack M2")
     add(pg, name="Cable tie", make="Generic", department="General", qty=0, unit_cost=1, vendor="Local", min_qty=10)
@@ -39,7 +39,7 @@ with sync_playwright() as p:
     pg.click("#dr-c")
     pg.locator("#d-short .row").first.click(); pg.wait_for_timeout(300)
     check("shortfall bar click -> item", "To reorder" in pg.inner_text(".modal")); pg.click("#dr-c")
-    check("revision button R1.0", pg.inner_text("#inv-ver")=="R1.0")
+    check("revision button R1.1", pg.inner_text("#inv-ver")=="R1.1")
     pg.click("#inv-ver"); pg.wait_for_selector(".mhinv-bg"); check("revision history", "General Inventory" in pg.inner_text(".mhinv-bg")); pg.click(".mhinv-bg [data-x]")
     check("portal admin sees master Excel", pg.is_visible("#inv-master"))
     with pg.expect_download() as d: pg.click("#inv-master")
@@ -48,6 +48,7 @@ with sync_playwright() as p:
     allxml="".join(z.read(n).decode("utf-8","ignore") for n in z.namelist() if n.startswith("xl/"))
     check("master Excel has all sheets", all(x in names for x in ["Info","Pogo pins","Pogo log","General items","General movements"]), names)
     check("master Excel has the general items", "RC0805-10K" in allxml and "Misumi India" in allxml)
+    check("back button goes to the Inventory group, not home", pg.get_attribute(".portal-btn","href")=="/#group=inventory" and "Inventory" in pg.inner_text(".portal-btn"))
     check("no JS errors", not errs, errs)
     # not portal admin: no master button
     pg2,errs2=page(b); pg2.add_init_script("window.__role='editor'"); pg2.goto(BASE+"/inventory/"); pg2.wait_for_selector("#mh-app:not(.hide)"); pg2.wait_for_timeout(800)

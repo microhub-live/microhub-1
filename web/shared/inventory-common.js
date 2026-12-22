@@ -4,6 +4,11 @@
   "use strict";
   // newest first; the first entry is the current revision
   var CHANGELOG = [
+    { v: "R1.1", date: "2026-12-22", items: [
+      "Back button in Pogo Pin Stock and General Inventory goes to the Inventory page (Pogo Pin Stock / General Inventory), not the portal home",
+      "General Inventory: separate tabs ＋ Add New Item, ⬇ Stock In and ⬆ Stock Out (simple screens, numbered steps, stock before / after shown)",
+      "General Inventory: every new item gets a Microhub prefix (2–4 letters, suggested from the product name) and an automatic code PREFIX-001, PREFIX-002 …; the code cannot be changed later, so tracking goes by it",
+      "Items list: filter by prefix; prefix in the Excel exports"] },
     { v: "R1.0", date: "2026-12-22", items: [
       "Inventory revisions start here (R1.0) – every later change is listed in this history",
       "Pogo Pin Stock: interactive dashboard – click any chart slice, bar or count to see the matching pins / entries; dashboard filters (group, brand, type, location)",

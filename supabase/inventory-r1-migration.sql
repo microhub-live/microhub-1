@@ -10,3 +10,6 @@
 --   inv_items: part_no, make, vendor, department (default General), remarks
 --   inv_movements: source (default manual), source_ref, project_code – for the later Inward / PR link
 --   inv_lists(kind department, name): Electrical / Mechanical / General + user additions
+
+-- Inventory R1.1 (migration inv_item_prefix_code): inv_items.prefix; before-insert trigger gives code PREFIX-001, PREFIX-002 …
+--   (running number per prefix); code and prefix cannot change after the item exists
