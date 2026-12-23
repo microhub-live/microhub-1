@@ -7,6 +7,8 @@
   var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.4", date: "2026-12-24", items: [
+      "Interlock: Cutting can be marked only after Programming is done – the Cutting box says “Programming first” and the server refuses it too"] },
     { v: "R1.3", date: "2026-12-24", items: [
       "Programming / Cutting boxes: light red while pending (with waiting time), green when done with who and when inside the box (as before)",
       "Cleaner, more premium look of the queue strips (number badge, softer cards, clearer columns)"] },
@@ -408,6 +410,7 @@
         if (a === "start") { if (!u.programmed_at && !window.confirm("The program of " + u.upload_no + " is not marked done. Start cutting anyway?")) return; return setStrip(u, "Cutting", null, b); }
         if (a === "prog") { b.disabled = true; return rpc("cnc_upload_program", { p_upload: u.id, p_done: true }).then(function () { M.toast(u.upload_no + " – program done."); return reload(); }).catch(function (er) { b.disabled = false; M.toast(M.msg(er), true); }); }
         if (a === "done") return cutDoneModal(u, stripInfo(u));
+        if (a === "needprog") { M.openModal('<h2>🔒 Programming first</h2><p style="font-size:16px">The programming of <b>' + esc(u.project_code) + " · " + esc(u.upload_no) + "</b> is not done yet.</p><p>Ask the programmer to finish the program and click <b>Programming</b>. Then Cutting can be marked.</p>" + '<div class="foot"><button class="btn pri" id="np-ok">OK</button></div>', { noFocus: true }); $("np-ok").onclick = M.closeModal; return; }
         if (a === "back") return setStrip(u, "Waiting", null, b);
         if (a === "again") return noteModal("Cut again · " + u.upload_no, "The file goes back into the queue (at its old place).", "Why must it be cut again?", "Back to the queue", function (n) { return rpc("cnc_upload_status", { p_upload: u.id, p_status: "Waiting", p_note: n }).then(done(u.upload_no + " is back in the queue.")); });
         if (a === "more") return uploadView(u);
@@ -452,7 +455,8 @@
     var doneBy = (i.jobs[0] && i.jobs[0].done_by) || "";
     return '<div class="tiles">' +
       box("prog", pOk, canP, "Programming", pOk ? (u.programmed_by || "") + " · " + M.fmtDateTime(u.programmed_at) : "pending · waiting " + ago(u.created_at), "If programming is done, click here") +
-      box("done", cOk, canC, "Cutting", cOk ? doneBy + " · " + M.fmtDateTime(i.doneAt) : "pending" + (pOk ? " · " + ago(u.programmed_at) + " since program" : ""), "If cutting is done, click here") + "</div>";
+      (canC && !pOk ? '<div class="th">Programming must be done first</div><button class="tile todo locked" data-q="needprog"><span class="tl">🔒 Cutting</span><span class="ts">after programming</span></button>' :
+      box("done", cOk, canC, "Cutting", cOk ? doneBy + " · " + M.fmtDateTime(i.doneAt) : "pending" + (pOk ? " · " + ago(u.programmed_at) + " since program" : ""), "If cutting is done, click here")) + "</div>";
   }
   function progHtml(u, i) {
     if (u.programmed_at) return '<div class="lb">Program</div><div class="pg-ok">✔ Done</div><div class="why">' + esc(u.programmed_by || "") + " · " + esc(M.fmtDateTime(u.programmed_at)) + "<br>" + ago(u.created_at, u.programmed_at) + " after upload</div>";
