@@ -13,7 +13,7 @@
   .cn-flow .l { font-weight:600; font-size:13px; }
   .cn-flow .s { color:var(--mute); font-size:12px; }
   .cn-flow .arrow { color:var(--mute); font-size:11px; }
-  .st-Design { border-left:5px solid #94a3b8 !important; } .st-Released { border-left:5px solid var(--warn) !important; } .st-Programmed { border-left:5px solid var(--info) !important; }
+  .st-Waiting { border-left:5px solid var(--info) !important; } .st-Week { border-left:5px solid var(--warn) !important; } .st-Unplanned { border-left:5px solid #94a3b8 !important; }
   .st-Cutting { border-left:5px solid var(--ok) !important; } .st-Done { border-left:5px solid #22c55e !important; } .st-Hold { border-left:5px solid var(--bad) !important; } .st-Late { border-left:5px solid var(--bad) !important; }
   .cn-machines { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; margin-bottom:14px; }
   .cn-mc { border:1px solid var(--line); border-radius:12px; background:var(--card); padding:14px; box-shadow:var(--shadow); }
@@ -27,7 +27,7 @@
   .jobno { font-weight:700; cursor:pointer; color:var(--brand); white-space:nowrap; }
   .chips { display:flex; flex-wrap:wrap; gap:4px; }
   .chips span { border-radius:999px; padding:1px 8px; font-size:12px; border:1px solid var(--line); background:var(--hover); white-space:nowrap; }
-  .chips span.c-Design { background:#eef2f7; } .chips span.c-Released { background:var(--warnbg); } .chips span.c-Programmed { background:var(--infobg); }
+  .chips span.c-Waiting { background:var(--infobg); }
   .chips span.c-Cutting, .chips span.c-Done { background:var(--okbg); } .chips span.c-Hold { background:var(--badbg); }
   .late { color:var(--bad); font-weight:600; }
   .plan-cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:12px; }
@@ -69,6 +69,26 @@
   .bulkbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:var(--infobg); border-radius:8px; padding:6px 10px; margin-bottom:8px; }
   td.ck, th.ck { width:28px; }
   .why { font-size:12px; color:var(--mute); }
+  .filebox { display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; border:1px solid var(--line); border-radius:10px; padding:8px 12px; margin:8px 0; background:var(--head); }
+  .filebox.big { border:1px dashed var(--brand); }
+  .filebox.big .fn { font-size:17px; }
+  .fn { font-family:ui-monospace,Consolas,monospace; font-weight:700; word-break:break-all; }
+  .filelist .filebox { margin:6px 0; }
+  .nextline { font-size:13px; margin:2px 0; }
+  .seg { display:inline-flex; gap:4px; }
+  .upl .step { display:flex; gap:12px; align-items:flex-start; margin:14px 0; }
+  .upl .sn { flex:none; width:30px; height:30px; border-radius:50%; background:var(--brand); color:#fff; font-weight:800; display:flex; align-items:center; justify-content:center; margin-top:18px; }
+  .upl .step > .fgrid { flex:1; }
+  .dropzone { display:block; border:2px dashed var(--line); border-radius:12px; padding:22px; text-align:center; color:var(--mute); cursor:pointer; font-size:15px; }
+  .dropzone.drag, .dropzone:hover { border-color:var(--brand); background:var(--hover); }
+  .dropzone.has { border-style:solid; border-color:var(--ok); background:var(--okbg); color:var(--ink); }
+  .wrapx { overflow-x:auto; }
+  .rfile { display:inline-flex; align-items:center; gap:4px; border:1px dashed var(--line); border-radius:8px; padding:6px 8px; cursor:pointer; font-size:12px; color:var(--mute); white-space:nowrap; max-width:150px; overflow:hidden; text-overflow:ellipsis; }
+  .rfile:hover { border-color:var(--brand); }
+  .rfile.has { border-style:solid; border-color:var(--ok); background:var(--okbg); color:var(--ink); }
+  .rows-t td.no { width:26px; font-weight:700; color:var(--mute); text-align:center; }
+  .rows-t { min-width:880px; }
+  .bigbtn { font-size:16px; padding:11px 22px; }
   .tip-line { background:var(--infobg); border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:13px; }
   @media (max-width:900px) { .cn-flow { grid-template-columns:repeat(3, 1fr); } .files { grid-template-columns:1fr; } }
   @media (max-width:520px) { .cn-flow { grid-template-columns:repeat(2, 1fr); } .cut-big .t1 { font-size:19px; } }

@@ -19,7 +19,7 @@
   if (!st.t.cnc_settings) { st.t.cnc_settings=[{id:1,shift_hours:8,sheet_change_min:15,lookahead_days:10,base_min:5,min_per_dm2_mm:0.6}];
     st.t.cnc_machines=[{id:'mc1',name:'CNC-1',bed:'',loaded_sheet:'',active:true,sort:10},{id:'mc2',name:'CNC-2',bed:'',loaded_sheet:'',active:true,sort:20}];
     st.t.cnc_lists=[]; [['material',['FR4','G10','Bakelite','Acrylic','Delrin (POM)']],['thickness',['1.6','3','5','6','8','10','12']],['problem',['Wrong file cut','Drawing / dimension mistake','Program mistake (tool path, offset)','Wrong material or thickness','Machine problem']]].forEach(function(g){ g[1].forEach(function(n,i){ st.t.cnc_lists.push({id:'cl'+g[0]+i,kind:g[0],name:n,active:true,sort:i*10}); }); });
-    st.t.cnc_std=[]; st.t.cnc_jobs=[]; st.t.cnc_events=[]; st.seq.stk=0; st.seq.ev=0; save(); }
+    st.t.cnc_std=[]; st.t.cnc_uploads=[]; st.t.cnc_jobs=[]; st.t.cnc_events=[]; st.seq.stk=0; st.seq.ev=0; save(); }
   function uid(){ return 'id'+(++st.n)+'-'+Math.random().toString(36).slice(2,6); }
   function err(m){ return {data:null, error:{message:m}}; }
   var me = function(){ return window.__email || 'a@x.com'; };
@@ -127,47 +127,60 @@
   };
 
   function cncRpc(n,a){
-    var role=window.__role||'admin', who=window.__name||'Admin User', J=T('cnc_jobs');
+    var role=window.__role||'admin', who=window.__name||'Admin User', J=T('cnc_jobs'), U=T('cnc_uploads');
     var need=function(rs){ if(role!=='admin' && rs.indexOf(role)<0) throw 'Your role ('+role+') cannot do this. Allowed: '+rs.join(', ')+'.'; };
     var S=T('cnc_settings')[0], est=function(x,y,t,q){ x=+x; y=+y; t=+t; return x>0&&y>0&&t>0 ? Math.round((+q||1)*(S.base_min+x*y/10000*t*S.min_per_dm2_mm)) : null; };
-    var log=function(j,act,f,prob,bl,person,note){ T('cnc_events').push({id:++st.seq.ev,job_id:j.id,job_no:j.job_no,at:new Date().toISOString(),by_email:me(),by_name:who,action:act,status:j.status,rev:j.rev,file:f||null,machine:j.machine||null,problem:prob||null,blame:bl||null,person:person||null,note:note||null}); };
+    var log=function(j,act,f,note){ T('cnc_events').push({id:++st.seq.ev,job_id:j?j.id:null,upload_id:j?j.upload_id:null,job_no:j?j.job_no:null,at:new Date().toISOString(),by_email:me(),by_name:who,action:act,status:j?j.status:null,rev:j?j.rev:null,file:f||null,machine:j?j.machine||null:null,note:note||null}); };
+    var ulog=function(u,act,f,note,jid){ T('cnc_events').push({id:++st.seq.ev,job_id:jid||null,upload_id:u.id,job_no:u.upload_no,at:new Date().toISOString(),by_email:me(),by_name:who,action:act,rev:u.version,file:f||null,note:note||null}); };
+    var mcOk=function(nm){ return T('cnc_machines').find(x=>x.name===nm&&x.active); };
     try {
     if(n==='cnc_projects') return {data:T('pm_projects').filter(p=>['Dispatched','Cancelled'].indexOf(p.status)<0),error:null};
-    if(n==='cnc_add'){ need(['designer','programmer']); var out=[];
-      a.p_rows.forEach(function(r){ var code=String(r.project_code||'').toUpperCase().trim(), std=code==='STOCK', pr=null;
-        if(!code) throw 'Choose the project code.'; if(!r.part_name) throw 'Enter the plate / part name.'; if(!r.material) throw 'Choose the material for '+r.part_name+'.'; if(!(+r.thickness>0)) throw 'Enter the thickness for '+r.part_name+'.';
-        if(!std){ pr=T('pm_projects').find(p=>p.project_code===code); if(!pr) throw 'Project '+code+' is not in Project Management.'; }
-        var no = std ? 'STK-'+pad(++st.seq.stk,4) : code+'-'+pad(J.filter(j=>j.project_code===code).length+1,2);
-        var j={id:uid(),job_no:no,project_id:pr?pr.id:null,project_code:code,project_title:pr?pr.title:null,is_standard:std,part_name:r.part_name,material:r.material,thickness:+r.thickness,size_x:r.size_x?+r.size_x:null,size_y:r.size_y?+r.size_y:null,qty:+r.qty||1,
-          est_min:r.est_min!==''&&r.est_min!=null?+r.est_min:est(r.size_x,r.size_y,r.thickness,r.qty),priority:r.priority||(pr&&['High','Urgent'].indexOf(pr.priority)>=0?pr.priority:'Normal'),need_by:r.need_by||(pr?pr.target_date:null),designer:r.designer||who,
-          status:'Design',rev:0,qty_scrap:0,recuts:0,created_at:new Date().toISOString(),created_by:me()};
-        J.push(j); log(j,'Added'); out.push(no); });
-      save(); return {data:out,error:null}; }
-    if(n==='cnc_plan'){ need(['programmer']); a.p_items.forEach(function(x){ var j=J.find(y=>y.id===x.id); if(!j||['Released','Programmed'].indexOf(j.status)<0) return; var mc=x.machine||null; if(j.machine!==mc){ j.machine=mc; log(j,'Planned',null,null,null,null,mc?'on '+mc:'removed'); } j.seq=x.seq===''?null:x.seq; j.plan_date=x.plan_date||null; }); save(); return {data:a.p_items.length,error:null}; }
+    if(n==='cnc_upload'){ need(['designer','programmer']); var p=a.p, u, code;
+      if(!p.rows||!p.rows.length) throw 'Enter at least one plate (material and thickness).';
+      if(p.upload_id){ u=U.find(x=>x.id===p.upload_id); code=u.project_code; }
+      else { code=String(p.project_code||'').toUpperCase().trim(); if(!code) throw 'Choose the project code.'; if((!p.file_name||!p.file_path) && p.rows.some(r=>!r.file_path)) throw 'Choose the file (one file for all plates, or a file on every plate).'; who=p.designer||who;
+        if(!T('cnc_lists').some(x=>x.kind==='designer'&&x.name.toLowerCase()===who.toLowerCase())) T('cnc_lists').push({id:uid(),kind:'designer',name:who,active:true,sort:100});
+        var pr=code==='STOCK'?null:T('pm_projects').find(x=>x.project_code===code); if(code!=='STOCK'&&!pr) throw 'Project '+code+' is not in Project Management.';
+        u={id:uid(),upload_no:code+'-F'+(U.filter(x=>x.project_code===code).length+1),project_id:pr?pr.id:null,project_code:code,project_title:pr?pr.title:'Standard parts (stock)',file_name:p.file_name||null,file_path:p.file_path||null,file_size:p.file_size||null,version:1,
+          priority:p.priority||(pr&&['High','Urgent'].indexOf(pr.priority)>=0?pr.priority:'Normal'),need_by:p.need_by||(pr?pr.target_date:null),notes:p.notes||null,uploaded_by:who,uploaded_email:me(),created_at:new Date().toISOString()};
+        U.unshift(u); ulog(u,'File uploaded',u.file_name,u.notes); }
+      var k=J.filter(x=>x.upload_id===u.id).length, out=[];
+      p.rows.forEach(function(r){ if(!r.material) throw 'Choose the material for every plate.'; if(!(+r.thickness>0)) throw 'Choose the thickness for every plate.'; k++;
+        var jn=code+'-'+pad(J.filter(x=>x.project_code===code).length+1,2);
+        var j={id:uid(),job_no:jn,upload_id:u.id,project_id:u.project_id,project_code:code,project_title:u.project_title,is_standard:code==='STOCK',part_name:r.part_name||('Plate '+k),material:r.material,thickness:+r.thickness,size_x:r.size_x?+r.size_x:null,size_y:r.size_y?+r.size_y:null,qty:+r.qty||1,
+          est_min:r.est_min!==''&&r.est_min!=null?+r.est_min:est(r.size_x,r.size_y,r.thickness,r.qty),priority:u.priority,need_by:u.need_by,designer:u.uploaded_by,status:'Waiting',rev:u.version,design_file:r.file_name||u.file_name,design_path:r.file_path||u.file_path,qty_scrap:0,recuts:0,created_at:new Date().toISOString()};
+        if(!j.design_path) throw 'Choose the file for plate '+k+'.'; J.push(j); log(j,'Plate added',j.design_file); out.push(jn); });
+      save(); return {data:{upload_id:u.id,upload_no:u.upload_no,plates:out},error:null}; }
+    if(n==='cnc_upload_file'){ need(['designer','programmer']); var u=U.find(x=>x.id===a.p_upload); if(!a.p_file||!a.p_path) throw 'Choose the new file.';
+      var oldp=u.file_path; u.file_name=a.p_file; u.file_path=a.p_path; u.file_size=a.p_size; u.version++; ulog(u,'New file version',u.file_name,a.p_note);
+      J.filter(x=>x.upload_id===u.id&&x.status!=='Done'&&(!oldp||!x.design_path||x.design_path===oldp)).forEach(function(j){ j.design_file=u.file_name; j.design_path=u.file_path; j.rev=u.version; log(j,'New file version',u.file_name,a.p_note); }); save(); return {data:u,error:null}; }
+    if(n==='cnc_upload_set'){ need(['designer','programmer']); var u=U.find(x=>x.id===a.p_upload); if('priority' in a.p) u.priority=a.p.priority; if('need_by' in a.p) u.need_by=a.p.need_by||null;
+      J.filter(x=>x.upload_id===u.id&&x.status!=='Done').forEach(function(j){ j.priority=u.priority; j.need_by=u.need_by; }); ulog(u,'Changed'); save(); return {data:u,error:null}; }
+    if(n==='cnc_upload_delete'){ need(['designer','programmer']); var js=J.filter(x=>x.upload_id===a.p_upload); if(role!=='admin'&&js.some(x=>x.status==='Done'||x.status==='Cutting')) throw 'Some plates of this file are already cut. Only the admin can delete it.';
+      st.t.cnc_uploads=U.filter(x=>x.id!==a.p_upload); st.t.cnc_jobs=J.filter(x=>x.upload_id!==a.p_upload); save(); return {data:null,error:null}; }
+    if(n==='cnc_log_download'){ var u=U.find(x=>x.id===a.p_upload); if(u) ulog(u,'Downloaded',u.file_name,null,a.p_job); save(); return {data:null,error:null}; }
+    if(n==='cnc_plan'){ need(['programmer']); a.p_items.forEach(function(x){ var j=J.find(y=>y.id===x.id); if(!j||j.status!=='Waiting') return; var mc=x.machine||null; if(j.machine!==mc){ j.machine=mc; log(j,'Planned',null,mc?'on '+mc:'removed'); } j.seq=x.seq===''?null:x.seq; j.plan_date=x.plan_date||null; }); save(); return {data:a.p_items.length,error:null}; }
     if(n==='cnc_add_std'){ need(['programmer']); var s=T('cnc_std').find(x=>x.id===a.p_std); var q=a.p_qty||s.qty;
       var j={id:uid(),job_no:'STK-'+pad(++st.seq.stk,4),project_code:'STOCK',project_title:'Standard parts (stock)',is_standard:true,part_name:s.name,material:s.material,thickness:+s.thickness,size_x:s.size_x,size_y:s.size_y,qty:q,est_min:s.est_min?Math.round(s.est_min*q/s.qty):est(s.size_x,s.size_y,s.thickness,q),
-        designer:who,status:'Programmed',rev:1,design_file:s.program_file,programmer:who,program_file:s.program_file,program_rev:1,qty_scrap:0,recuts:0,created_at:new Date().toISOString()}; J.push(j); log(j,'Added (standard part)',s.program_file); save(); return {data:j,error:null}; }
+        designer:who,status:'Waiting',rev:1,design_file:s.program_file,qty_scrap:0,recuts:0,created_at:new Date().toISOString()}; J.push(j); log(j,'Plate added (standard part)',s.program_file); save(); return {data:j,error:null}; }
     if(n==='cnc_act'){ var j=J.find(x=>x.id===a.p_id), p=a.p||{}, o=JSON.parse(JSON.stringify(j||{})), act=a.p_action;
       if(!j) throw 'This plate was not found (maybe deleted). Refresh the page.';
-      if(act==='release'){ need(['designer']); if(j.status!=='Design') throw j.job_no+' is already '+j.status+'.'; if(!String(p.file||'').trim()) throw 'Enter the design file name.'; j.rev++; j.design_file=p.file.trim(); j.design_path=p.path||null; j.status='Released'; log(j,'Released',j.design_file,null,null,null,p.note); }
-      else if(act==='program'){ need(['programmer']); if(j.status!=='Released') throw j.job_no+' must be released by the designer first (now '+j.status+').'; if(!String(p.file||'').trim()) throw 'Enter the program file name.'; j.program_file=p.file.trim(); j.program_path=p.path||null; j.program_rev=j.rev; j.programmer=who; j.status='Programmed'; if(p.est_min!==''&&p.est_min!=null) j.est_min=+p.est_min; log(j,'Programmed',j.program_file); }
-      else if(act==='start'){ need(['operator','programmer']); if(j.status!=='Programmed') throw j.job_no+' is not ready to cut (now '+j.status+').'; if(j.program_rev!==j.rev) throw 'The program of '+j.job_no+' is for design R'+j.program_rev+', but the design is now R'+j.rev+'.';
-        var mc=p.machine||j.machine, m=T('cnc_machines').find(x=>x.name===mc&&x.active); if(!m) throw 'Choose the machine.'; var busy=J.find(x=>x.status==='Cutting'&&x.machine===mc&&x.id!==j.id); if(busy) throw mc+' is already cutting '+busy.job_no+'. Finish it first.';
-        if(String(p.file||'').trim()!==j.program_file) throw 'File check failed: the file to cut is '+j.program_file+' (not '+(p.file||'-')+').';
-        j.machine=mc; j.status='Cutting'; j.started_at=window.__startAt||new Date().toISOString(); j.started_by=who; m.loaded_sheet=j.material+' '+(+j.thickness)+' mm'; log(j,'Cutting started',j.program_file); }
-      else if(act==='done'){ need(['operator','programmer']); if(j.status!=='Cutting') throw j.job_no+' is not being cut.'; var mins=p.actual_min!==''&&p.actual_min!=null?+p.actual_min:Math.round((Date.now()-Date.parse(j.started_at))/60000);
-        j.status='Done'; j.done_at=new Date().toISOString(); j.done_by=who; j.actual_min=(j.actual_min||0)+mins; j.qty_done=p.qty_done!==''&&p.qty_done!=null?+p.qty_done:j.qty; j.qty_scrap+=(+p.qty_scrap||0); log(j,'Cut done',j.program_file,null,null,null,j.qty_done+' ok, '+(+p.qty_scrap||0)+' scrap, '+mins+' min'); }
-      else if(act==='problem'){ need(['designer','programmer','operator']); var b=p.blame; if(['Design','Program','Cutting','Material','Machine','Other'].indexOf(b)<0) throw 'Choose what went wrong.'; if(!p.problem) throw 'Choose the problem.'; if(['Design','Hold'].indexOf(j.status)>=0) throw j.job_no+' is '+j.status+'; nothing to send back.';
-        var person=b==='Design'?j.designer:b==='Program'?j.programmer:b==='Cutting'?(j.started_by||j.done_by):null, np=b==='Design'?'Design':b==='Program'?'Released':'Programmed'; if(np==='Released'&&!j.rev) np='Design'; if(np==='Programmed'&&!j.program_file) np='Released';
-        if(['Cutting','Done'].indexOf(j.status)>=0) j.recuts++; j.qty_scrap+=(+p.qty_scrap||0); j.status=np; if(np!=='Programmed') j.program_rev=null; if(np==='Design'){ j.machine=null; j.seq=null; j.plan_date=null; } j.started_at=null; j.done_at=null;
-        log(j,'Problem',b==='Design'?o.design_file:o.program_file,p.problem,b,person,p.note); }
-      else if(act==='revise'){ need(['designer']); if(['Released','Programmed','Hold','Done'].indexOf(j.status)<0) throw j.job_no+' cannot be revised now.'; if(!String(p.note||'').trim()) throw 'Write what changes in the drawing.'; j.status='Design'; j.program_rev=null; j.machine=null; j.seq=null; log(j,'Revision started',o.design_file,null,null,null,p.note); }
-      else if(act==='hold'){ need(['designer','programmer']); if(!String(p.note||'').trim()) throw 'Write why it is on hold.'; j.hold_from=j.status; j.hold_reason=p.note; j.status='Hold'; log(j,'On hold',null,null,null,null,p.note); }
-      else if(act==='unhold'){ need(['designer','programmer']); j.status=j.hold_from||'Design'; j.hold_from=null; j.hold_reason=null; log(j,'Hold removed'); }
+      if(act==='start'){ need(['operator','programmer']); if(j.status!=='Waiting') throw j.job_no+' is '+j.status+'; it cannot be started.';
+        var mc=p.machine||j.machine, m=mcOk(mc); if(!m) throw 'Choose the machine.'; var busy=J.find(x=>x.status==='Cutting'&&x.machine===mc&&x.id!==j.id); if(busy) throw mc+' is already cutting '+busy.job_no+'. Mark it done first.';
+        j.machine=mc; j.status='Cutting'; j.started_at=new Date().toISOString(); j.started_by=who; m.loaded_sheet=j.material+' '+(+j.thickness)+' mm'; log(j,'Cutting started',j.design_file); }
+      else if(act==='done'){ need(['operator','programmer']); if(['Waiting','Cutting'].indexOf(j.status)<0) throw j.job_no+' is '+j.status+'.';
+        if(j.status==='Waiting'){ var m2=mcOk(p.machine||j.machine); if(!m2) throw 'Choose the machine it was cut on.'; j.machine=m2.name; m2.loaded_sheet=j.material+' '+(+j.thickness)+' mm'; }
+        var mins=p.actual_min!==''&&p.actual_min!=null?+p.actual_min:(j.started_at?Math.round((Date.now()-Date.parse(j.started_at))/60000):(j.est_min||0));
+        j.status='Done'; j.done_at=new Date().toISOString(); j.done_by=who; j.started_by=j.started_by||who; j.actual_min=(j.actual_min||0)+mins; j.qty_done=p.qty_done!==''&&p.qty_done!=null?+p.qty_done:j.qty; j.qty_scrap+=(+p.qty_scrap||0);
+        log(j,'Cut done',j.design_file,j.qty_done+' ok, '+(+p.qty_scrap||0)+' scrap, '+mins+' min'); }
+      else if(act==='undo'){ need(['operator','programmer']); if(j.status==='Cutting'){ j.status='Waiting'; j.started_at=null; j.started_by=null; log(j,'Start cancelled'); }
+        else if(j.status==='Done'){ if(!String(p.note||'').trim()) throw 'Write why it must be cut again.'; j.status='Waiting'; j.recuts++; j.started_at=null; j.done_at=null; log(j,'To cut again',j.design_file,p.note); } else throw j.job_no+' is '+j.status+'.'; }
+      else if(act==='hold'){ need(['designer','programmer']); if(j.status!=='Waiting') throw 'Only plates waiting to be cut can be put on hold.'; if(!String(p.note||'').trim()) throw 'Write why it is on hold.'; j.status='Hold'; j.hold_reason=p.note; log(j,'On hold',null,p.note); }
+      else if(act==='unhold'){ need(['designer','programmer']); j.status='Waiting'; j.hold_reason=null; log(j,'Hold removed'); }
       else if(act==='set'){ need(['designer','programmer']); if('priority' in p) j.priority=p.priority; if('need_by' in p) j.need_by=p.need_by||null; if('notes' in p) j.notes=p.notes||null; log(j,'Changed'); }
-      else if(act==='edit'){ need(['designer','programmer']); if(j.status!=='Design') throw 'Only plates in Design can be edited.'; if(!p.part_name||!p.material||!(+p.thickness>0)) throw 'Part name, material and thickness are needed.';
-        j.part_name=p.part_name; j.material=p.material; j.thickness=+p.thickness; j.size_x=p.size_x?+p.size_x:null; j.size_y=p.size_y?+p.size_y:null; j.qty=+p.qty||1; j.est_min=p.est_min!==''&&p.est_min!=null?+p.est_min:est(j.size_x,j.size_y,j.thickness,j.qty); log(j,'Edited'); }
-      else if(act==='delete'){ need(['designer']); if(j.status==='Cutting') throw j.job_no+' is being cut now.'; if(role!=='admin'&&!(j.status==='Design'&&!j.rev)) throw 'Only the admin can delete a plate that was already released.'; st.t.cnc_jobs=J.filter(x=>x.id!==j.id); st.t.cnc_events=T('cnc_events').filter(e=>e.job_id!==j.id); save(); return {data:o,error:null}; }
+      else if(act==='edit'){ need(['designer','programmer']); if(['Waiting','Hold'].indexOf(j.status)<0) throw 'Only plates not cut yet can be edited.'; if(!p.material||!(+p.thickness>0)) throw 'Material and thickness are needed.';
+        j.part_name=p.part_name||j.part_name; j.material=p.material; j.thickness=+p.thickness; j.size_x=p.size_x?+p.size_x:null; j.size_y=p.size_y?+p.size_y:null; j.qty=+p.qty||1; j.est_min=p.est_min!==''&&p.est_min!=null?+p.est_min:est(j.size_x,j.size_y,j.thickness,j.qty); log(j,'Edited'); }
+      else if(act==='delete'){ need(['designer','programmer']); if(j.status==='Cutting') throw j.job_no+' is being cut now.'; if(role!=='admin'&&j.status==='Done') throw 'Only the admin can delete a plate that was already cut.'; st.t.cnc_jobs=J.filter(x=>x.id!==j.id); save(); return {data:o,error:null}; }
       else throw 'Unknown action '+act;
       save(); return {data:j,error:null}; }
     } catch(e){ return err(typeof e==='string'?e:e.message); }
