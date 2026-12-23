@@ -7,6 +7,10 @@
   var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.5", date: "2026-12-24", items: [
+      "Standard Parts library: code (STD-001…), category (＋ add), part name, material, thickness, size, pieces per batch, time, the cutting file in one place, pieces in store + min",
+      "＋ Cut puts a standard part into the cutting queue (programming already done – the library file is ready); when it is cut, the pieces are added to the store",
+      "Store: − taken out / count, with history; Low when below min; filter by category, search, low in store"] },
     { v: "R1.4", date: "2026-12-24", items: [
       "Interlock: Cutting can be marked only after Programming is done – the Cutting box says “Programming first” and the server refuses it too"] },
     { v: "R1.3", date: "2026-12-24", items: [
@@ -698,12 +702,118 @@
     }).catch(function (e) { $("sh-h").innerHTML = '<div class="err">' + esc(M.msg(e)) + "</div>"; });
   }
 
+
+  /* ======================= Standard parts library ======================= */
+  function dlPath(path, name) {
+    if (!path) return M.toast("No file for this part.", true);
+    M.sb.storage.from(BUCKET).createSignedUrls([path], 900).then(function (r) {
+      var url = r.data && r.data[0] && r.data[0].signedUrl; if (!url) throw new Error("File not found.");
+      var a = document.createElement("a"); a.href = url; a.target = "_blank"; a.rel = "noopener"; a.download = name || "part-file"; document.body.appendChild(a); a.click(); a.remove();
+    }).catch(function (e) { M.toast(M.msg(e), true); });
+  }
+  function stdOpen(s) { return C.uploads.filter(function (u) { return u.std_id === s.id && stripInfo(u).status !== "Done"; }).length; }
+  function stdLow(s) { return num(s.stock_qty) < num(s.min_qty); }
+  var stdF = { q: "", cat: "", low: false };
+  function stdTab(el) {
+    return loadAll().then(function () {
+      var can = canUpload(), canS = role() !== "viewer";
+      var parts = C.std.filter(function (s) { return s.active !== false && s.code; });
+      var cats = M.uniq(parts.map(function (s) { return s.category || "Other"; })).sort();
+      el.innerHTML = '<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><h3 style="margin:0">Standard parts library</h3>' +
+        '<div class="hint">Common parts used in many fixtures – one place for the file. When a machine is free, press <b>＋ Cut</b>: the part goes into the cutting queue (programming already done). When it is cut, the pieces are added to the store.</div></div>' +
+        (can ? '<button class="btn pri" id="sp-add">＋ Add standard part</button>' : "") + "</div>" +
+        '<div class="filters" style="margin-top:10px"><input id="sp-q" placeholder="Search code, part, material…" value="' + esc(stdF.q) + '">' +
+        '<span class="catchips"><button class="btn sm' + (!stdF.cat ? " pri" : "") + '" data-cat="">All (' + parts.length + ")</button>" + cats.map(function (c) { var n = parts.filter(function (s) { return (s.category || "Other") === c; }).length; return '<button class="btn sm' + (stdF.cat === c ? " pri" : "") + '" data-cat="' + esc(c) + '">' + esc(c) + " (" + n + ")</button>"; }).join("") + "</span>" +
+        '<label class="hint"><input type="checkbox" id="sp-low"' + (stdF.low ? " checked" : "") + "> low in store</label></div>" +
+        '<div id="sp-t"></div></div>';
+      var draw = function () {
+        var q = stdF.q.toLowerCase();
+        var rows = parts.filter(function (s) {
+          if (stdF.cat && (s.category || "Other") !== stdF.cat) return false;
+          if (stdF.low && !stdLow(s)) return false;
+          return !q || [s.code, s.name, s.category, s.material, th(s.thickness), s.file_name, s.notes].join(" ").toLowerCase().indexOf(q) >= 0;
+        }).sort(function (a, b) { return String(a.category || "Other").localeCompare(String(b.category || "Other")) || String(a.code).localeCompare(String(b.code), undefined, { numeric: true }); });
+        M.table($("sp-t"), { rows: rows, empty: parts.length ? "No part matches." : "No standard parts yet." + (can ? " Use ＋ Add standard part." : ""), columns: [
+          { key: "code", label: "Code", fmt: function (s) { return '<b class="jobno">' + esc(s.code) + "</b>"; } },
+          { key: "category", label: "Category", fmt: function (s) { return '<span class="chips"><span>' + esc(s.category || "Other") + "</span></span>"; } },
+          { key: "name", label: "Part", fmt: function (s) { return "<b>" + esc(s.name) + "</b>" + (s.notes ? '<div class="why">' + esc(s.notes) + "</div>" : ""); } },
+          { key: "sheet", label: "Sheet", fmt: sheetHtml, sort: sheet }, { key: "size", label: "Size (mm)", fmt: function (s) { return esc(size(s)); } },
+          { key: "qty", label: "Pcs / batch", num: true }, { key: "est_min", label: "Time / batch", num: true, fmt: function (s) { return s.est_min ? hm(s.est_min) : '<span class="why">auto</span>'; } },
+          { key: "file", label: "File", fmt: function (s) { return s.file_path ? '<button class="btn sm" data-spdl="' + esc(s.id) + '" title="' + esc(s.file_name || "") + '">⬇ File</button>' : '<span class="late">no file</span>'; }, sort: function (s) { return s.file_name || ""; } },
+          { key: "stock_qty", label: "In store", num: true, fmt: function (s) { return "<b>" + esc(M.r2(s.stock_qty)) + "</b> pcs " + (stdLow(s) ? M.pill("Low", "warn") : M.pill("OK", "ok")) + '<div class="why">min ' + esc(M.r2(s.min_qty)) + "</div>"; } },
+          { key: "inq", label: "In queue", fmt: function (s) { var n = stdOpen(s); return n ? '<span class="pill info">' + n + " to cut</span>" : ""; }, sort: stdOpen }],
+          actions: function () { return (can ? M.actBtn("cut", "＋ Cut", "pri") : "") + (canS ? M.actBtn("store", "Store") : "") + (can ? M.actBtn("edit", "Edit") : ""); },
+          on: { cut: stdCutModal, store: stdStoreModal, edit: stdPartModal } });
+        $("sp-t").querySelectorAll("[data-spdl]").forEach(function (b) { b.onclick = function () { var s = C.std.filter(function (x) { return x.id === b.dataset.spdl; })[0]; dlPath(s.file_path, s.file_name); }; });
+      };
+      $("sp-q").oninput = function () { stdF.q = this.value; draw(); };
+      $("sp-low").onchange = function () { stdF.low = this.checked; draw(); };
+      el.querySelectorAll("[data-cat]").forEach(function (b) { b.onclick = function () { stdF.cat = b.dataset.cat; stdTab(el); }; });
+      if ($("sp-add")) $("sp-add").onclick = function () { stdPartModal(null); };
+      draw();
+    });
+  }
+  function catOpts(cur) { var v = list("category"); if (cur && v.indexOf(cur) < 0) v.unshift(cur); return selOpts(v, cur, "Select…") + '<option value="__add__">＋ Add category…</option>'; }
+  function stdPartModal(s) {
+    s = s || {}; var isNew = !s.id;
+    M.modalForm("<h2>" + (isNew ? "＋ Standard part" : "Edit · " + esc(s.code) + " " + esc(s.name)) + "</h2>" +
+      '<div class="fgrid"><div><label for="sp-c">Category</label><select id="sp-c">' + catOpts(s.category) + "</select></div>" +
+      '<div><label for="sp-n">Part name <span class="req">*</span></label><input id="sp-n" value="' + esc(s.name || "") + '" placeholder="e.g. Pressure plate 150 × 100"></div>' +
+      '<div><label for="sp-m">Material <span class="req">*</span></label><select id="sp-m" class="r-mat">' + matOpts(s.material) + "</select></div>" +
+      '<div><label for="sp-t2">Thickness (mm) <span class="req">*</span></label><select id="sp-t2" class="r-th">' + thOpts(s.thickness) + "</select></div>" +
+      '<div><label for="sp-x">Size X (mm)</label><input id="sp-x" type="number" min="0" value="' + esc(s.size_x || "") + '"></div><div><label for="sp-y">Size Y (mm)</label><input id="sp-y" type="number" min="0" value="' + esc(s.size_y || "") + '"></div>' +
+      '<div><label for="sp-b">Pieces per batch</label><input id="sp-b" type="number" min="1" value="' + esc(s.qty || 1) + '"></div><div><label for="sp-e">Time per batch (min)</label><input id="sp-e" type="number" min="0" value="' + esc(s.est_min || "") + '" placeholder="auto"></div>' +
+      (isNew ? '<div><label for="sp-s">Pieces in store now</label><input id="sp-s" type="number" min="0" value="0"></div>' : "") +
+      '<div><label for="sp-min">Min pieces in store</label><input id="sp-min" type="number" min="0" value="' + esc(s.min_qty == null ? 0 : s.min_qty) + '"></div></div>' +
+      '<label style="display:block;margin-top:8px">Cutting file ' + (isNew ? '<span class="req">*</span>' : '<span class="why">(choose only to replace: ' + esc(s.file_name || "none") + ")</span>") + '</label><input type="file" id="sp-f">' +
+      '<label for="sp-o" style="display:block;margin-top:8px">Notes</label><input id="sp-o" style="width:100%" value="' + esc(s.notes || "") + '" placeholder="e.g. used in all toggle fixtures">' +
+      (!isNew ? '<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="sp-off"> Not used any more (remove from library)</label>' : ""), "Save", function () {
+        var f = $("sp-f").files[0];
+        var p = { id: s.id || "", category: $("sp-c").value === "__add__" ? "" : $("sp-c").value, name: $("sp-n").value, material: $("sp-m").value, thickness: $("sp-t2").value, size_x: $("sp-x").value, size_y: $("sp-y").value,
+          qty: $("sp-b").value, est_min: $("sp-e").value, stock_qty: $("sp-s") ? $("sp-s").value : "", min_qty: $("sp-min").value, notes: $("sp-o").value, active: !($("sp-off") && $("sp-off").checked) };
+        if (p.material === "__add__" || p.thickness === "__add__") throw new Error("Choose the material and thickness.");
+        if (isNew && !f) throw new Error("Choose the cutting file of the part.");
+        return (f ? putFile("STD", f).then(function (path) { p.file_name = f.name; p.file_path = path; }) : Promise.resolve()).then(function () { return rpc("cnc_std_save", { p: p }); })
+          .then(function (r) { M.closeModal(); M.toast((r && r.code ? r.code + " " : "") + "saved."); return reload(); });
+      });
+    ["sp-m", "sp-t2"].forEach(function (id) { $(id).addEventListener("change", function () { if (this.value === "__add__") addListValue(id === "sp-m" ? "material" : "thickness", this); }); });
+    $("sp-c").addEventListener("change", function () {
+      var sel = this; if (sel.value !== "__add__") return;
+      var n = (window.prompt("New category:") || "").trim(); if (!n) { sel.value = ""; return; }
+      M.insert("cnc_lists", { kind: "category", name: n, active: true, sort: 500, created_by: A.me.email }).catch(function () {})
+        .then(function () { return M.all("cnc_lists", { order: "sort" }); }).then(function (r) { C.lists = r; sel.innerHTML = catOpts(n); sel.value = n; });
+    });
+  }
+  function stdCutModal(s) {
+    M.modalForm("<h2>＋ Cut · " + esc(s.code) + " " + esc(s.name) + '</h2><p class="hint">' + esc(sheet(s)) + " · " + esc(size(s)) + " mm · file " + esc(s.file_name || "-") + ". It goes to the end of the cutting queue with programming already done.</p>" +
+      '<div class="fgrid"><div><label for="sc-q">Pieces to cut</label><input id="sc-q" type="number" min="1" value="' + esc(s.qty || 1) + '"></div>' +
+      '<div><label for="sc-n">Need by</label><input id="sc-n" type="date"></div><div><label for="sc-p">Priority</label><select id="sc-p">' + selOpts(PRIO, "Normal") + "</select></div></div>" +
+      '<p class="hint">In store now: <b>' + esc(M.r2(s.stock_qty)) + "</b> pcs" + (stdOpen(s) ? " · already in the queue: " + stdOpen(s) : "") + "</p>", "＋ Add to cutting queue", function () {
+        return rpc("cnc_std_to_queue", { p_std: s.id, p_qty: +$("sc-q").value || null, p_need: $("sc-n").value || null, p_priority: $("sc-p").value })
+          .then(function (r) { M.closeModal(); M.toast(s.code + " added to the cutting queue (" + r.upload_no + ")."); return reload(); });
+      });
+  }
+  function stdStoreModal(s) {
+    M.modalForm("<h2>Store · " + esc(s.code) + " " + esc(s.name) + '</h2><p class="hint">In store now: <b>' + esc(M.r2(s.stock_qty)) + "</b> pcs. Cut pieces are added automatically.</p>" +
+      '<div class="fgrid"><div><label for="ss-k">Entry</label><select id="ss-k"><option value="Out">− Taken out (used in a fixture)</option><option value="Count">Count (pieces actually in store)</option></select></div>' +
+      '<div><label for="ss-q">Pieces <span class="req">*</span></label><input id="ss-q" type="number" min="0"></div></div><label for="ss-n">Note</label><input id="ss-n" style="width:100%" placeholder="e.g. for MH0004">' +
+      '<h3 style="margin:12px 0 4px">History</h3><div id="ss-h" class="hint">Loading…</div>', "Save", function () {
+        if ($("ss-q").value === "") throw new Error("Enter the number of pieces.");
+        return rpc("cnc_std_stock", { p_std: s.id, p_kind: $("ss-k").value, p_qty: +$("ss-q").value, p_note: $("ss-n").value }).then(done("Store saved."));
+      });
+    M.all("cnc_std_moves", { eq: { std_id: s.id }, order: "at", asc: false }).then(function (mv) {
+      if (!$("ss-h")) return;
+      $("ss-h").innerHTML = mv.length ? mv.slice(0, 15).map(function (m) { return "<div>" + esc(M.fmtDateTime(m.at)) + " · " + esc(m.kind === "Cut" ? "Cut" : m.kind) + " " + (num(m.qty) > 0 ? "+" : "") + esc(M.r2(m.qty)) + " → " + esc(M.r2(m.balance)) + " · " + esc(m.by_name || "") + (m.note ? " · " + esc(m.note) : "") + "</div>"; }).join("") : "No entries yet.";
+    }).catch(function () {});
+  }
+
   /* ======================= start ======================= */
   window.__cnc = { C: C };
   A.start({ module: "cnc", title: "CNC Cutting Queue", wide: true, tabs: [
     { key: "dash", label: "Dashboard", render: function (el) { headerBits(); return dashTab(el); } },
     { key: "queue", label: "Cutting Queue", render: function (el) { headerBits(); return queueTab(el); } },
     { key: "upload", label: "⬆ Upload File", render: function (el) { headerBits(); return uploadTab(el); } },
+    { key: "std", label: "Standard Parts", render: function (el) { headerBits(); return stdTab(el); } },
     { key: "stock", label: "📦 Stock", render: function (el) { headerBits(); return stockTab(el); } }
   ] });
 })();
