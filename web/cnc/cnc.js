@@ -7,6 +7,9 @@
   var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.3", date: "2026-12-24", items: [
+      "Programming / Cutting boxes: light red while pending (with waiting time), green when done with who and when inside the box (as before)",
+      "Cleaner, more premium look of the queue strips (number badge, softer cards, clearer columns)"] },
     { v: "R1.2", date: "2026-12-24", items: [
       "Each strip has two big boxes: Programming (top) and Cutting (below) – dark orange while pending, green when done; small text “If … is done, click here”; no “done” words",
       "Dashboard: pie charts of what is to be cut by sheet (material + thickness) and by thickness; stock column in the sheet table",
@@ -390,7 +393,7 @@
       var doneList = all.filter(function (x) { return x.i.status === "Done"; }).sort(function (a, b) { return String(b.i.doneAt).localeCompare(String(a.i.doneAt)); }).slice(0, 15);
       var plates = q.reduce(function (a, x) { return a + x.i.open.length; }, 0), time = q.reduce(function (a, x) { return a + x.i.time; }, 0), now = q.filter(function (x) { return x.i.status === "Cutting"; }).length;
       el.innerHTML = '<div class="qhead"><div><h2 style="margin:0">Cutting queue</h2><div class="hint">' + q.length + " file(s) · " + plates + " plate(s) · approx. " + hm(time) +  (function () { var pp = q.filter(function (x) { return !x.u.programmed_at; }).length; return pp ? ' · <span class="late">' + pp + " program(s) pending</span>" : " · all programs done ✔"; })() +
-        "</div><div class=\"hint\">Cut from the top. Orange = still to do, green = done. Click Programming / Cutting when it is done." + (canOrder() ? " Drag a strip (⠿) or use ▲ ▼ to change the order." : "") + "</div></div>" +
+        "</div><div class=\"hint\">Cut from the top. Red = still to do, green = done. Click Programming / Cutting when it is done." + (canOrder() ? " Drag a strip (⠿) or use ▲ ▼ to change the order." : "") + "</div></div>" +
         (canUpload() ? '<button class="btn pri bigbtn" id="q-up">⬆ Upload File</button>' : "") + "</div>" +
         '<div id="q-list" class="qlist">' + (q.length ? q.map(function (x, n) { return stripHtml(x.u, x.i, n + 1, n, q.length); }).join("") : '<div class="card nodata">Nothing to cut. ' + (canUpload() ? "Upload a file to add it here." : "") + "</div>") + "</div>" +
         (doneList.length ? '<h3 style="margin:22px 0 6px">Recently cut</h3><div class="qlist done">' + doneList.map(function (x) { return stripHtml(x.u, x.i, "✔", -1, 0); }).join("") + "</div>" : "");
@@ -442,12 +445,14 @@
   // two big boxes: Programming (top) and Cutting (below); orange = still to do, green = done
   function tilesHtml(u, i, isDone) {
     var pOk = !!u.programmed_at, cOk = isDone, canP = is("programmer") && !pOk && !isDone, canC = canCut() && !cOk;
-    var pt = pOk ? "Programming: " + (u.programmed_by || "") + " · " + M.fmtDateTime(u.programmed_at) : "Programming pending – waiting " + ago(u.created_at);
-    var ct = cOk ? "Cutting: " + ((i.jobs[0] && i.jobs[0].done_by) || "") + " · " + M.fmtDateTime(i.doneAt) : "Cutting pending";
-    return '<div class="tiles">' + (canP ? '<div class="th">If programming is done, click here</div>' : "") +
-      '<button class="tile ' + (pOk ? "ok" : "todo") + '" data-q="' + (canP ? "prog" : "") + '" title="' + esc(pt) + '">Programming</button>' +
-      (canC ? '<div class="th">If cutting is done, click here</div>' : "") +
-      '<button class="tile ' + (cOk ? "ok" : "todo") + '" data-q="' + (canC ? "done" : "") + '" title="' + esc(ct) + '">Cutting</button></div>';
+    var box = function (q, ok, can, label, sub, hint) {
+      return (can ? '<div class="th">' + hint + "</div>" : "") +
+        '<button class="tile ' + (ok ? "ok" : "todo") + '" data-q="' + (can ? q : "") + '"><span class="tl">' + (ok ? "✔ " : "") + label + '</span><span class="ts">' + esc(sub) + "</span></button>";
+    };
+    var doneBy = (i.jobs[0] && i.jobs[0].done_by) || "";
+    return '<div class="tiles">' +
+      box("prog", pOk, canP, "Programming", pOk ? (u.programmed_by || "") + " · " + M.fmtDateTime(u.programmed_at) : "pending · waiting " + ago(u.created_at), "If programming is done, click here") +
+      box("done", cOk, canC, "Cutting", cOk ? doneBy + " · " + M.fmtDateTime(i.doneAt) : "pending" + (pOk ? " · " + ago(u.programmed_at) + " since program" : ""), "If cutting is done, click here") + "</div>";
   }
   function progHtml(u, i) {
     if (u.programmed_at) return '<div class="lb">Program</div><div class="pg-ok">✔ Done</div><div class="why">' + esc(u.programmed_by || "") + " · " + esc(M.fmtDateTime(u.programmed_at)) + "<br>" + ago(u.created_at, u.programmed_at) + " after upload</div>";
