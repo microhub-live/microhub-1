@@ -142,7 +142,7 @@
         if(!T('cnc_lists').some(x=>x.kind==='designer'&&x.name.toLowerCase()===who.toLowerCase())) T('cnc_lists').push({id:uid(),kind:'designer',name:who,active:true,sort:100});
         var pr=code==='STOCK'?null:T('pm_projects').find(x=>x.project_code===code); if(code!=='STOCK'&&!pr) throw 'Project '+code+' is not in Project Management.';
         u={id:uid(),upload_no:code+'-F'+(U.filter(x=>x.project_code===code).length+1),project_id:pr?pr.id:null,project_code:code,project_title:pr?pr.title:'Standard parts (stock)',file_name:p.file_name||null,file_path:p.file_path||null,file_size:p.file_size||null,version:1,
-          priority:p.priority||(pr&&['High','Urgent'].indexOf(pr.priority)>=0?pr.priority:'Normal'),need_by:p.need_by||(pr?pr.target_date:null),notes:p.notes||null,uploaded_by:who,uploaded_email:me(),created_at:new Date().toISOString()};
+          priority:p.priority||(pr&&['High','Urgent'].indexOf(pr.priority)>=0?pr.priority:'Normal'),need_by:p.need_by||(pr?pr.target_date:null),notes:p.notes||null,uploaded_by:who,uploaded_email:me(),created_at:new Date().toISOString(),seq:U.reduce((m,x)=>Math.max(m,+x.seq||0),0)+1};
         U.unshift(u); ulog(u,'File uploaded',u.file_name,u.notes); }
       var k=J.filter(x=>x.upload_id===u.id).length, out=[];
       p.rows.forEach(function(r){ if(!r.material) throw 'Choose the material for every plate.'; if(!(+r.thickness>0)) throw 'Choose the thickness for every plate.'; k++;
@@ -158,6 +158,12 @@
       J.filter(x=>x.upload_id===u.id&&x.status!=='Done').forEach(function(j){ j.priority=u.priority; j.need_by=u.need_by; }); ulog(u,'Changed'); save(); return {data:u,error:null}; }
     if(n==='cnc_upload_delete'){ need(['designer','programmer']); var js=J.filter(x=>x.upload_id===a.p_upload); if(role!=='admin'&&js.some(x=>x.status==='Done'||x.status==='Cutting')) throw 'Some plates of this file are already cut. Only the admin can delete it.';
       st.t.cnc_uploads=U.filter(x=>x.id!==a.p_upload); st.t.cnc_jobs=J.filter(x=>x.upload_id!==a.p_upload); save(); return {data:null,error:null}; }
+    if(n==='cnc_queue_order'){ need(['designer','programmer']); a.p_ids.forEach(function(id,i){ var u=U.find(x=>x.id===id); if(u) u.seq=i+1; }); T('cnc_events').push({id:++st.seq.ev,at:new Date().toISOString(),by_name:who,action:'Queue order changed'}); save(); return {data:a.p_ids.length,error:null}; }
+    if(n==='cnc_upload_status'){ need(['operator','programmer']); var u=U.find(x=>x.id===a.p_upload), c=0, js=J.filter(x=>x.upload_id===u.id);
+      if(a.p_status==='Cutting'){ js.filter(x=>x.status==='Waiting').forEach(function(j){ j.status='Cutting'; j.started_at=new Date().toISOString(); j.started_by=who; log(j,'Cutting started',j.design_file); c++; }); if(!c) throw 'Nothing left to cut in '+u.upload_no+'.'; }
+      else if(a.p_status==='Done'){ js.filter(x=>x.status==='Waiting'||x.status==='Cutting').forEach(function(j){ var m=j.started_at?Math.round((Date.now()-Date.parse(j.started_at))/60000):(j.est_min||0); j.status='Done'; j.done_at=new Date().toISOString(); j.done_by=who; j.started_by=j.started_by||who; j.actual_min=(j.actual_min||0)+m; j.qty_done=j.qty; log(j,'Cut done',j.design_file,j.qty+' ok, 0 scrap, '+m+' min'); c++; }); if(!c) throw 'Nothing left to cut in '+u.upload_no+'.'; }
+      else { if(js.some(x=>x.status==='Done')&&!String(a.p_note||'').trim()) throw 'Write why it must be cut again.'; js.filter(x=>x.status==='Cutting'||x.status==='Done').forEach(function(j){ if(j.status==='Done') j.recuts++; j.status='Waiting'; j.started_at=null; j.done_at=null; log(j,a.p_note?'To cut again':'Start cancelled',j.design_file,a.p_note); c++; }); }
+      save(); return {data:c,error:null}; }
     if(n==='cnc_log_download'){ var u=U.find(x=>x.id===a.p_upload); if(u) ulog(u,'Downloaded',u.file_name,null,a.p_job); save(); return {data:null,error:null}; }
     if(n==='cnc_plan'){ need(['programmer']); a.p_items.forEach(function(x){ var j=J.find(y=>y.id===x.id); if(!j||j.status!=='Waiting') return; var mc=x.machine||null; if(j.machine!==mc){ j.machine=mc; log(j,'Planned',null,mc?'on '+mc:'removed'); } j.seq=x.seq===''?null:x.seq; j.plan_date=x.plan_date||null; }); save(); return {data:a.p_items.length,error:null}; }
     if(n==='cnc_add_std'){ need(['programmer']); var s=T('cnc_std').find(x=>x.id===a.p_std); var q=a.p_qty||s.qty;
