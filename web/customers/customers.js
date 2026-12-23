@@ -50,6 +50,12 @@
       addItem(kind, n).then(function () { prev = n; fill(n); M.toast(n + " added to the list."); }).catch(function (e) { sel.value = prev; M.toast(M.msg(e), true); });
     });
   }
+  // cities added by hand (not in the built-in list), saved as "State|City"
+  function extraCities(st) {
+    var out = C.lists.filter(function (x) { return x.kind === "city" && x.active && x.name.indexOf(st + "|") === 0; }).map(function (x) { return x.name.slice(st.length + 1); });
+    C.customers.forEach(function (c) { if (c.state === st && c.city && out.indexOf(c.city) < 0) out.push(c.city); });
+    return out;
+  }
   function addItem(kind, name) {
     var ex = C.lists.filter(function (x) { return x.kind === kind && x.name.toLowerCase() === name.toLowerCase(); })[0];
     var p = ex ? M.update("cust_lists", ex.id, { active: true }) : M.insert("cust_lists", { kind: kind, name: name, sort: 100, created_by: A.me.email });
@@ -119,6 +125,9 @@
   function wireForm(p, r) {
     r = r || {};
     wireSel(p + "segment", "segment", r.segment); wireSel(p + "customer_type", "customer_type", r.customer_type); wireSel(p + "payment_terms", "payment_terms", r.payment_terms);
+    // State -> City dropdowns (same spelling everywhere, for city-wise filters)
+    if (window.MHPlaces) MHPlaces.wire({ state: $(p + "state"), city: $(p + "city"), country: $(p + "country"), extra: extraCities,
+      addCity: function (st, city) { return canAdd() ? addItem("city", st + "|" + city) : null; } });
     var inp = $(p + "prefix"), touched = !!r.id, box = $(p + "sugg");
     var draw = function () {
       if (inp.disabled) { box.innerHTML = ""; return; }
@@ -147,12 +156,13 @@
     if (!o.customer_type) throw new Error("Choose the customer type.");
     if (!o.segment) throw new Error("Choose the segment.");
     if (!o.country) throw new Error("Enter the country.");
-    if (!o.state) throw new Error("Enter the state (needed for zone-wise filters).");
-    if (!o.city) throw new Error("Enter the city (needed for zone-wise filters).");
+    if (!o.state) throw new Error("Choose the state (needed for zone-wise filters).");
+    if (!o.city) throw new Error("Choose the city (needed for zone-wise filters).");
     // same spelling for the filters: "vadodara " -> "Vadodara"
     var tc = function (v) { return v.replace(/\s+/g, " ").replace(/(^|[\s\-\/])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); };
     o.state = tc(o.state); o.city = tc(o.city); o.country = tc(o.country);
-    var known = STATES.filter(function (x) { return x.toLowerCase() === o.state.toLowerCase(); })[0]; if (known) o.state = known;
+    if (window.MHPlaces && /^india$/i.test(o.country)) { o.state = MHPlaces.normState(o.state); o.city = MHPlaces.normCity(o.city, o.state); }
+    else { var known = STATES.filter(function (x) { return x.toLowerCase() === o.state.toLowerCase(); })[0]; if (known) o.state = known; }
     if (o.gst_number) { o.gst_number = o.gst_number.replace(/\s+/g, "").toUpperCase(); if (!/^[0-9A-Z]{15}$/.test(o.gst_number)) throw new Error("GST number should be 15 letters / digits, or leave it empty."); }
     if (o.pan) o.pan = o.pan.replace(/\s+/g, "").toUpperCase();
     if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(o.email)) throw new Error("Check the email address.");

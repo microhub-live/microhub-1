@@ -148,7 +148,7 @@
   var FIELDS = [
     ["company", "Company name"], ["contact_name", "Person name"], ["designation", "Designation"],
     ["mobiles", "Mobile number(s)", "list"], ["phones", "Office / landline number(s)", "list"], ["emails", "Email ID(s)", "list"],
-    ["website", "Website"], ["gst", "GST No."], ["address", "Address", "full"], ["city", "City"], ["state", "State"], ["country", "Country"], ["pincode", "Pincode"],
+    ["website", "Website"], ["gst", "GST No."], ["address", "Address", "full"], ["country", "Country"], ["state", "State"], ["city", "City"], ["pincode", "Pincode"],
     ["products", "Business / products", "full"], ["event", "Where we met (event / visit)"], ["lead_status", "Lead status", "status"], ["notes", "Notes", "full"]];
   function leadFormHtml(c) {
     return '<div class="fg2">' + FIELDS.map(function (f) {
@@ -159,6 +159,13 @@
           (f[2] === "list" ? ' placeholder="separate more than one with a comma"' : "") + (f[0] === "emails" ? ' inputmode="email"' : /mobiles|phones/.test(f[0]) ? ' inputmode="tel"' : "") + ">";
       return '<div class="' + (f[2] === "full" ? "full" : "") + '"><label for="' + id + '">' + esc(f[1]) + "</label>" + inp + "</div>";
     }).join("") + "</div>";
+  }
+  // State -> City dropdowns (India); a scanned "Baroda" shows as Vadodara, Gujarat
+  function placeWire(root) {
+    if (!root || !window.MHPlaces) return;
+    var q = function (k) { return root.querySelector("#lf-" + k); };
+    var co = q("country"); if (co && !co.value.trim()) co.value = "India";
+    MHPlaces.wire({ state: q("state"), city: q("city"), country: co });
   }
   function readLeadForm(root) {
     var o = {};
@@ -244,6 +251,7 @@
         '<div class="err" id="sc-err"></div><div class="foot" style="display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:12px">' +
         '<button class="btn" id="sc-discard">Discard</button>' + (st.front ? '<button class="btn" id="sc-again">Scan again</button>' : "") +
         '<button class="btn pri bigbtn" id="sc-save">✔ Approve &amp; save lead</button></div></div>';
+      placeWire($("sc-form"));
       var dupCheck = function () {
         var o; try { o = readLeadForm($("sc-form")); } catch (e) { $("sc-dup").innerHTML = ""; return; }
         var d = duplicates(o);
@@ -350,6 +358,7 @@
     M.openModal("<h2>" + (r ? "Edit lead " + esc(r.lead_no) : "Add lead") + '</h2><div id="le-form">' + leadFormHtml(r || { lead_status: "New" }) + '</div><div id="le-dup"></div>' +
       '<div class="err" id="mh-merr"></div><div class="foot"><button class="btn" id="mh-cancel">Cancel</button><button class="btn pri" id="mh-ok">Save</button></div>', { wide: true });
     $("mh-cancel").onclick = M.closeModal;
+    placeWire($("le-form"));
     $("mh-ok").onclick = function () {
       var b = this, o;
       try { o = readLeadForm($("le-form")); } catch (e) { $("mh-merr").textContent = M.msg(e); return; }

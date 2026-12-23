@@ -88,10 +88,18 @@
     if (!/^[A-Z]{2,4}$/.test(pf)) throw new Error("The prefix must be 2 to 4 letters (A–Z).");
     if (customers.some(function (c) { return c.prefix === pf; })) throw new Error("Prefix " + pf + " is already used.");
     var tc = function (v) { return String(v || "").trim().replace(/\s+/g, " ").replace(/(^|[\s\-\/])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); };
-    var city = tc(window.prompt("City of " + name + ":") || "");
-    if (!city) throw new Error("City is needed to add the customer.");
-    var state = tc(window.prompt("State of " + name + " (e.g. Gujarat):") || "");
-    if (!state) throw new Error("State is needed to add the customer.");
+    var city, state;
+    if (window.MHPlaces) {
+      var cityOf = function (st) { var o = []; customers.forEach(function (c) { if (c.state === st && c.city && o.indexOf(c.city) < 0) o.push(c.city); }); return o; };
+      var pl = await MHPlaces.ask({ title: "Location of " + name, extra: cityOf });
+      if (!pl) return null;
+      state = pl.state; city = pl.city;
+    } else {
+      city = tc(window.prompt("City of " + name + ":") || "");
+      if (!city) throw new Error("City is needed to add the customer.");
+      state = tc(window.prompt("State of " + name + " (e.g. Gujarat):") || "");
+      if (!state) throw new Error("State is needed to add the customer.");
+    }
     await M.insert("customers", { company_name: name, prefix: pf, status: "Prospect", country: "India", city: city, state: state, created_by: A.me.email });
     await loadCustomers();
     M.toast(pf + " – " + name + " added. Fill segment, type and address later in Customer Master.");
@@ -311,7 +319,7 @@
       { key: "phone", label: "Contact number", type: "tel", required: true },
       { key: "email", label: "Email", type: "email", required: true },
       { key: "country", label: "Country", type: "select", blank: "Select…", options: function () { return listOptions("country", ""); }, required: true },
-      { key: "city", label: "City" },
+      { key: "city", label: "City", placeholder: "comes from the customer – or pick from the list" },
       { key: "sales_person", label: "Sales person (inquiry came through)", type: "select", blank: "Select…", options: function () { return listOptions("sales", ""); }, required: true },
       { key: "source", label: "Lead came from", type: "select", options: function () { return listOptions("source", ""); }, blank: "Select…", required: true },
       { key: "handled_by", label: "Inquiry handling engineer", type: "select", blank: "Select…", options: function () { return peopleOptions(""); }, required: true },
@@ -1577,10 +1585,11 @@
           if ($("crm-addupd")) $("crm-addupd").onclick = function () { updateModal(l, function () { ctxReload(); }); };
         },
         save: function (o, r) {
+          if (o.city && window.MHPlaces) o.city = MHPlaces.normCity(o.city); // "Banglore" -> "Bengaluru"
           var ph = editPh; editPh = null;
           return (ph ? ph.save() : Promise.resolve(r ? r.photos || [] : [])).then(function (ps) { o.photos = ps; return r ? M.update("crm_leads", r.id, o) : M.insert("crm_leads", o); });
         },
-        afterForm: function (r) { editPh = photoPicker("cf-", r ? r.photos : []); wireLists("cf-", r); wireProductSelect("cf-", r ? r.product_id : null); wireProductPick("cf-"); },
+        afterForm: function (r) { cityList("cf-city"); editPh = photoPicker("cf-", r ? r.photos : []); wireLists("cf-", r); wireProductSelect("cf-", r ? r.product_id : null); wireProductPick("cf-"); },
         toolbar: canEditPeople() ? function (tb) { tb.innerHTML = '<button class="btn" id="ld-people">✎ Edit dropdown lists</button> '; $("ld-people").onclick = function () { peopleModal(); }; } : null,
         extraActions: function (l) { return (canLeads() ? M.actBtn("upd", "+ Update") : "") + (poGot(l) ? M.actBtn("quote", "📄 Quotation ✔ PO", "qpo") : quoteSent(l) ? M.actBtn("quote", "📄 Quotation ✔", "qsent") : M.actBtn("quote", "📄 Quotation", "qpend")); },
         on: { upd: function (l) { updateModal(l, function () { ctxReload(); }); }, quote: function (l) { quoteList(l); } }
@@ -1588,6 +1597,15 @@
     });
   }
   var ctxReload = function () {}, editPh = null;
+  // city input with the list of Indian cities (and the customers' cities), so the spelling stays the same
+  function cityList(id) {
+    var inp = $(id); if (!inp || !window.MHPlaces) return;
+    var dl = document.getElementById("dl-cities");
+    if (!dl) { dl = document.createElement("datalist"); dl.id = "dl-cities"; document.body.appendChild(dl); }
+    var all = MHPlaces.allCities(); customers.forEach(function (c) { if (c.city && all.indexOf(c.city) < 0) all.push(c.city); });
+    dl.innerHTML = all.sort().map(function (c) { return '<option value="' + esc(c) + '">'; }).join("");
+    inp.setAttribute("list", "dl-cities"); inp.autocomplete = "off";
+  }
 
   function productsTab(el) {
     var can = A.canWrite() && A.hasTab("products");
@@ -1691,6 +1709,11 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R10.1", date: "2026-12-23", items: [
+      "State → City dropdowns: pick the state (e.g. Gujarat) and the city list shows that state's cities – no typing, same spelling everywhere for city-wise filters",
+      "Built-in list of all Indian states / UTs and their cities (district HQs and industrial towns such as Savli, Waghodia, Halol, Sanand, Vapi, Ankleshwar); ＋ Other city adds a missing one",
+      "Used in Customer Master, ＋ Add new customer (in the lead form) and Card Scanner; the lead City field suggests from the same list",
+      "Common wrong spellings are corrected on save (Banglore → Bengaluru, Hyderbad → Hyderabad, Baroda → Vadodara)"] },
     { v: "R10.0", date: "2026-12-22", items: [
       "Quotation number series starts at SQ/562/26-27 (SQ/ + 3 digits + /financial year); the start number can be changed by the admin in Project Management → Settings",
       "Quotation PDF: Quot. No., Date and GSTIN one size bigger and bold; customer company name (M/s) one size bigger and bold"] },
