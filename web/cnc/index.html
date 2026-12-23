@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CNC Machine Planning - Microhub</title>
+<link rel="stylesheet" href="/shared/app.css">
+<style>
+  .cn-flow { display:grid; grid-template-columns:repeat(6, 1fr); gap:8px; margin-bottom:14px; }
+  .cn-flow button { border:1px solid var(--line); background:var(--card); border-radius:12px; padding:10px 8px; text-align:left; box-shadow:var(--shadow); }
+  .cn-flow button:hover { background:var(--hover); }
+  .cn-flow .n { font-size:24px; font-weight:800; line-height:1.1; }
+  .cn-flow .l { font-weight:600; font-size:13px; }
+  .cn-flow .s { color:var(--mute); font-size:12px; }
+  .cn-flow .arrow { color:var(--mute); font-size:11px; }
+  .st-Design { border-left:5px solid #94a3b8 !important; } .st-Released { border-left:5px solid var(--warn) !important; } .st-Programmed { border-left:5px solid var(--info) !important; }
+  .st-Cutting { border-left:5px solid var(--ok) !important; } .st-Done { border-left:5px solid #22c55e !important; } .st-Hold { border-left:5px solid var(--bad) !important; } .st-Late { border-left:5px solid var(--bad) !important; }
+  .cn-machines { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:12px; margin-bottom:14px; }
+  .cn-mc { border:1px solid var(--line); border-radius:12px; background:var(--card); padding:14px; box-shadow:var(--shadow); }
+  .cn-mc h3 { margin:0 0 6px; display:flex; justify-content:space-between; align-items:center; gap:8px; }
+  .cn-mc .now { background:var(--okbg); border-radius:8px; padding:8px 10px; margin:6px 0; }
+  .cn-mc .idle { background:var(--warnbg); border-radius:8px; padding:8px 10px; margin:6px 0; }
+  .loadbar { height:10px; background:var(--hover); border-radius:6px; overflow:hidden; margin:4px 0 2px; }
+  .loadbar > span { display:block; height:100%; background:var(--brand); }
+  .loadbar > span.over { background:var(--bad); }
+  .sheet { display:inline-block; border:1px solid var(--line); border-radius:6px; padding:1px 7px; font-weight:600; background:var(--head); white-space:nowrap; }
+  .jobno { font-weight:700; cursor:pointer; color:var(--brand); white-space:nowrap; }
+  .chips { display:flex; flex-wrap:wrap; gap:4px; }
+  .chips span { border-radius:999px; padding:1px 8px; font-size:12px; border:1px solid var(--line); background:var(--hover); white-space:nowrap; }
+  .chips span.c-Design { background:#eef2f7; } .chips span.c-Released { background:var(--warnbg); } .chips span.c-Programmed { background:var(--infobg); }
+  .chips span.c-Cutting, .chips span.c-Done { background:var(--okbg); } .chips span.c-Hold { background:var(--badbg); }
+  .late { color:var(--bad); font-weight:600; }
+  .plan-cols { display:grid; grid-template-columns:repeat(auto-fit, minmax(320px, 1fr)); gap:12px; }
+  .qcol { border:1px solid var(--line); border-radius:12px; background:var(--card); padding:12px; }
+  .qcol h3 { margin:0 0 4px; }
+  .qitem { border:1px solid var(--line); border-radius:10px; padding:8px 10px; margin:6px 0; background:var(--card); display:flex; gap:8px; align-items:flex-start; }
+  .qitem .main { flex:1; min-width:0; }
+  .qitem .ops { display:flex; flex-direction:column; gap:3px; }
+  .qitem .ops .btn { padding:1px 7px; }
+  .qday { font-size:12px; font-weight:700; color:var(--mute); margin:10px 0 2px; text-transform:uppercase; letter-spacing:.04em; }
+  .qchange { font-size:12px; color:var(--warn); margin:2px 0 2px 4px; }
+  .cut-big { border:2px solid var(--line); border-radius:14px; padding:16px; background:var(--card); margin-bottom:12px; }
+  .cut-big.now { border-color:var(--ok); background:var(--okbg); }
+  .cut-big .t1 { font-size:22px; font-weight:800; }
+  .cut-big .file { font-family:ui-monospace,Consolas,monospace; font-size:18px; font-weight:700; background:var(--head); border:1px dashed var(--brand); border-radius:8px; padding:8px 10px; margin:8px 0; word-break:break-all; }
+  .cut-big .bigbtns { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; }
+  .cut-big .bigbtns .btn { font-size:17px; padding:12px 22px; }
+  .warnbox { background:var(--warnbg); border:1px solid var(--warn); border-radius:8px; padding:8px 10px; margin:8px 0; font-weight:600; }
+  .badbox { background:var(--badbg); border:1px solid var(--bad); border-radius:8px; padding:8px 10px; margin:8px 0; }
+  .mcpick { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+  .mcpick button { font-size:16px; padding:10px 20px; border-radius:10px; border:2px solid var(--line); background:var(--card); font-weight:700; }
+  .mcpick button.on { border-color:var(--brand); background:var(--brand); color:#fff; }
+  .rows-t { width:100%; border-collapse:collapse; }
+  .rows-t th { text-align:left; font-size:12px; color:var(--mute); padding:4px; }
+  .rows-t td { padding:3px; }
+  .rows-t input, .rows-t select { width:100%; }
+  .rows-t td.x { width:30px; }
+  .hist { border-left:3px solid var(--line); margin:6px 0 0 6px; padding-left:12px; }
+  .hist .ev { margin:0 0 9px; }
+  .hist .ev .h { font-size:12px; color:var(--mute); }
+  .hist .ev.prob .a { color:var(--bad); font-weight:700; }
+  .files { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:10px 0; }
+  .files > div { border:1px solid var(--line); border-radius:10px; padding:8px 10px; }
+  .files .fn { font-family:ui-monospace,Consolas,monospace; font-weight:700; word-break:break-all; }
+  .blame label { display:inline-flex; gap:5px; align-items:center; border:1px solid var(--line); border-radius:8px; padding:6px 9px; margin:3px 4px 3px 0; cursor:pointer; }
+  .blame label:has(input:checked) { border-color:var(--brand); background:var(--hover); }
+  .filters { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:8px; }
+  .filters select, .filters input { max-width:170px; }
+  .bulkbar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; background:var(--infobg); border-radius:8px; padding:6px 10px; margin-bottom:8px; }
+  td.ck, th.ck { width:28px; }
+  .why { font-size:12px; color:var(--mute); }
+  .tip-line { background:var(--infobg); border-radius:8px; padding:8px 12px; margin-bottom:12px; font-size:13px; }
+  @media (max-width:900px) { .cn-flow { grid-template-columns:repeat(3, 1fr); } .files { grid-template-columns:1fr; } }
+  @media (max-width:520px) { .cn-flow { grid-template-columns:repeat(2, 1fr); } .cut-big .t1 { font-size:19px; } }
+</style>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+<script src="/shared/app.js"></script>
+</head>
+<body>
+<script src="cnc.js"></script>
+</body>
+</html>
