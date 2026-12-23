@@ -4,9 +4,15 @@
 (function () {
   "use strict";
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var C = { jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [] };
+  var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.2", date: "2026-12-24", items: [
+      "Each strip has two big boxes: Programming (top) and Cutting (below) – dark orange while pending, green when done; small text “If … is done, click here”; no “done” words",
+      "Dashboard: pie charts of what is to be cut by sheet (material + thickness) and by thickness; stock column in the sheet table",
+      "Sheet Stock (small tab): sheet types with material, thickness and sheet size (＋ add new sheet type), sheets in stock, ＋ In / − Out / Count, min level",
+      "Stock vs pending cutting: needed sheets for the files in the queue, what remains after cutting, and Short / Low / OK",
+      "When cutting is done, the area of the plates (size × qty) is taken out of the matching sheet stock automatically (history kept)"] },
     { v: "R1.1", date: "2026-12-24", items: [
       "No Start button: each strip shows Program (done / pending) and Cutting (pending); the operator only presses ✔ Cutting done, confirms, and the strip moves down to Recently cut",
       "Tabs in this order: Dashboard, Cutting Queue, Upload File",
@@ -77,8 +83,8 @@
     return Promise.all([
       M.all("cnc_jobs", { order: "created_at" }), M.all("cnc_machines", { order: "sort" }), M.all("cnc_lists", { order: "sort" }),
       M.all("cnc_std", { order: "name" }), M.sb.from("cnc_settings").select("*").eq("id", 1).maybeSingle().then(function (r) { return r.data || {}; }),
-      rpc("cnc_projects").catch(function () { return []; }), M.all("cnc_uploads", { order: "created_at", asc: false })
-    ]).then(function (r) { C.jobs = r[0]; C.machines = r[1]; C.lists = r[2]; C.std = r[3]; C.settings = r[4]; C.projects = r[5] || []; C.uploads = r[6]; return C; });
+      rpc("cnc_projects").catch(function () { return []; }), M.all("cnc_uploads", { order: "created_at", asc: false }), M.all("cnc_sheets", { order: "material" }).catch(function () { return []; })
+    ]).then(function (r) { C.sheets = r[7] || []; C.jobs = r[0]; C.machines = r[1]; C.lists = r[2]; C.std = r[3]; C.settings = r[4]; C.projects = r[5] || []; C.uploads = r[6]; return C; });
   }
   function reload() { return loadAll().then(function () { A.show(A.cur, true); }); }
   function done(msgText) { return function () { M.closeModal(); if (msgText) M.toast(msgText); return reload(); }; }
@@ -384,14 +390,14 @@
       var doneList = all.filter(function (x) { return x.i.status === "Done"; }).sort(function (a, b) { return String(b.i.doneAt).localeCompare(String(a.i.doneAt)); }).slice(0, 15);
       var plates = q.reduce(function (a, x) { return a + x.i.open.length; }, 0), time = q.reduce(function (a, x) { return a + x.i.time; }, 0), now = q.filter(function (x) { return x.i.status === "Cutting"; }).length;
       el.innerHTML = '<div class="qhead"><div><h2 style="margin:0">Cutting queue</h2><div class="hint">' + q.length + " file(s) · " + plates + " plate(s) · approx. " + hm(time) +  (function () { var pp = q.filter(function (x) { return !x.u.programmed_at; }).length; return pp ? ' · <span class="late">' + pp + " program(s) pending</span>" : " · all programs done ✔"; })() +
-        "</div><div class=\"hint\">Cut from the top. When a file is cut, press ✔ Cutting done." + (canOrder() ? " Drag a strip (⠿) or use ▲ ▼ to change the order." : "") + "</div></div>" +
+        "</div><div class=\"hint\">Cut from the top. Orange = still to do, green = done. Click Programming / Cutting when it is done." + (canOrder() ? " Drag a strip (⠿) or use ▲ ▼ to change the order." : "") + "</div></div>" +
         (canUpload() ? '<button class="btn pri bigbtn" id="q-up">⬆ Upload File</button>' : "") + "</div>" +
         '<div id="q-list" class="qlist">' + (q.length ? q.map(function (x, n) { return stripHtml(x.u, x.i, n + 1, n, q.length); }).join("") : '<div class="card nodata">Nothing to cut. ' + (canUpload() ? "Upload a file to add it here." : "") + "</div>") + "</div>" +
         (doneList.length ? '<h3 style="margin:22px 0 6px">Recently cut</h3><div class="qlist done">' + doneList.map(function (x) { return stripHtml(x.u, x.i, "✔", -1, 0); }).join("") + "</div>" : "");
       if ($("q-up")) $("q-up").onclick = function () { A.go("upload"); };
       var list = $("q-list");
       el.onclick = function (e) {
-        var b = e.target.closest("button[data-q]");
+        var b = e.target.closest("button[data-q]"); if (b && !b.dataset.q) return;
         if (!b) { var s = e.target.closest(".strip"); if (s && !e.target.closest("button, a, select, .plates")) s.classList.toggle("open"); return; }
         var u = upById(b.closest(".strip").dataset.id), a = b.dataset.q;
         if (a === "up" || a === "dn") { var ids = Array.prototype.map.call(list.querySelectorAll(".strip"), function (x) { return x.dataset.id; }), i = ids.indexOf(u.id), t = a === "up" ? i - 1 : i + 1; if (t < 0 || t >= ids.length) return; ids.splice(t, 0, ids.splice(i, 1)[0]); return saveOrder(ids); }
@@ -417,8 +423,7 @@
     var ops = "";
     if (isDone) ops = (canCut() ? '<button class="btn" data-q="again">↺ Cut again</button>' : "");
 
-    if (!isDone && is("programmer") && !u.programmed_at) ops += '<button class="btn pg" data-q="prog" title="Program for this file is ready">⚙ Program done</button>';
-    if (!isDone && canCut()) ops += '<button class="btn pri" data-q="done">✔ Cutting done</button>';
+
     return '<div class="strip st-' + (i.late ? "Late" : i.status) + " pr-" + pr + '" data-id="' + esc(u.id) + '"' + (canOrder() && !isDone ? ' draggable="true"' : "") + ">" +
       '<div class="sl">' + (canOrder() && !isDone ? '<span class="grip" title="Drag to move">⠿</span>' : "") + '<span class="sno">' + no + "</span></div>" +
       '<div class="sm1"><div class="sp">' + esc(u.project_code) + (u.project_title ? ' <span class="stt">' + esc(u.project_title) + "</span>" : "") + "</div>" +
@@ -427,15 +432,23 @@
       '<div class="sf"><div class="lb">Designer</div><div>' + esc(u.uploaded_by || "-") + "</div></div>" +
       '<div class="sf"><div class="lb">Need by</div><div class="' + (i.late ? "late" : "") + '">' + (u.need_by ? esc(M.fmtDate(u.need_by)) + (i.late ? " ⚠" : "") : "-") + "</div></div>" +
       '<div class="sf"><div class="lb">Priority</div>' + (canOrder() && !isDone ? '<select data-prio class="prio-' + pr + '">' + PRIO.map(function (p) { return "<option" + (p === pr ? " selected" : "") + ">" + p + "</option>"; }).join("") + "</select>" : '<div class="prio-' + pr + '">' + esc(pr) + "</div>") + "</div>" +
-      '<div class="sf spg">' + progHtml(u, i) + "</div>" +
-      '<div class="sf sst"><div class="lb">Cutting</div>' + (isDone ? '<div class="pg-ok">✔ Done</div><div class="why">' + esc((i.jobs[0] && i.jobs[0].done_by) || "") + " · " + esc(M.fmtDateTime(i.doneAt)) + "</div>"
-        : i.status === "Hold" ? '<div class="late">On hold</div>' : '<div class="pg-wait">⏳ Pending</div>' + (c ? '<div class="why">started ' + esc(M.fmtDateTime(c.started_at)) + "</div>" : "")) + "</div>" +
+      tilesHtml(u, i, isDone) +
       '<div class="sops">' + dlBtn(u, null, false) + ops + '<button class="btn sm" data-q="more" title="Plates, file, priority, delete">⋯</button>' +
         (canOrder() && !isDone ? '<span class="updn"><button class="btn sm" data-q="up" title="Up"' + (idx > 0 ? "" : " disabled") + '>▲</button><button class="btn sm" data-q="dn" title="Down"' + (idx < n - 1 ? "" : " disabled") + ">▼</button></span>" : "") + "</div>" +
       '<div class="plates">' + i.jobs.map(function (j) { return '<div class="pl">' + jobLink(j) + " " + esc(j.part_name) + " · " + sheetHtml(j) + " · " + esc(size(j)) + " · qty " + esc(j.qty) + " · " + hm(j.est_min) + " " + stPill(j.status) + "</div>"; }).join("") + "</div>" +
       "</div>";
   }
   function ago(from, to) { var m = Math.max(0, Math.round(((to ? Date.parse(to) : Date.now()) - Date.parse(from)) / 60000)); return m < 60 ? m + " min" : m < 1440 ? M.r2(m / 60).toFixed(1).replace(/\.0$/, "") + " h" : M.r2(m / 1440).toFixed(1).replace(/\.0$/, "") + " days"; }
+  // two big boxes: Programming (top) and Cutting (below); orange = still to do, green = done
+  function tilesHtml(u, i, isDone) {
+    var pOk = !!u.programmed_at, cOk = isDone, canP = is("programmer") && !pOk && !isDone, canC = canCut() && !cOk;
+    var pt = pOk ? "Programming: " + (u.programmed_by || "") + " · " + M.fmtDateTime(u.programmed_at) : "Programming pending – waiting " + ago(u.created_at);
+    var ct = cOk ? "Cutting: " + ((i.jobs[0] && i.jobs[0].done_by) || "") + " · " + M.fmtDateTime(i.doneAt) : "Cutting pending";
+    return '<div class="tiles">' + (canP ? '<div class="th">If programming is done, click here</div>' : "") +
+      '<button class="tile ' + (pOk ? "ok" : "todo") + '" data-q="' + (canP ? "prog" : "") + '" title="' + esc(pt) + '">Programming</button>' +
+      (canC ? '<div class="th">If cutting is done, click here</div>' : "") +
+      '<button class="tile ' + (cOk ? "ok" : "todo") + '" data-q="' + (canC ? "done" : "") + '" title="' + esc(ct) + '">Cutting</button></div>';
+  }
   function progHtml(u, i) {
     if (u.programmed_at) return '<div class="lb">Program</div><div class="pg-ok">✔ Done</div><div class="why">' + esc(u.programmed_by || "") + " · " + esc(M.fmtDateTime(u.programmed_at)) + "<br>" + ago(u.created_at, u.programmed_at) + " after upload</div>";
     if (i.status === "Done") return '<div class="lb">Program</div><div class="why">not marked</div>';
@@ -492,7 +505,7 @@
         '<div class="hours" id="d-h"></div>' +
         '<div id="d-k" style="margin:12px 0"></div>' +
         '<div class="card"><h3>What to cut – by sheet (material + thickness)</h3><p class="hint">Plates, quantity, sheet area (size × qty) and approx. hours. Click a row to filter.</p><div id="d-sheet"></div></div>' +
-        '<div class="grid" style="margin-top:12px"><div class="card"><h3>By material (m²)</h3><div id="d-mat"></div></div><div class="card"><h3>By thickness (m²)</h3><div id="d-th"></div></div></div>' +
+        '<div class="grid" style="margin-top:12px"><div class="card"><h3>Sheets to cut – material + thickness (m²)</h3><div id="d-pie1"></div></div><div class="card"><h3>Plates by thickness</h3><div id="d-pie2"></div></div></div>' +
         '<div class="grid" style="margin-top:12px"><div class="card"><h3>By designer (hours)</h3><div id="d-des"></div></div><div class="card"><h3>By project (hours)</h3><div id="d-prj"></div></div></div>' +
         '<div class="card" style="margin-top:12px"><h3>Programming and cutting time per file</h3><p class="hint" id="d-avg"></p><div id="d-pg"></div></div>';
       var pass = function (r, skip) {
@@ -532,14 +545,17 @@
       var sh = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return b.min - a.min; });
       M.table($("d-sheet"), { rows: sh, empty: "Nothing to cut for these filters.", columns: [
         { key: "sheet", label: "Sheet", fmt: function (x) { return '<span class="sheet" style="cursor:pointer" data-sh="' + esc(x.material) + "|" + esc(x.thickness) + '">' + esc(x.sheet) + "</span>"; } },
-        { key: "plates", label: "Plates", num: true }, { key: "qty", label: "Qty", num: true }, { key: "area", label: "Area", num: true, fmt: function (x) { return m2(x.area); } }, { key: "min", label: "Approx. time", num: true, fmt: function (x) { return hm(x.min); } }],
-        foot: function (r) { return ["<b>Total</b>", "<b>" + r.reduce(function (a, x) { return a + x.plates; }, 0) + "</b>", "<b>" + r.reduce(function (a, x) { return a + x.qty; }, 0) + "</b>", "<b>" + m2(r.reduce(function (a, x) { return a + x.area; }, 0)) + "</b>", "<b>" + hm(r.reduce(function (a, x) { return a + x.min; }, 0)) + "</b>"]; } });
+        { key: "plates", label: "Plates", num: true }, { key: "qty", label: "Qty", num: true }, { key: "area", label: "Area", num: true, fmt: function (x) { return m2(x.area); } }, { key: "min", label: "Approx. time", num: true, fmt: function (x) { return hm(x.min); } },
+        { key: "stock", label: "Sheet stock", fmt: function (x) { var st = stockOf(x.material, x.thickness); return st ? esc(M.r2(st.qty)) + " sheets " + stockPill(st) : '<span class="why">not in stock list</span>'; }, sort: function (x) { var st = stockOf(x.material, x.thickness); return st ? st.qty : -1; } }],
+        foot: function (r) { return ["<b>Total</b>", "<b>" + r.reduce(function (a, x) { return a + x.plates; }, 0) + "</b>", "<b>" + r.reduce(function (a, x) { return a + x.qty; }, 0) + "</b>", "<b>" + m2(r.reduce(function (a, x) { return a + x.area; }, 0)) + "</b>", "<b>" + hm(r.reduce(function (a, x) { return a + x.min; }, 0)) + "</b>", ""]; } });
       $("d-sheet").querySelectorAll("[data-sh]").forEach(function (x) { x.onclick = function () { var p2 = x.dataset.sh.split("|"); dashF.material = p2[0]; dashF.thickness = p2[1]; dashTab(el); }; });
       var bars = function (id, key, fn, val, fmt) { M.bars(id, M.groupSum(J, fn, val).map(function (x) { return { label: x.label, value: M.r2(x.value) }; }), { fmt: fmt, onClick: function (l) { dashF[key] = l; dashTab(el); } }); };
       var hv = function (j) { return mins(j) / 60; }, hf = function (v) { return v + " h"; };
       var av = function (j) { return area(j) || 0.0001; };
-      bars("d-mat", "material", function (j) { return j.material; }, av, function (v) { return v >= 0.01 ? v + " m²" : "size not given"; });
-      bars("d-th", "thickness", function (j) { return th(j.thickness) + " mm"; }, av, function (v) { return v >= 0.01 ? v + " m²" : "size not given"; });
+      M.pie("d-pie1", M.groupSum(J.filter(function (j) { return area(j) > 0; }), sheet, area).map(function (x) { return { label: x.label, value: M.r2(x.value) }; }),
+        { donut: true, top: 8, fmt: function (v) { return v + " m²"; }, onClick: function (l) { var t = l.match(/^(.*) (\d+(?:\.\d+)?) mm$/); if (t) { dashF.material = t[1]; dashF.thickness = t[2] + " mm"; dashTab(el); } } });
+      M.pie("d-pie2", M.groupSum(J, function (j) { return th(j.thickness) + " mm"; }, function (j) { return num(j.qty); }),
+        { donut: true, top: 8, fmt: function (v) { return v + " plate" + (v === 1 ? "" : "s"); }, onClick: function (l) { dashF.thickness = l; dashTab(el); } });
       bars("d-des", "designer", function (j) { return j.designer || "-"; }, hv, hf);
       bars("d-prj", "project", function (j) { return j.project_code; }, hv, hf);
       // programming / cutting time per file
@@ -583,11 +599,102 @@
     $("vm-xl").onclick = function () { var rows = []; CHANGELOG.forEach(function (c) { c.items.forEach(function (i, n) { rows.push([n ? "" : c.v, n ? "" : c.date, i]); }); }); M.exportExcel("CNC Cutting Queue revisions", [{ name: "Revisions", header: ["Revision", "Date", "Change"], rows: rows }]); };
   }
 
+
+  /* ======================= Sheet stock ======================= */
+  // pending need per material + thickness (plates not cut yet, size x qty)
+  function needOf(mat, t) {
+    return C.jobs.filter(function (j) { return j.status !== "Done" && j.material.toLowerCase() === String(mat).toLowerCase() && th(j.thickness) === th(String(t).replace(/\s*mm$/, "")); })
+      .reduce(function (a, j) { return a + area(j); }, 0);
+  }
+  function sheetArea(sh) { return num(sh.size_x) * num(sh.size_y) / 1e6; }
+  function sameSheets(mat, t) { return C.sheets.filter(function (x) { return x.active !== false && x.material.toLowerCase() === String(mat).toLowerCase() && th(x.thickness) === th(String(t).replace(/\s*mm$/, "")); }); }
+  function stockRow(sh) {
+    var need = needOf(sh.material, sh.thickness), others = sameSheets(sh.material, sh.thickness);
+    // if the same material + thickness is kept in more than one sheet size, the need is shared by the area in stock
+    var tot = others.reduce(function (a, x) { return a + sheetArea(x) * Math.max(0, num(x.qty)); }, 0);
+    var share = others.length > 1 ? (tot ? need * sheetArea(sh) * Math.max(0, num(sh.qty)) / tot : need / others.length) : need;
+    var needSheets = share / sheetArea(sh), after = num(sh.qty) - needSheets;
+    return { sh: sh, need: share, needSheets: needSheets, after: after, status: after < 0 ? "Short" : after < num(sh.min_qty) ? "Low" : "OK" };
+  }
+  function stockOf(mat, t) {
+    var rows = sameSheets(mat, t); if (!rows.length) return null;
+    var worst = rows.map(stockRow).sort(function (a, b) { return (a.status === "Short" ? 0 : a.status === "Low" ? 1 : 2) - (b.status === "Short" ? 0 : b.status === "Low" ? 1 : 2); })[0];
+    return { qty: rows.reduce(function (a, x) { return a + num(x.qty); }, 0), status: worst.status };
+  }
+  function stockPill(st) { return M.pill(st.status, st.status === "Short" ? "bad" : st.status === "Low" ? "warn" : "ok"); }
+  function stockTab(el) {
+    return loadAll().then(function () {
+      var canS = role() !== "viewer";
+      var rows = C.sheets.filter(function (x) { return x.active !== false; }).map(stockRow);
+      var missing = {};
+      C.jobs.forEach(function (j) { if (j.status !== "Done" && !stockOf(j.material, j.thickness)) { var k = sheet(j); missing[k] = missing[k] || { material: j.material, thickness: th(j.thickness), area: 0 }; missing[k].area += area(j); } });
+      var bad = rows.filter(function (r) { return r.status !== "OK"; }).length;
+      el.innerHTML = '<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><h3 style="margin:0">Sheet stock</h3>' +
+        '<div class="hint">Sheets in the office, what the files in the cutting queue need, and what remains. “Cutting” done takes the plates\' area out automatically.</div></div>' +
+        (canS ? '<button class="btn pri" id="sk-add">＋ Add sheet type</button>' : "") + "</div>" +
+        (bad ? '<div class="warnbox" style="margin-top:10px">' + bad + " sheet type(s) short or low for the cutting queue.</div>" : "") +
+        '<div id="sk-t" style="margin-top:8px"></div>' +
+        (Object.keys(missing).length ? '<h3 style="margin-top:16px">To cut, but not in the stock list</h3><div class="chips">' + Object.keys(missing).map(function (k) {
+          var m = missing[k]; return "<span>" + esc(k) + (m.area ? " · " + m2(m.area) : "") + (canS ? ' <a href="#" data-new="' + esc(m.material) + "|" + esc(m.thickness) + '">＋ add</a>' : "") + "</span>";
+        }).join("") + "</div>" : "") + "</div>";
+      M.table($("sk-t"), { rows: rows, empty: "No sheets yet. Add the sheet types you keep in the office (material, thickness, sheet size) and how many sheets you have.", columns: [
+        { key: "mat", label: "Material", fmt: function (r) { return "<b>" + esc(r.sh.material) + "</b>"; }, sort: function (r) { return r.sh.material; } },
+        { key: "th", label: "Thickness", fmt: function (r) { return esc(th(r.sh.thickness)) + " mm"; }, sort: function (r) { return num(r.sh.thickness); } },
+        { key: "size", label: "Sheet size (mm)", fmt: function (r) { return esc(th(r.sh.size_x)) + " × " + esc(th(r.sh.size_y)); } },
+        { key: "qty", label: "In stock", num: true, fmt: function (r) { return "<b>" + M.r2(r.sh.qty) + '</b> sheets<div class="why">' + m2(num(r.sh.qty) * sheetArea(r.sh)) + "</div>"; }, sort: function (r) { return num(r.sh.qty); } },
+        { key: "need", label: "Needed for the queue", num: true, fmt: function (r) { return M.r2(r.needSheets) + ' sheets<div class="why">' + m2(r.need) + "</div>"; }, sort: function (r) { return r.needSheets; } },
+        { key: "after", label: "After cutting", num: true, fmt: function (r) { return '<b class="' + (r.after < 0 ? "late" : "") + '">' + M.r2(r.after) + "</b> sheets"; }, sort: function (r) { return r.after; } },
+        { key: "min", label: "Min", num: true, fmt: function (r) { return esc(M.r2(r.sh.min_qty)); } },
+        { key: "status", label: "Status", fmt: function (r) { return M.pill(r.status, r.status === "Short" ? "bad" : r.status === "Low" ? "warn" : "ok"); }, sort: function (r) { return r.after - num(r.sh.min_qty); } }],
+        actions: function () { return (canS ? M.actBtn("in", "＋ In", "pri") + M.actBtn("out", "− Out") + M.actBtn("count", "Count") + M.actBtn("edit", "Edit") : "") + M.actBtn("hist", "History"); },
+        on: { "in": function (r) { moveModal(r.sh, "In"); }, out: function (r) { moveModal(r.sh, "Out"); }, count: function (r) { moveModal(r.sh, "Count"); }, edit: function (r) { sheetModal(r.sh); }, hist: function (r) { sheetHistory(r.sh); } } });
+      if ($("sk-add")) $("sk-add").onclick = function () { sheetModal(null); };
+      el.querySelectorAll("[data-new]").forEach(function (a) { a.onclick = function (e) { e.preventDefault(); var p2 = a.dataset.new.split("|"); sheetModal({ material: p2[0], thickness: p2[1] }); }; });
+    });
+  }
+  function sheetModal(sh) {
+    sh = sh || {}; var isNew = !sh.id;
+    M.modalForm("<h2>" + (isNew ? "＋ Add sheet type" : "Edit sheet · " + esc(sh.material) + " " + esc(th(sh.thickness)) + " mm") + "</h2>" +
+      '<div class="fgrid"><div><label for="sh-m">Material <span class="req">*</span></label><select id="sh-m" class="r-mat">' + matOpts(sh.material) + "</select></div>" +
+      '<div><label for="sh-t">Thickness (mm) <span class="req">*</span></label><select id="sh-t" class="r-th">' + thOpts(sh.thickness) + "</select></div>" +
+      '<div><label for="sh-x">Sheet size X (mm) <span class="req">*</span></label><input id="sh-x" type="number" min="1" value="' + esc(sh.size_x || "") + '" placeholder="e.g. 1220"></div>' +
+      '<div><label for="sh-y">Sheet size Y (mm) <span class="req">*</span></label><input id="sh-y" type="number" min="1" value="' + esc(sh.size_y || "") + '" placeholder="e.g. 2440"></div>' +
+      (isNew ? '<div><label for="sh-q">Sheets in stock now</label><input id="sh-q" type="number" min="0" step="0.5" value="0"></div>' : "") +
+      '<div><label for="sh-min">Min sheets (Low below this)</label><input id="sh-min" type="number" min="0" step="0.5" value="' + esc(sh.min_qty == null ? 1 : sh.min_qty) + '"></div></div>' +
+      '<label for="sh-n">Notes (vendor, rack…)</label><input id="sh-n" style="width:100%" value="' + esc(sh.notes || "") + '">' +
+      (!isNew ? '<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="sh-off"> Not used any more (hide)</label>' : ""), "Save", function () {
+        var p = { id: sh.id || "", material: $("sh-m").value, thickness: $("sh-t").value, size_x: $("sh-x").value, size_y: $("sh-y").value, qty: $("sh-q") ? $("sh-q").value : "", min_qty: $("sh-min").value, notes: $("sh-n").value, active: !($("sh-off") && $("sh-off").checked) };
+        if (!p.material || !p.thickness || p.material === "__add__" || p.thickness === "__add__") throw new Error("Choose the material and thickness.");
+        return rpc("cnc_sheet_save", { p: p }).then(done("Saved."));
+      });
+    ["sh-m", "sh-t"].forEach(function (id) { $(id).addEventListener("change", function () { if (this.value === "__add__") addListValue(id === "sh-m" ? "material" : "thickness", this); }); });
+  }
+  function moveModal(sh, kind) {
+    var t = { In: "＋ Sheets received", Out: "− Sheets taken out (other use / damaged)", Count: "Count – sheets actually in the office" }[kind];
+    M.modalForm("<h2>" + esc(t) + '</h2><p class="hint">' + esc(sh.material) + " " + esc(th(sh.thickness)) + " mm · " + esc(th(sh.size_x)) + " × " + esc(th(sh.size_y)) + " mm · now <b>" + esc(M.r2(sh.qty)) + "</b> sheets</p>" +
+      '<div class="fgrid"><div><label for="mv-q">' + (kind === "Count" ? "Sheets counted" : "Sheets") + ' <span class="req">*</span></label><input id="mv-q" type="number" min="0" step="0.5"></div></div>' +
+      '<label for="mv-n">Note</label><input id="mv-n" style="width:100%" placeholder="' + (kind === "In" ? "e.g. bill no. / vendor" : "") + '">', "Save", function () {
+        if ($("mv-q").value === "") throw new Error("Enter the number of sheets.");
+        return rpc("cnc_sheet_move", { p_sheet: sh.id, p_kind: kind, p_qty: +$("mv-q").value, p_note: $("mv-n").value }).then(done("Stock saved."));
+      });
+  }
+  function sheetHistory(sh) {
+    M.openModal("<h2>Stock history · " + esc(sh.material) + " " + esc(th(sh.thickness)) + ' mm</h2><div id="sh-h"><div class="hint">Loading…</div></div><div class="foot"><button class="btn" id="sh-x">Close</button></div>', { wide: true, noFocus: true });
+    $("sh-x").onclick = M.closeModal;
+    M.all("cnc_sheet_moves", { eq: { sheet_id: sh.id }, order: "at", asc: false }).then(function (mv) {
+      M.table($("sh-h"), { rows: mv, empty: "No entries.", columns: [
+        { key: "at", label: "When", fmt: function (m) { return esc(M.fmtDateTime(m.at)); } }, { key: "kind", label: "Entry", fmt: function (m) { return m.kind === "Used" ? "Used for cutting" : esc(m.kind); } },
+        { key: "qty", label: "Sheets", num: true, fmt: function (m) { return (num(m.qty) > 0 ? "+" : "") + M.r2(m.qty); } }, { key: "balance", label: "Balance", num: true, fmt: function (m) { return esc(M.r2(m.balance)); } },
+        { key: "area_m2", label: "m²", num: true, fmt: function (m) { return esc(M.r2(m.area_m2)); } }, { key: "by_name", label: "By" }, { key: "note", label: "Note" }] });
+    }).catch(function (e) { $("sh-h").innerHTML = '<div class="err">' + esc(M.msg(e)) + "</div>"; });
+  }
+
   /* ======================= start ======================= */
   window.__cnc = { C: C };
   A.start({ module: "cnc", title: "CNC Cutting Queue", wide: true, tabs: [
     { key: "dash", label: "Dashboard", render: function (el) { headerBits(); return dashTab(el); } },
     { key: "queue", label: "Cutting Queue", render: function (el) { headerBits(); return queueTab(el); } },
-    { key: "upload", label: "⬆ Upload File", render: function (el) { headerBits(); return uploadTab(el); } }
+    { key: "upload", label: "⬆ Upload File", render: function (el) { headerBits(); return uploadTab(el); } },
+    { key: "stock", label: "📦 Stock", render: function (el) { headerBits(); return stockTab(el); } }
   ] });
 })();
