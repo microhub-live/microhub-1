@@ -152,12 +152,14 @@
         if(!j.design_path) throw 'Choose the file for plate '+k+'.'; J.push(j); log(j,'Plate added',j.design_file); out.push(jn); });
       save(); return {data:{upload_id:u.id,upload_no:u.upload_no,plates:out},error:null}; }
     if(n==='cnc_upload_file'){ need(['designer','programmer']); var u=U.find(x=>x.id===a.p_upload); if(!a.p_file||!a.p_path) throw 'Choose the new file.';
-      var oldp=u.file_path; u.file_name=a.p_file; u.file_path=a.p_path; u.file_size=a.p_size; u.version++; ulog(u,'New file version',u.file_name,a.p_note);
+      var oldp=u.file_path; u.programmed_at=null; u.programmed_by=null; u.file_name=a.p_file; u.file_path=a.p_path; u.file_size=a.p_size; u.version++; ulog(u,'New file version',u.file_name,a.p_note);
       J.filter(x=>x.upload_id===u.id&&x.status!=='Done'&&(!oldp||!x.design_path||x.design_path===oldp)).forEach(function(j){ j.design_file=u.file_name; j.design_path=u.file_path; j.rev=u.version; log(j,'New file version',u.file_name,a.p_note); }); save(); return {data:u,error:null}; }
     if(n==='cnc_upload_set'){ need(['designer','programmer']); var u=U.find(x=>x.id===a.p_upload); if('priority' in a.p) u.priority=a.p.priority; if('need_by' in a.p) u.need_by=a.p.need_by||null;
       J.filter(x=>x.upload_id===u.id&&x.status!=='Done').forEach(function(j){ j.priority=u.priority; j.need_by=u.need_by; }); ulog(u,'Changed'); save(); return {data:u,error:null}; }
     if(n==='cnc_upload_delete'){ need(['designer','programmer']); var js=J.filter(x=>x.upload_id===a.p_upload); if(role!=='admin'&&js.some(x=>x.status==='Done'||x.status==='Cutting')) throw 'Some plates of this file are already cut. Only the admin can delete it.';
       st.t.cnc_uploads=U.filter(x=>x.id!==a.p_upload); st.t.cnc_jobs=J.filter(x=>x.upload_id!==a.p_upload); save(); return {data:null,error:null}; }
+    if(n==='cnc_upload_program'){ need(['programmer']); var u=U.find(x=>x.id===a.p_upload); if(a.p_done!==false){ if(u.programmed_at) throw 'The program of '+u.upload_no+' is already marked done.'; u.programmed_at=new Date().toISOString(); u.programmed_by=who; } else { u.programmed_at=null; u.programmed_by=null; }
+      ulog(u,a.p_done!==false?'Programming done':'Programming mark removed',u.file_name); save(); return {data:u,error:null}; }
     if(n==='cnc_queue_order'){ need(['designer','programmer']); a.p_ids.forEach(function(id,i){ var u=U.find(x=>x.id===id); if(u) u.seq=i+1; }); T('cnc_events').push({id:++st.seq.ev,at:new Date().toISOString(),by_name:who,action:'Queue order changed'}); save(); return {data:a.p_ids.length,error:null}; }
     if(n==='cnc_upload_status'){ need(['operator','programmer']); var u=U.find(x=>x.id===a.p_upload), c=0, js=J.filter(x=>x.upload_id===u.id);
       if(a.p_status==='Cutting'){ js.filter(x=>x.status==='Waiting').forEach(function(j){ j.status='Cutting'; j.started_at=new Date().toISOString(); j.started_by=who; log(j,'Cutting started',j.design_file); c++; }); if(!c) throw 'Nothing left to cut in '+u.upload_no+'.'; }
