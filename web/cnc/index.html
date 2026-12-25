@@ -172,6 +172,22 @@
   .btn.oldf{color:#64748b;background:#f1f5f9;border-color:#cbd5e1}
   .dfr{display:inline-flex;align-items:center;gap:4px;font-size:13px;color:#475569}
   .dfr input{padding:4px 6px}
+  /* R1.8 per-plate check points */
+  .rows-t tr.ckrow td{padding-top:0;border-top:0}
+  .rows-t tr.ckrow .chk-ed{margin:0 0 6px}
+  .ck-lb{font-size:12px;font-weight:600;color:#166534;margin:2px 0 4px}
+  .chk-none{display:inline-flex;align-items:center;gap:5px;font-size:13px;color:#475569;padding:0 6px;white-space:nowrap}
+  .chk-ed.none{background:#f1f5f9;border-style:solid}
+  .chk-ed.none .chk-sel,.chk-ed.none .chk-txt,.chk-ed.none .chk-btn{opacity:.45}
+  .chk-ed.has{border-color:#86efac;background:#f0fdf4}
+  .chk-chips:empty{display:none}
+  .rw-ck{margin:-2px 0 6px 36px}
+  .ckp{margin:10px 0}
+  .ckp-h{display:flex;align-items:center;gap:8px;margin-bottom:4px}
+  .cd-pl{display:flex;flex-direction:column;gap:4px;padding:4px 0;border-bottom:1px dashed #bbf7d0}
+  .cd-pl:last-child{border-bottom:0}
+  .cd-pl label{padding-left:14px}
+  .pl .chk-line span{font-size:11px;padding:1px 6px}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 <script src="/shared/app.js"></script>

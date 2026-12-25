@@ -13,16 +13,20 @@ def as_role(pg, r, n, tabkey=None):
     pg.evaluate("([r,n])=>{sessionStorage.setItem('__r',r);sessionStorage.setItem('__n',n);}", [r,n])
     pg.goto(BASE+"/cnc/"+("#"+tabkey if tabkey else "")); pg.reload(); pg.wait_for_selector("#mh-app:not(.hide)"); pg.wait_for_timeout(500)
 def J(pg): return {j["job_no"]:j for j in db(pg,"cnc_jobs")}
-def fill_row(pg, tb, i, name, mat, th, x="", y="", q="1", m=""):
-    tr=pg.locator(tb+" tr").nth(i)
+def fill_row(pg, tb, i, name, mat, th, x="", y="", q="1", m="", checks=None):
+    tr=pg.locator(tb+" tr:not(.ckrow)").nth(i)
     tr.locator(".r-name").fill(name); tr.locator(".r-mat").select_option(mat); tr.locator(".r-th").select_option(th)
     tr.locator(".r-x").fill(x); tr.locator(".r-y").fill(y); tr.locator(".r-q").fill(q); tr.locator(".r-m").fill(m)
+    ck=pg.locator(tb+" tr.ckrow").nth(i)
+    if checks:
+        for c in checks: ck.locator(".chk-txt").fill(c); ck.locator(".chk-btn").click()
+    else: ck.locator(".chk-no").check()
 def upload(pg, code, rows, fname, need=""):
     tab(pg,"upload"); pg.wait_for_selector("#up-rows")
     pg.select_option("#up-p", code)
     if need: pg.fill("#up-n", need)
     pg.set_input_files("#up-f", files=[dict(DXF, name=fname)])
-    while pg.locator("#up-rows tr").count()<len(rows): pg.click("#up-more")
+    while pg.locator("#up-rows tr:not(.ckrow)").count()<len(rows): pg.click("#up-more")
     for i,r in enumerate(rows): fill_row(pg,"#up-rows",i,*r)
     pg.click("#up-go"); pg.wait_for_timeout(900)
 def order(pg): return pg.eval_on_selector_all("#q-list .strip .sp","e=>e.map(x=>x.textContent.slice(0,6))")
@@ -30,9 +34,9 @@ with sync_playwright() as p:
     b=p.chromium.launch(executable_path="/usr/bin/google-chrome",args=["--no-sandbox"])
     pg,errs=page(b,INIT); pg.goto(BASE+"/cnc/"); pg.wait_for_selector("#mh-app:not(.hide)"); pg.evaluate(SEED,[d(5),d(2),d(8)])
     check("tabs: queue, dashboard, upload", pg.eval_on_selector_all("#mh-tabs .tab","e=>e.map(x=>x.textContent)")==["Dashboard","Cutting Queue","⬆ Upload File","Standard Parts","📦 Stock"])
-    check("revision button", pg.inner_text("#cnc-ver")=="📄 R1.7")
+    check("revision button", pg.inner_text("#cnc-ver")=="📄 R1.8")
     pg.click("#cnc-ver"); pg.wait_for_selector("#vm-xl"); path=dl(pg, pg.locator("#vm-xl"), "/tmp/cnc_rev.xlsx")
-    check("revision file (Excel)", openpyxl.load_workbook(path).active["A2"].value=="R1.7"); pg.click("#vm-x")
+    check("revision file (Excel)", openpyxl.load_workbook(path).active["A2"].value=="R1.8"); pg.click("#vm-x")
     as_role(pg,"designer","Parth","upload")
     opts=pg.eval_on_selector_all("#up-d option","e=>e.map(x=>x.value)")
     check("designer dropdown + add", pg.input_value("#up-d")=="Parth" and "__add__" in opts)

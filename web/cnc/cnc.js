@@ -7,6 +7,10 @@
   var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [], old: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.8", date: "2026-12-25", items: [
+      "Check points per plate: every plate row in Upload File (and Add plates, Edit plate, Rework) has its own check points right below it – choose from the list, ＋ add new, or type",
+      "A plate must have at least one check point, or “No check points” ticked – so it is always clear whether something was asked to check",
+      "Cutting done shows the check points plate by plate; the operator ticks every one before confirming; ☑ Check points in the file view edits them per plate"] },
     { v: "R1.7", date: "2026-12-25", items: [
       "“Cut again” is now 🛠 Rework: write the reason, tick the plate(s) that need rework (1, 2, 3 …) and upload the new file – the new file is compulsory",
       "After a rework the plate goes back to the cutting queue with the new file; the programming must be done again for the new file (interlock), the strip shows which plate is in rework, the reason and the new file",
@@ -153,7 +157,7 @@
       ["Priority", j.priority], ["Need by", j.need_by ? M.fmtDate(j.need_by) + (isLate(j) ? " ⚠ late" : "") : "-"], ["Uploaded by", j.designer || "-"],
       ["Machine", (j.machine || "not planned") + (j.plan_date && j.status === "Waiting" ? " · " + M.fmtDate(j.plan_date) : "")], ["Status", waitingOn(j)],
       ["Rework", j.recuts ? j.recuts + "×" + (j.rework_reason ? " · last: " + j.rework_reason + " (" + (j.rework_by || "") + " · " + M.fmtDateTime(j.rework_at) + ")" : "") : "-"],
-      ["Check points", ((u && u.checkpoints) || []).join(" · ") || "-"], ["Notes", j.notes || ""]];
+      ["Check points", j.checkpoints ? jobChecks(j).join(" · ") || "No check points" : "not set"], ["Notes", j.notes || ""]];
     var b = [];
     if (canUpload() && (j.status === "Waiting" || j.status === "Hold")) b.push(["edit", "✎ Edit plate", ""]);
     if (canUpload() && j.status !== "Done") b.push(["set", "Priority / need by", ""]);
@@ -206,7 +210,7 @@
     M.openModal("<h2>" + esc(u.upload_no) + " · " + esc(u.project_code) + (u.project_title ? " – " + esc(u.project_title) : "") + '</h2><div class="sub">Uploaded by ' + esc(u.uploaded_by || "") + " · " + esc(M.fmtDateTime(u.created_at)) +
       " · " + cut + " of " + js.length + " plates cut" + (u.need_by ? " · need by " + esc(M.fmtDate(u.need_by)) : "") + " " + prPill(u.priority) + (u.programmed_at ? " · program ✔ " + esc(u.programmed_by || "") + " " + esc(M.fmtDateTime(u.programmed_at)) : " · program pending") + "</div>" +
       '<div class="filebox"><div><div class="hint">Cutting file' + (u.file_size ? " · " + esc(fileSize(u.file_size)) : "") + "</div>" + fileLine(u) + "</div>" + dlBtn(u, null, true) + "</div>" +
-      (u.notes ? '<p class="hint">Note: ' + esc(u.notes) + "</p>" : "") + checksLine(u) +
+      (u.notes ? '<p class="hint">Note: ' + esc(u.notes) + "</p>" : "") +
       '<div id="uv-t"></div><div class="foot" style="justify-content:flex-start;flex-wrap:wrap">' +
       (canUpload() ? '<button class="btn" id="uv-new">⬆ Upload corrected file (new version)</button><button class="btn" id="uv-add">＋ Add plates</button><button class="btn" id="uv-set">Priority / need by</button><button class="btn" id="uv-ck">☑ Check points</button>' + (cut ? '<button class="btn" id="uv-rw">🛠 Rework</button>' : "") : "") +
       (is("programmer") && u.programmed_at ? '<button class="btn" id="uv-unprog">Remove “program done” mark</button>' : "") + (canUpload() || role() === "admin" ? '<button class="btn bad" id="uv-del">Delete file + plates</button>' : "") + '<span style="flex:1"></span><button class="btn" id="uv-x">Close</button></div>' +
@@ -214,8 +218,9 @@
     M.table($("uv-t"), { rows: js, columns: [
       { key: "job_no", label: "Plate no.", fmt: jobLink }, { key: "part_name", label: "Plate" }, { key: "sheet", label: "Sheet", fmt: sheetHtml, sort: sheet },
       { key: "size", label: "Approx. size (mm)", fmt: function (j) { return esc(size(j)); } }, { key: "qty", label: "Qty", num: true }, { key: "est_min", label: "Approx. time", num: true, fmt: function (j) { return hm(j.est_min); } },
+      { key: "ck", label: "Check points", fmt: function (j) { return checksLine(j) || '<span class="late">not set</span>'; }, sort: function (j) { return jobChecks(j).length; } },
       { key: "status", label: "Status", fmt: function (j) { return stPill(j.status) + (j.rework_at && j.status !== "Done" ? ' <span class="rwtag">🛠 rework</span>' : "") + '<div class="why">' + esc(j.rework_at && j.status !== "Done" ? j.rework_reason + " · 📄 " + (j.design_file || "") : waitingOn(j)) + "</div>"; } }],
-      foot: function (r) { return ["", "<b>" + r.length + " plates</b>", "", "", "<b>" + r.reduce(function (s, j) { return s + num(j.qty); }, 0) + "</b>", "<b>" + hm(r.reduce(function (s, j) { return s + mins(j); }, 0)) + "</b>", ""]; } });
+      foot: function (r) { return ["", "<b>" + r.length + " plates</b>", "", "", "<b>" + r.reduce(function (s, j) { return s + num(j.qty); }, 0) + "</b>", "<b>" + hm(r.reduce(function (s, j) { return s + mins(j); }, 0)) + "</b>", "", ""]; } });
     $("uv-x").onclick = M.closeModal;
     if ($("uv-new")) $("uv-new").onclick = function () { newVersionModal(u); };
     if ($("uv-add")) $("uv-add").onclick = function () { addRowsModal(u); };
@@ -248,37 +253,56 @@
 
   /* ---------- check points: what the operator checks on the cut parts ---------- */
   // dropdown of saved check points (＋ add new) + a text box; chosen ones are shown as chips with ✕
-  function checksHtml(id, cur) {
-    return '<div class="chk-ed" id="' + id + '"><div class="chk-chips"></div><div class="chk-add"><select class="chk-sel"></select>' +
-      '<input class="chk-txt" placeholder="or type a check point, e.g. all holes Ø3.2 through, no burr on edges"><button type="button" class="btn sm chk-btn">＋ Add</button></div></div>';
+  // one plate: chips + dropdown (saved list, ＋ add new) + text box + "No check points"
+  function checksHtml(cls) {
+    return '<div class="chk-ed' + (cls ? " " + cls : "") + '"><div class="chk-chips"></div><div class="chk-add"><select class="chk-sel"></select>' +
+      '<input class="chk-txt" placeholder="type a check point, e.g. all holes Ø3.2 through"><button type="button" class="btn sm chk-btn">＋ Add</button>' +
+      '<label class="chk-none"><input type="checkbox" class="chk-no"> No check points</label></div></div>';
   }
-  function wireChecks(id, cur) {
-    var box = $(id), sel = box.querySelector(".chk-sel"), txt = box.querySelector(".chk-txt"), chips = box.querySelector(".chk-chips"), val = (cur || []).slice();
+  function wireChecks(box, cur) {
+    if (!box || box._wired) return box; box._wired = true;
+    var sel = box.querySelector(".chk-sel"), txt = box.querySelector(".chk-txt"), chips = box.querySelector(".chk-chips"), no = box.querySelector(".chk-no"), val = (cur || []).slice();
     var opts = function () {
       var all = list("checkpoint").filter(function (x) { return val.indexOf(x) < 0; });
       sel.innerHTML = '<option value="">Choose a check point…</option>' + all.map(function (x) { return '<option value="' + esc(x) + '">' + esc(x) + "</option>"; }).join("") + '<option value="__add__">＋ Add new check point…</option>';
     };
     var draw = function () {
-      chips.innerHTML = val.length ? val.map(function (x, i) { return '<span class="chk-chip">☑ ' + esc(x) + ' <button type="button" data-i="' + i + '" title="Remove">✕</button></span>'; }).join("") : '<span class="why">No check points yet.</span>';
-      opts(); box._val = val;
+      chips.innerHTML = val.map(function (x, i) { return '<span class="chk-chip">☑ ' + esc(x) + ' <button type="button" data-i="' + i + '" title="Remove">✕</button></span>'; }).join("");
+      if (val.length) no.checked = false;
+      box.classList.toggle("none", no.checked); box.classList.toggle("has", !!val.length); opts(); box._val = val;
     };
-    var add = function (x) { x = String(x || "").trim().replace(/\s+/g, " "); if (!x) return; if (!val.some(function (v) { return v.toLowerCase() === x.toLowerCase(); })) val.push(x); draw(); };
-    sel.onchange = function () {
+    var add = function (x) { x = String(x || "").trim().replace(/\\s+/g, " "); if (!x) return; if (!val.some(function (v) { return v.toLowerCase() === x.toLowerCase(); })) val.push(x); draw(); };
+    sel.onchange = function (e) {
+      e.stopPropagation();
       if (sel.value === "__add__") { var n = (window.prompt("New check point (saved in the list for next time):") || "").trim(); if (n) add(n); else sel.value = ""; return; }
       if (sel.value) add(sel.value);
     };
     box.querySelector(".chk-btn").onclick = function () { add(txt.value); txt.value = ""; txt.focus(); };
     txt.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); add(txt.value); txt.value = ""; } };
     chips.onclick = function (e) { var b = e.target.closest("button[data-i]"); if (b) { val.splice(+b.dataset.i, 1); draw(); } };
-    draw();
+    no.onchange = function (e) { e.stopPropagation(); if (no.checked) { val.length = 0; txt.value = ""; } draw(); };
+    if (cur && !cur.length) no.checked = true;   // saved as "no check points"
+    draw(); return box;
   }
-  // the text still typed in the box counts too
-  function checksLine(u) { var c = (u && u.checkpoints) || []; return c.length ? '<div class="chk-line"><b>☑ Check points:</b> ' + c.map(function (x) { return "<span>" + esc(x) + "</span>"; }).join("") + "</div>" : ""; }
-  function readChecks(id) { var box = $(id); if (!box) return []; var v = (box._val || []).slice(), t = box.querySelector(".chk-txt").value.trim(); if (t && v.indexOf(t) < 0) v.push(t); return v; }
+  // [] = "No check points" ticked; null = nothing given (not allowed)
+  function readChecks(box) {
+    if (!box) return null;
+    var v = (box._val || []).slice(), t = box.querySelector(".chk-txt").value.trim();
+    if (t && v.indexOf(t) < 0) v.push(t);
+    if (v.length) return v;
+    return box.querySelector(".chk-no").checked ? [] : null;
+  }
+  function jobChecks(j) { return j.checkpoints || []; }
+  function checksLine(j) { var c = jobChecks(j); return c.length ? ' <span class="chk-line">' + c.map(function (x) { return "<span>☑ " + esc(x) + "</span>"; }).join("") + "</span>" : j.checkpoints ? ' <span class="why">no check points</span>' : ""; }
   function checksModal(u) {
-    M.modalForm("<h2>☑ Check points · " + esc(u.upload_no) + '</h2><p class="hint">What the operator must check on the cut parts. The operator ticks each one when marking Cutting done.</p>' + checksHtml("ck-e"),
-      "Save", function () { return rpc("cnc_upload_checks", { p_upload: u.id, p_checks: readChecks("ck-e") }).then(done("Check points saved.")); }, { wide: true });
-    wireChecks("ck-e", u.checkpoints || []);
+    var js = stripJobs(u);
+    M.modalForm("<h2>☑ Check points · " + esc(u.upload_no) + '</h2><p class="hint">What the operator must check on each cut plate. Write at least one, or tick “No check points”. The operator ticks each one when marking Cutting done.</p>' +
+      js.map(function (j, n) { return '<div class="ckp"><div class="ckp-h"><span class="rw-no">' + (n + 1) + "</span> <b>" + esc(j.part_name) + "</b> · " + sheetHtml(j) + ' <span class="why">' + esc(j.job_no) + "</span></div>" + checksHtml() + "</div>"; }).join(""),
+      "Save", function () {
+        var items = js.map(function (j, n) { var c = readChecks(document.querySelectorAll("#mh-modalbox .chk-ed")[n]); if (c == null) throw new Error("Plate " + (n + 1) + " (" + j.part_name + "): write a check point, or tick “No check points”."); return { id: j.id, checks: c }; });
+        return rpc("cnc_job_checks", { p_items: items }).then(done("Check points saved."));
+      }, { wide: true });
+    document.querySelectorAll("#mh-modalbox .chk-ed").forEach(function (b, n) { wireChecks(b, js[n].checkpoints); });
   }
 
   /* ---------- 🛠 Rework: reason + which plate(s) + new file (compulsory) ---------- */
@@ -291,20 +315,23 @@
       js.map(function (j, n) {
         var ok = j.status === "Done";
         return '<label class="rw-row' + (ok ? "" : " dis") + '"><input type="checkbox" class="rw-c" value="' + esc(j.id) + '"' + (ok ? "" : " disabled") + (j.id === preJob ? " checked" : "") + '><span class="rw-no">' + (n + 1) + "</span><span><b>" + esc(j.part_name) + "</b> · " + sheetHtml(j) + " · " + esc(size(j)) + " · qty " + esc(j.qty) +
-          ' <span class="why">' + esc(j.job_no) + (ok ? "" : " · not cut yet") + (j.recuts ? " · rework " + j.recuts + "×" : "") + "</span></span></label>";
+          ' <span class="why">' + esc(j.job_no) + (ok ? "" : " · not cut yet") + (j.recuts ? " · rework " + j.recuts + "×" : "") + "</span></span></label>" +
+          (ok ? '<div class="rw-ck hide" data-j="' + esc(j.id) + '"><div class="ck-lb">☑ Check points for plate ' + (n + 1) + ' <span class="req">*</span></div>' + checksHtml() + "</div>" : "");
       }).join("") + "</div>" +
-      '<label style="display:block;margin-top:10px">New file for the rework <span class="req">*</span></label><label class="dropzone" for="rw-f"><input type="file" id="rw-f" class="hide"><span id="rw-fl">Click to choose the new DXF / DWG file</span></label>' +
-      '<label style="display:block;margin-top:10px">Check points for the operator</label>' + checksHtml("rw-ck"),
+      '<label style="display:block;margin-top:10px">New file for the rework <span class="req">*</span></label><label class="dropzone" for="rw-f"><input type="file" id="rw-f" class="hide"><span id="rw-fl">Click to choose the new DXF / DWG file</span></label>',
       "🛠 Send to rework", function () {
         var reason = $("rw-r").value.trim(), ids = Array.prototype.map.call(document.querySelectorAll(".rw-c:checked"), function (x) { return x.value; }), f = $("rw-f").files[0];
         if (!reason) throw new Error("Write the reason for the rework.");
         if (!ids.length) throw new Error("Tick the plate(s) that need rework.");
         if (!f) throw new Error("Upload the new file – it is compulsory for a rework.");
-        return putFile(u.project_code, f).then(function (path) { return rpc("cnc_rework", { p_upload: u.id, p_jobs: ids, p_reason: reason, p_file: f.name, p_path: path, p_size: f.size, p_checks: readChecks("rw-ck") }); })
+        var items = ids.map(function (id) { var j = byId(id), c = readChecks(document.querySelector('.rw-ck[data-j="' + id + '"] .chk-ed')); if (c == null) throw new Error("Plate " + (js.indexOf(j) + 1) + " (" + j.part_name + "): write a check point, or tick “No check points”."); return { id: id, checks: c }; });
+        return putFile(u.project_code, f).then(function (path) { return rpc("cnc_rework", { p_upload: u.id, p_jobs: ids, p_reason: reason, p_file: f.name, p_path: path, p_size: f.size }); })
+          .then(function (r) { return rpc("cnc_job_checks", { p_items: items }).then(function () { return r; }); })
           .then(function (r) { M.closeModal(); M.toast(u.upload_no + " – rework: " + ((r && r.plates) || []).join(", ") + ". Programming needed for the new file."); return loadAll().then(function () { A.go("queue"); }); });
       }, { wide: true });
     $("rw-f").onchange = function () { var x = this.files[0]; $("rw-fl").innerHTML = x ? "📄 <b>" + esc(x.name) + "</b> · " + esc(fileSize(x.size)) : "Click to choose the new DXF / DWG file"; this.parentNode.classList.toggle("has", !!x); };
-    wireChecks("rw-ck", u.checkpoints || []);
+    document.querySelectorAll(".rw-ck").forEach(function (b) { wireChecks(b.querySelector(".chk-ed"), (byId(b.dataset.j) || {}).checkpoints); });
+    document.querySelectorAll(".rw-c").forEach(function (c) { var show = function () { var b = document.querySelector('.rw-ck[data-j="' + c.value + '"]'); if (b) b.classList.toggle("hide", !c.checked); }; c.onchange = show; show(); });
   }
 
   /* ---------- plate rows (used by Upload and Add plates) ---------- */
@@ -329,12 +356,16 @@
       '<td><input class="r-x" type="number" min="0" value="' + esc(r.size_x || "") + '" placeholder="X"></td><td><input class="r-y" type="number" min="0" value="' + esc(r.size_y || "") + '" placeholder="Y"></td>' +
       '<td><input class="r-q" type="number" min="1" value="' + esc(r.qty || 1) + '"></td><td><input class="r-m" type="number" min="0" value="' + esc(r.est_min || "") + '" placeholder="auto"></td>' +
       (r.noFile ? "" : '<td class="rf"><label class="rfile" title="Only if this plate is in another file"><input type="file" class="r-f hide"><span class="r-fl">same file</span></label></td>') +
-      '<td class="x"><button type="button" class="btn sm r-del" title="Remove row">✕</button></td></tr>';
+      '<td class="x"><button type="button" class="btn sm r-del" title="Remove row">✕</button></td></tr>' +
+      '<tr class="ckrow"><td></td><td colspan="' + (r.noFile ? 8 : 9) + '"><div class="ck-lb">☑ Check points for this plate <span class="req">*</span> <span class="why">(what the operator checks after cutting – choose, ＋ add new, type, or tick “No check points”)</span></div>' + checksHtml() + "</td></tr>";
   }
+  function plateRows(tb) { return Array.prototype.filter.call(tb.rows, function (tr) { return !tr.classList.contains("ckrow"); }); }
   var ROWS_HEAD = '<thead><tr><th>#</th><th>Plate name (optional)</th><th>Material *</th><th>Thickness *</th><th>Size X (mm)</th><th>Size Y (mm)</th><th>Qty</th><th>Time (min)</th><th>Own file?</th><th></th></tr></thead>';
   var ROWS_HEAD_NF = ROWS_HEAD.replace("<th>Own file?</th>", "");
   function wireRows(tb, totId) {
-    var renum = function () { Array.prototype.forEach.call(tb.rows, function (tr, i) { tr.querySelector(".no").textContent = i + 1; }); };
+    var renum = function () {
+      plateRows(tb).forEach(function (tr, i) { tr.querySelector(".no").textContent = i + 1; var ck = tr.nextElementSibling; if (ck && ck.classList.contains("ckrow")) wireChecks(ck.querySelector(".chk-ed"), tr._checks); });
+    };
     tb.onchange = function (e) {
       var s = e.target;
       if (s.matches("select.r-mat, select.r-th") && s.value === "__add__") addListValue(s.classList.contains("r-mat") ? "material" : "thickness", s);
@@ -342,13 +373,13 @@
       autoEst(tb, totId);
     };
     tb.oninput = function () { autoEst(tb, totId); };
-    tb.onclick = function (e) { var d = e.target.closest(".r-del"); if (d && tb.rows.length > 1) { d.closest("tr").remove(); renum(); autoEst(tb, totId); } };
+    tb.onclick = function (e) { var d = e.target.closest(".r-del"); if (d && plateRows(tb).length > 1) { var tr = d.closest("tr"), ck = tr.nextElementSibling; if (ck && ck.classList.contains("ckrow")) ck.remove(); tr.remove(); renum(); autoEst(tb, totId); } };
     renum(); autoEst(tb, totId);
     return renum;
   }
   function autoEst(tb, totId) {
     var tot = 0, n = 0;
-    Array.prototype.forEach.call(tb.rows, function (tr) {
+    plateRows(tb).forEach(function (tr) {
       var q = function (c) { return tr.querySelector(c).value; }, e = estimate(q(".r-x"), q(".r-y"), q(".r-th"), q(".r-q"));
       tr.querySelector(".r-m").placeholder = e == null ? "auto" : "≈ " + e; tot += num(q(".r-m")) || num(e);
       if (q(".r-mat") || q(".r-name")) n++;
@@ -357,19 +388,26 @@
   }
   function readRows(tb) {
     var rows = [];
-    Array.prototype.forEach.call(tb.rows, function (tr, i) {
+    plateRows(tb).forEach(function (tr, i) {
       var q = function (c) { return tr.querySelector(c).value.trim(); };
       var rf0 = tr.querySelector(".r-f");
       if (!q(".r-name") && !q(".r-mat") && !q(".r-x") && !q(".r-m") && !(rf0 && rf0.files[0])) return;
       if (!q(".r-mat") || q(".r-mat") === "__add__") throw new Error("Choose the material for plate " + (i + 1) + ".");
       if (!q(".r-th") || q(".r-th") === "__add__") throw new Error("Choose the thickness for plate " + (i + 1) + ".");
-      var rf = tr.querySelector(".r-f");
-      rows.push({ part_name: q(".r-name"), material: q(".r-mat"), thickness: q(".r-th"), size_x: q(".r-x"), size_y: q(".r-y"), qty: q(".r-q") || 1, est_min: q(".r-m"), _file: rf && rf.files[0] || null });
+      var rf = tr.querySelector(".r-f"), ckr = tr.nextElementSibling, ck = ckr && ckr.classList.contains("ckrow") ? readChecks(ckr.querySelector(".chk-ed")) : [];
+      if (ck == null) throw new Error("Plate " + (i + 1) + (q(".r-name") ? " (" + q(".r-name") + ")" : "") + ": write the check points, or tick “No check points”.");
+      rows.push({ _checks: ck, part_name: q(".r-name"), material: q(".r-mat"), thickness: q(".r-th"), size_x: q(".r-x"), size_y: q(".r-y"), qty: q(".r-q") || 1, est_min: q(".r-m"), _file: rf && rf.files[0] || null });
     });
     if (!rows.length) throw new Error("Enter at least one plate (material and thickness).");
     return rows;
   }
   // upload the plate's own files (if any) and send rows without the File objects
+  function rowChecks(rows) { return rows.map(function (r) { var c = r._checks; delete r._checks; return c || []; }); }
+  // after cnc_upload: save each new plate's check points (plates come back in row order)
+  function saveRowChecks(res, checks) {
+    var nos = (res && res.plates) || [], items = nos.map(function (no, i) { return { job_no: no, checks: checks[i] || [] }; });
+    return items.length ? rpc("cnc_job_checks", { p_items: items }).then(function () { return res; }) : Promise.resolve(res);
+  }
   function putRowFiles(code, rows) {
     var ch = Promise.resolve();
     rows.forEach(function (r) { var f = r._file; delete r._file; if (f) ch = ch.then(function () { return putFile(code, f).then(function (path) { r.file_name = f.name; r.file_path = path; }); }); });
@@ -378,16 +416,18 @@
   function addRowsModal(u) {
     M.modalForm("<h2>＋ Add plates · " + esc(u.upload_no) + '</h2><p class="hint">Plates that are in the same file ' + (u.file_path ? fileLine(u) : "– choose each plate's file") + '.</p><div class="wrapx"><table class="rows-t">' + ROWS_HEAD + '<tbody id="ar-rows">' + rowHtml(null) + rowHtml(null) +
       '</tbody></table></div><div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><button type="button" class="btn sm" id="ar-more">＋ Row</button><span class="hint" id="ar-tot"></span></div>',
-      "Add plates", function () { var rows = readRows($("ar-rows")); if (!u.file_path && rows.some(function (r) { return !r._file; })) throw new Error("Choose the file for every plate (this upload has no common file)."); return putRowFiles(u.project_code, rows).then(function (rr) { return rpc("cnc_upload", { p: { upload_id: u.id, rows: rr } }); }).then(function (r) { M.closeModal(); M.toast(((r && r.plates) || []).length + " plate(s) added."); return reload(); }); }, { wide: true });
+      "Add plates", function () { var rows = readRows($("ar-rows")), cks = rowChecks(rows); if (!u.file_path && rows.some(function (r) { return !r._file; })) throw new Error("Choose the file for every plate (this upload has no common file)."); return putRowFiles(u.project_code, rows).then(function (rr) { return rpc("cnc_upload", { p: { upload_id: u.id, rows: rr } }); }).then(function (r) { return saveRowChecks(r, cks); }).then(function (r) { M.closeModal(); M.toast(((r && r.plates) || []).length + " plate(s) added."); return reload(); }); }, { wide: true });
     var tb = $("ar-rows"), renum = wireRows(tb, "ar-tot");
     $("ar-more").onclick = function () { tb.insertAdjacentHTML("beforeend", rowHtml(null)); renum(); };
   }
   function plateEditModal(j) {
     M.modalForm("<h2>Edit plate · " + esc(j.job_no) + '</h2><div class="wrapx"><table class="rows-t">' + ROWS_HEAD_NF + '<tbody id="ap-rows">' + rowHtml(Object.assign({}, j, { noFile: true }), 1) + "</tbody></table></div>", "Save", function () {
-      var tr = $("ap-rows").rows[0], q = function (c) { return tr.querySelector(c).value.trim(); };
-      return act(j, "edit", { part_name: q(".r-name"), material: q(".r-mat"), thickness: q(".r-th"), size_x: q(".r-x"), size_y: q(".r-y"), qty: q(".r-q"), est_min: q(".r-m") }).then(done("Saved."));
+      var tr = $("ap-rows").rows[0], q = function (c) { return tr.querySelector(c).value.trim(); }, ck = readChecks($("ap-rows").querySelector(".chk-ed"));
+      if (ck == null) throw new Error("Write the check points, or tick “No check points”.");
+      return act(j, "edit", { part_name: q(".r-name"), material: q(".r-mat"), thickness: q(".r-th"), size_x: q(".r-x"), size_y: q(".r-y"), qty: q(".r-q"), est_min: q(".r-m") })
+        .then(function () { return rpc("cnc_job_checks", { p_items: [{ id: j.id, checks: ck }] }); }).then(done("Saved."));
     }, { wide: true });
-    var tb = $("ap-rows"); wireRows(tb); tb.querySelector(".r-del").remove();
+    var tb = $("ap-rows"); tb.rows[0]._checks = j.checkpoints; wireRows(tb); tb.querySelector(".r-del").remove();
   }
 
   /* designer names: the list (Settings) + who uploaded before + me; ＋ Add designer… in the dropdown */
@@ -424,11 +464,10 @@
         '<div class="step"><span class="sn">2</span><div style="flex:1"><label>File for these plates <span class="req">*</span> <span class="why">(one DXF / DWG with all plates – or choose a file on each plate below)</span></label><label class="dropzone" id="up-dz" for="up-f"><input type="file" id="up-f" class="hide"><span id="up-fl">Click to choose the DXF / DWG file – or drop it here</span></label></div></div>' +
         '<div class="step"><span class="sn">3</span><div style="flex:1;min-width:0"><label>Plates in this file</label><div class="wrapx"><table class="rows-t">' + ROWS_HEAD + '<tbody id="up-rows">' + rowHtml(null) + rowHtml(null) + rowHtml(null) + "</tbody></table></div>" +
         '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><button type="button" class="btn sm" id="up-more">＋ Row</button><span class="hint" id="up-tot"></span></div></div></div>' +
-        '<div class="step"><span class="sn">4</span><div style="flex:1;min-width:0"><label>Check points for the operator <span class="why">(what to check on the cut parts – choose from the list, ＋ add new, or type)</span></label>' + checksHtml("up-ck") + "</div></div>" +
         '<label for="up-no">Note for programmer / operator (optional)</label><input id="up-no" style="width:100%" placeholder="e.g. red = 5 mm FR4 top, blue = 3 mm pin plate">' +
         '<div class="err" id="up-err"></div><div class="foot"><button class="btn pri bigbtn" id="up-go">⬆ Upload – add to cutting queue</button></div></div>';
       var tb = $("up-rows"), renum = wireRows(tb, "up-tot"), file = null;
-      wireDesigner($("up-d")); wireChecks("up-ck", []);
+      wireDesigner($("up-d"));
       $("up-more").onclick = function () { tb.insertAdjacentHTML("beforeend", rowHtml(null)); renum(); };
       var setFile = function (f) { file = f || null; $("up-fl").innerHTML = file ? "📄 <b>" + esc(file.name) + "</b> · " + esc(fileSize(file.size)) + ' <span class="why">(click to change)</span>' : "Click to choose the DXF / DWG file – or drop it here"; $("up-dz").classList.toggle("has", !!file); };
       $("up-f").onchange = function () { setFile(this.files[0]); };
@@ -446,13 +485,13 @@
         Promise.resolve().then(function () {
           var code = $("up-p").value; if (!code) throw new Error("Choose the project code.");
           if (!$("up-d").value || $("up-d").value === "__add__") throw new Error("Choose the designer.");
-          var rows = readRows(tb);
+          var rows = readRows(tb), cks = rowChecks(rows);
           if (!file && rows.some(function (r) { return !r._file; })) throw new Error("Choose the file (one file for all plates, or a file on every plate).");
           b.disabled = true; b.textContent = "Uploading…";
           return (file ? putFile(code, file) : Promise.resolve(null)).then(function (path) {
             return putRowFiles(code, rows).then(function (rr) {
               return rpc("cnc_upload", { p: { project_code: code, designer: $("up-d").value, file_name: file ? file.name : "", file_path: path || "", file_size: file ? file.size : "", need_by: $("up-n").value, priority: $("up-pr").value, notes: $("up-no").value, rows: rr } });
-            }).then(function (r) { var ck = readChecks("up-ck"); return ck.length ? rpc("cnc_upload_checks", { p_upload: r.upload_id, p_checks: ck }).then(function () { return r; }) : r; });
+            }).then(function (r) { return saveRowChecks(r, cks); });
           });
         }).then(function (r) { M.toast(r.upload_no + " added at the end of the cutting queue · " + r.plates.length + " plate(s). Drag it up if it is needed earlier."); return loadAll().then(function () { A.go("queue"); }); })
           .catch(function (e) { $("up-err").textContent = M.msg(e); }).then(function () { if ($("up-go")) { b.disabled = false; b.textContent = "⬆ Upload – add to cutting queue"; } });
@@ -526,14 +565,14 @@
       '<div class="sm1"><div class="sp">' + esc(u.project_code) + (u.project_title ? ' <span class="stt">' + esc(u.project_title) + "</span>" : "") + "</div>" +
         '<div class="ss"><b>' + (isDone ? i.jobs.length : i.open.length) + " plate" + ((isDone ? i.jobs.length : i.open.length) === 1 ? "" : "s") + "</b>" + (shs ? ' <span class="chips">' + shs + "</span>" : "") + (i.time ? ' <span class="why">~' + hm(i.time) + "</span>" : "") + "</div>" +
         '<div class="why">' + (dlJob ? "📄 " + esc(byId(dlJob).design_file || "") + ' <span class="rwtag">new file</span>' : u.file_name ? "📄 " + esc(u.file_name) + (u.version > 1 ? " (v" + esc(u.version) + ")" : "") : i.jobs.some(function (j) { return j.design_path; }) ? "📄 file per plate" : '<span class="late">no file</span>') + (u.notes ? " · " + esc(u.notes) : "") +
-          ((u.checkpoints || []).length ? ' · <span class="chkn" title="' + esc(u.checkpoints.join(" · ")) + '">☑ ' + u.checkpoints.length + " check point" + (u.checkpoints.length === 1 ? "" : "s") + "</span>" : "") + "</div>" + rwHtml + "</div>" +
+          (function () { var js2 = isDone ? i.jobs : i.open, n2 = js2.reduce(function (a, j) { return a + jobChecks(j).length; }, 0); return n2 ? ' · <span class="chkn">☑ ' + n2 + " check point" + (n2 === 1 ? "" : "s") + "</span>" : ""; })() + "</div>" + rwHtml + "</div>" +
       '<div class="sf"><div class="lb">Designer</div><div>' + esc(u.uploaded_by || "-") + "</div></div>" +
       '<div class="sf"><div class="lb">Need by</div><div class="' + (i.late ? "late" : "") + '">' + (u.need_by ? esc(M.fmtDate(u.need_by)) + (i.late ? " ⚠" : "") : "-") + "</div></div>" +
       '<div class="sf"><div class="lb">Priority</div>' + (canOrder() && !isDone ? '<select data-prio class="prio-' + pr + '">' + PRIO.map(function (p) { return "<option" + (p === pr ? " selected" : "") + ">" + p + "</option>"; }).join("") + "</select>" : '<div class="prio-' + pr + '">' + esc(pr) + "</div>") + "</div>" +
       tilesHtml(u, i, isDone) +
       '<div class="sops">' + dlBtn(u, dlJob, false) + ops + '<button class="btn sm" data-q="more" title="Plates, file, priority, delete">⋯</button>' +
         (canOrder() && !isDone ? '<span class="updn"><button class="btn sm" data-q="up" title="Up"' + (idx > 0 ? "" : " disabled") + '>▲</button><button class="btn sm" data-q="dn" title="Down"' + (idx < n - 1 ? "" : " disabled") + ">▼</button></span>" : "") + "</div>" +
-      '<div class="plates">' + i.jobs.map(function (j, n) { return '<div class="pl"><b>' + (n + 1) + ".</b> " + jobLink(j) + " " + esc(j.part_name) + " · " + sheetHtml(j) + " · " + esc(size(j)) + " · qty " + esc(j.qty) + " · " + hm(j.est_min) + " " + stPill(j.status) + (j.rework_at && j.status !== "Done" ? ' <span class="rwtag">🛠 rework</span>' : "") + "</div>"; }).join("") + checksLine(u) + "</div>" +
+      '<div class="plates">' + i.jobs.map(function (j, n) { return '<div class="pl"><b>' + (n + 1) + ".</b> " + jobLink(j) + " " + esc(j.part_name) + " · " + sheetHtml(j) + " · " + esc(size(j)) + " · qty " + esc(j.qty) + " · " + hm(j.est_min) + " " + stPill(j.status) + (j.rework_at && j.status !== "Done" ? ' <span class="rwtag">🛠 rework</span>' : "") + checksLine(j) + "</div>"; }).join("") + "</div>" +
       "</div>";
   }
   function ago(from, to) { var m = Math.max(0, Math.round(((to ? Date.parse(to) : Date.now()) - Date.parse(from)) / 60000)); return m < 60 ? m + " min" : m < 1440 ? M.r2(m / 60).toFixed(1).replace(/\.0$/, "") + " h" : M.r2(m / 1440).toFixed(1).replace(/\.0$/, "") + " days"; }
@@ -560,11 +599,13 @@
     M.modalForm("<h2>Cutting done · " + esc(u.project_code) + '</h2><p class="hint">' + esc(u.upload_no) + (u.file_name ? " · " + esc(u.file_name) : "") + "</p>" +
       '<p style="font-size:16px">Are all these plates cut?</p><div class="donechk">' + i.open.map(function (j) { return "<div>✔ " + esc(j.part_name) + " · " + sheetHtml(j) + " · " + esc(size(j)) + " · qty <b>" + esc(j.qty) + "</b></div>"; }).join("") + "</div>" +
       (!u.programmed_at ? '<div class="warnbox">The program of this file was not marked done.</div>' : "") +
-      ((u.checkpoints || []).length ? '<p style="font-size:15px;margin:12px 0 4px"><b>☑ Check the cut parts</b> – tick every check point:</p><div class="cd-ck">' + u.checkpoints.map(function (c, n) { return '<label><input type="checkbox" class="cd-c" value="' + esc(c) + '"> ' + esc(c) + "</label>"; }).join("") + "</div>" : ""),
+      (i.open.some(function (j) { return jobChecks(j).length; }) ? '<p style="font-size:15px;margin:12px 0 4px"><b>☑ Check the cut parts</b> – tick every check point:</p><div class="cd-ck">' +
+        i.open.map(function (j) { var c = jobChecks(j); return '<div class="cd-pl"><b>' + (i.jobs.indexOf(j) + 1) + ". " + esc(j.part_name) + "</b>" + (c.length ? c.map(function (x) { return '<label><input type="checkbox" class="cd-c" value="' + esc(x) + '"> ' + esc(x) + "</label>"; }).join("") : ' <span class="why">no check points</span>') + "</div>"; }).join("") + "</div>" : ""),
       "OK – all cut", function () {
-        var ck = u.checkpoints || [], ticked = Array.prototype.map.call(document.querySelectorAll(".cd-c:checked"), function (x) { return x.value; });
-        if (ticked.length < ck.length) throw new Error("Tick every check point after checking the parts (" + ticked.length + " of " + ck.length + " ticked).");
-        return rpc("cnc_upload_status", { p_upload: u.id, p_status: "Done", p_note: ck.length ? "Check points OK: " + ck.join(" · ") : null }).then(done(u.project_code + " – cutting done."));
+        var all = document.querySelectorAll(".cd-c"), ticked = document.querySelectorAll(".cd-c:checked");
+        if (ticked.length < all.length) throw new Error("Tick every check point after checking the parts (" + ticked.length + " of " + all.length + " ticked).");
+        var note = i.open.filter(function (j) { return jobChecks(j).length; }).map(function (j) { return (i.jobs.indexOf(j) + 1) + ". " + j.part_name + ": " + jobChecks(j).join(", "); }).join(" · ");
+        return rpc("cnc_upload_status", { p_upload: u.id, p_status: "Done", p_note: note ? "Check points OK – " + note : null }).then(done(u.project_code + " – cutting done."));
       });
   }
   function setStrip(u, st, note, b) {

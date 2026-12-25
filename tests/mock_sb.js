@@ -189,6 +189,9 @@
       save(); return {data:c,error:null}; }
     if(n==='cnc_upload_checks'){ need(['designer','programmer']); var u=U.find(x=>x.id===a.p_upload); var c=[]; (a.p_checks||[]).forEach(function(x){ x=String(x).trim(); if(x&&c.indexOf(x)<0) c.push(x); }); u.checkpoints=c;
       c.forEach(function(x){ if(!T('cnc_lists').some(y=>y.kind==='checkpoint'&&y.name.toLowerCase()===x.toLowerCase())) T('cnc_lists').push({id:uid(),kind:'checkpoint',name:x,active:true,sort:100}); }); ulog(u,'Check points',null,c.join(' · ')||'none'); save(); return {data:u,error:null}; }
+    if(n==='cnc_job_checks'){ need(['designer','programmer']); var c2=0; (a.p_items||[]).forEach(function(it){ if(!Array.isArray(it.checks)) throw 'Write the check points of every plate, or tick “No check points”.'; var j=J.find(x=>it.id?x.id===it.id:x.job_no===it.job_no); if(!j) throw 'Plate '+(it.job_no||it.id)+' not found. Refresh the page.';
+      var c=[]; it.checks.forEach(function(x){ x=String(x).trim(); if(x&&!c.some(y=>y.toLowerCase()===x.toLowerCase())) c.push(x); }); j.checkpoints=c;
+      c.forEach(function(x){ if(!T('cnc_lists').some(y=>y.kind==='checkpoint'&&y.name.toLowerCase()===x.toLowerCase())) T('cnc_lists').push({id:uid(),kind:'checkpoint',name:x,active:true,sort:100}); }); log(j,'Check points',j.design_file,c.join(' · ')||'no check points'); c2++; }); save(); return {data:c2,error:null}; }
     if(n==='cnc_rework'){ need(['designer','programmer']); var u=U.find(x=>x.id===a.p_upload);
       if(!String(a.p_reason||'').trim()) throw 'Write the reason for the rework.'; if(!a.p_file||!a.p_path) throw 'Upload the new file for the rework.'; if(!(a.p_jobs||[]).length) throw 'Tick the plate(s) that need rework.';
       var js=J.filter(x=>a.p_jobs.indexOf(x.id)>=0&&x.upload_id===u.id); var nd=js.find(x=>x.status!=='Done'); if(nd) throw 'Plate '+nd.job_no+' ('+nd.part_name+') is not cut yet – rework is only for cut plates.';

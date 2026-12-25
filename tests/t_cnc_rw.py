@@ -5,26 +5,38 @@ with sync_playwright() as p:
     b=p.chromium.launch(executable_path="/usr/bin/google-chrome",args=["--no-sandbox"])
     pg,errs=page(b,INIT); pg.goto(BASE+"/cnc/"); pg.wait_for_selector("#mh-app:not(.hide)"); pg.evaluate(SEED,[d(5),d(2),d(8)])
     pg.evaluate("()=>{ HTMLAnchorElement.prototype.click=function(){ window.__dl=(window.__dl||[]).concat([this.download]); }; }")
-    # ---- designer uploads with check points
+    # ---- designer uploads with check points per plate
     as_role(pg,"designer","Parth","upload")
-    check("upload has a check points step (dropdown + text box)", pg.locator("#up-ck .chk-sel").count()==1 and pg.locator("#up-ck .chk-txt").count()==1 and "__add__" in pg.eval_on_selector_all("#up-ck .chk-sel option","e=>e.map(x=>x.value)"))
-    pg.evaluate("()=>{window.prompt=()=> 'All holes Ø3.2 through';}"); pg.select_option("#up-ck .chk-sel","__add__"); pg.wait_for_timeout(200)
-    pg.fill("#up-ck .chk-txt","No burr on edges"); pg.click("#up-ck .chk-btn")
-    pg.fill("#up-ck .chk-txt","Size ±0.1 mm")  # typed, not added – still counts
-    check("chips show the check points", pg.locator("#up-ck .chk-chip").count()==2)
+    check("no separate check points step at the end", pg.locator("#up-ck").count()==0)
+    check("each plate row has its own check points below it", pg.locator("#up-rows tr.ckrow .chk-ed").count()==3 and pg.locator("#up-rows tr.ckrow .chk-no").count()==3)
+    ck0=pg.locator("#up-rows tr.ckrow").nth(0)
+    check("check points: dropdown with ＋ add + text box", ck0.locator(".chk-sel").count()==1 and ck0.locator(".chk-txt").count()==1 and "__add__" in ck0.locator(".chk-sel option").evaluate_all("e=>e.map(x=>x.value)"))
     pg.select_option("#up-p","MH0004"); pg.set_input_files("#up-f", files=[DXF])
-    fill_row(pg,"#up-rows",0,"Top plate","FR4","5","300","200","1","20"); fill_row(pg,"#up-rows",1,"Pin plate","FR4","3","300","200","1","20"); fill_row(pg,"#up-rows",2,"Base","Acrylic","10","300","200","1","30")
-    pg.click("#up-go"); pg.wait_for_timeout(1000)
-    u=db(pg,"cnc_uploads")[0]
-    check("check points saved with the file", u.get("checkpoints")==["All holes Ø3.2 through","No burr on edges","Size ±0.1 mm"], u.get("checkpoints"))
+    def row(i,name,mat,th):
+        tr=pg.locator("#up-rows tr:not(.ckrow)").nth(i); tr.locator(".r-name").fill(name); tr.locator(".r-mat").select_option(mat); tr.locator(".r-th").select_option(th)
+        tr.locator(".r-x").fill("300"); tr.locator(".r-y").fill("200"); tr.locator(".r-m").fill("20")
+    row(0,"Top plate","FR4","5"); row(1,"Pin plate","FR4","3"); row(2,"Base","Acrylic","10")
+    pg.click("#up-go"); pg.wait_for_timeout(400)
+    check("check points compulsory: nothing written → error for plate 1", "Plate 1" in pg.inner_text("#up-err") and "No check points" in pg.inner_text("#up-err"), pg.inner_text("#up-err"))
+    pg.evaluate("()=>{window.prompt=()=> 'All holes Ø3.2 through';}"); ck0.locator(".chk-sel").select_option("__add__"); pg.wait_for_timeout(200)
+    ck0.locator(".chk-txt").fill("No burr on edges"); ck0.locator(".chk-btn").click()
+    ck1=pg.locator("#up-rows tr.ckrow").nth(1); ck1.locator(".chk-txt").fill("Pin holes Ø1.0")   # typed, not added – still counts
+    pg.click("#up-go"); pg.wait_for_timeout(400)
+    check("plate 3 still needs a check point or 'No check points'", "Plate 3" in pg.inner_text("#up-err"), pg.inner_text("#up-err"))
+    pg.locator("#up-rows tr.ckrow").nth(2).locator(".chk-no").check()
+    check("plate 1 shows 2 chips", ck0.locator(".chk-chip").count()==2)
+    pg.click("#up-go"); pg.wait_for_timeout(1200)
+    jobs={j["part_name"]:j for j in db(pg,"cnc_jobs")}
+    check("check points saved per plate", jobs["Top plate"].get("checkpoints")==["All holes Ø3.2 through","No burr on edges"] and jobs["Pin plate"].get("checkpoints")==["Pin holes Ø1.0"] and jobs["Base"].get("checkpoints")==[], {k:v.get("checkpoints") for k,v in jobs.items()})
     check("check points saved in the list for next time", sum(1 for x in db(pg,"cnc_lists") if x["kind"]=="checkpoint")==3)
     check("strip shows ☑ 3 check points", "☑ 3 check points" in pg.inner_text("#q-list .strip:nth-child(1)"))
+    u=db(pg,"cnc_uploads")[0]
     uid=u["id"]
     pg.evaluate("([id])=>{ window.__role='programmer'; return window.MH.rpc('cnc_upload_program',{p_upload:id,p_done:true}).then(()=>{window.__role='designer';}); }",[uid])
     # ---- operator: cutting done needs every check point ticked
     as_role(pg,"operator","Naresh","queue")
     pg.click("#q-list .strip:nth-child(1) button[data-q=done]"); pg.wait_for_selector(".cd-ck")
-    check("cutting done lists the check points to tick", pg.locator(".cd-c").count()==3)
+    check("cutting done lists the check points plate by plate", pg.locator(".cd-c").count()==3 and pg.locator(".cd-pl").count()==3 and "no check points" in pg.inner_text(".cd-pl >> nth=2"), pg.inner_text(".cd-ck"))
     pg.check(".cd-c >> nth=0"); pg.click("#mh-ok"); pg.wait_for_timeout(300)
     check("cannot confirm until every check point is ticked", "Tick every check point" in merr(pg), merr(pg))
     pg.check(".cd-c >> nth=1"); pg.check(".cd-c >> nth=2"); pg.click("#mh-ok"); pg.wait_for_timeout(800)
@@ -39,10 +51,14 @@ with sync_playwright() as p:
     check("rework lists plates 1, 2, 3 to tick", len(rows)==3 and rows[1].startswith("2") and "Pin plate" in rows[1], rows)
     pg.click("#mh-ok"); pg.wait_for_timeout(200); check("reason compulsory", "reason" in merr(pg).lower(), merr(pg))
     pg.fill("#rw-r","Pin hole position wrong"); pg.click("#mh-ok"); pg.wait_for_timeout(200); check("plate tick compulsory", "Tick the plate" in merr(pg), merr(pg))
-    pg.check(".rw-c >> nth=1"); pg.click("#mh-ok"); pg.wait_for_timeout(200); check("new file compulsory", "new file" in merr(pg).lower(), merr(pg))
+    pg.check(".rw-c >> nth=1"); pg.wait_for_timeout(100)
+    check("ticked plate shows its own check points (prefilled)", pg.locator(".rw-ck:not(.hide)").count()==1 and pg.locator(".rw-ck:not(.hide) .chk-chip").count()==1)
+    pg.click("#mh-ok"); pg.wait_for_timeout(200); check("new file compulsory", "new file" in merr(pg).lower(), merr(pg))
+    pg.locator(".rw-ck:not(.hide) .chk-txt").fill("Pin hole position as new drawing")
     pg.set_input_files("#rw-f", files=[dict(DXF,name="MH0004 pin plate REWORK.dxf")]); pg.click("#mh-ok"); pg.wait_for_timeout(1000)
     jobs={j["part_name"]:j for j in db(pg,"cnc_jobs")}
     check("only plate 2 back to cut, with the new file + reason", jobs["Pin plate"]["status"]=="Waiting" and jobs["Pin plate"]["design_file"]=="MH0004 pin plate REWORK.dxf" and jobs["Pin plate"]["rework_reason"]=="Pin hole position wrong" and jobs["Top plate"]["status"]=="Done" and jobs["Base"]["status"]=="Done", jobs["Pin plate"])
+    check("rework plate check points updated", jobs["Pin plate"].get("checkpoints")==["Pin holes Ø1.0","Pin hole position as new drawing"], jobs["Pin plate"].get("checkpoints"))
     up=db(pg,"cnc_uploads")[0]
     check("programming must be done again for the new file", not up.get("programmed_at"))
     st=pg.inner_text("#q-list .strip:nth-child(1)")
