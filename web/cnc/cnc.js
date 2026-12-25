@@ -7,6 +7,9 @@
   var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [], old: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.9", date: "2026-12-25", items: [
+      "Check points: one long text box (saved check points come up as you type, or write a new one of any length) with ＋ Add; every added check point is listed below it, one per line, in full",
+      "Dashboard rework summary: total reworks, plates reworked, rework to cut / cut again, rework hours (total and pending), projects with rework; pie charts of reworks by project and by reason; bars of rework hours by project; Excel has the rework hours"] },
     { v: "R1.8", date: "2026-12-25", items: [
       "Check points per plate: every plate row in Upload File (and Add plates, Edit plate, Rework) has its own check points right below it – choose from the list, ＋ add new, or type",
       "A plate must have at least one check point, or “No check points” ticked – so it is always clear whether something was asked to check",
@@ -254,29 +257,26 @@
   /* ---------- check points: what the operator checks on the cut parts ---------- */
   // dropdown of saved check points (＋ add new) + a text box; chosen ones are shown as chips with ✕
   // one plate: chips + dropdown (saved list, ＋ add new) + text box + "No check points"
+  var chkSeq = 0;
   function checksHtml(cls) {
-    return '<div class="chk-ed' + (cls ? " " + cls : "") + '"><div class="chk-chips"></div><div class="chk-add"><select class="chk-sel"></select>' +
-      '<input class="chk-txt" placeholder="type a check point, e.g. all holes Ø3.2 through"><button type="button" class="btn sm chk-btn">＋ Add</button>' +
-      '<label class="chk-none"><input type="checkbox" class="chk-no"> No check points</label></div></div>';
+    var dl = "chkdl-" + (++chkSeq);
+    return '<div class="chk-ed' + (cls ? " " + cls : "") + '"><div class="chk-add"><input class="chk-txt" list="' + dl + '" placeholder="Write a check point (any length) or pick a saved one from the list – then ＋ Add"><datalist id="' + dl + '" class="chk-dl"></datalist>' +
+      '<button type="button" class="btn sm pri chk-btn">＋ Add</button></div><ol class="chk-chips"></ol>' +
+      '<label class="chk-none"><input type="checkbox" class="chk-no"> No check points for this plate</label></div>';
   }
   function wireChecks(box, cur) {
     if (!box || box._wired) return box; box._wired = true;
-    var sel = box.querySelector(".chk-sel"), txt = box.querySelector(".chk-txt"), chips = box.querySelector(".chk-chips"), no = box.querySelector(".chk-no"), val = (cur || []).slice();
+    var dl = box.querySelector(".chk-dl"), txt = box.querySelector(".chk-txt"), chips = box.querySelector(".chk-chips"), no = box.querySelector(".chk-no"), val = (cur || []).slice();
     var opts = function () {
-      var all = list("checkpoint").filter(function (x) { return val.indexOf(x) < 0; });
-      sel.innerHTML = '<option value="">Choose a check point…</option>' + all.map(function (x) { return '<option value="' + esc(x) + '">' + esc(x) + "</option>"; }).join("") + '<option value="__add__">＋ Add new check point…</option>';
+      dl.innerHTML = list("checkpoint").filter(function (x) { return val.indexOf(x) < 0; }).map(function (x) { return '<option value="' + esc(x) + '"></option>'; }).join("");
     };
     var draw = function () {
-      chips.innerHTML = val.map(function (x, i) { return '<span class="chk-chip">☑ ' + esc(x) + ' <button type="button" data-i="' + i + '" title="Remove">✕</button></span>'; }).join("");
+      chips.innerHTML = val.map(function (x, i) { return '<li class="chk-chip"><span>☑ ' + esc(x) + '</span><button type="button" data-i="' + i + '" title="Remove">✕</button></li>'; }).join("");
       if (val.length) no.checked = false;
       box.classList.toggle("none", no.checked); box.classList.toggle("has", !!val.length); opts(); box._val = val;
     };
     var add = function (x) { x = String(x || "").trim().replace(/\\s+/g, " "); if (!x) return; if (!val.some(function (v) { return v.toLowerCase() === x.toLowerCase(); })) val.push(x); draw(); };
-    sel.onchange = function (e) {
-      e.stopPropagation();
-      if (sel.value === "__add__") { var n = (window.prompt("New check point (saved in the list for next time):") || "").trim(); if (n) add(n); else sel.value = ""; return; }
-      if (sel.value) add(sel.value);
-    };
+    txt.onchange = function (e) { e.stopPropagation(); };
     box.querySelector(".chk-btn").onclick = function () { add(txt.value); txt.value = ""; txt.focus(); };
     txt.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); add(txt.value); txt.value = ""; } };
     chips.onclick = function (e) { var b = e.target.closest("button[data-i]"); if (b) { val.splice(+b.dataset.i, 1); draw(); } };
@@ -357,7 +357,7 @@
       '<td><input class="r-q" type="number" min="1" value="' + esc(r.qty || 1) + '"></td><td><input class="r-m" type="number" min="0" value="' + esc(r.est_min || "") + '" placeholder="auto"></td>' +
       (r.noFile ? "" : '<td class="rf"><label class="rfile" title="Only if this plate is in another file"><input type="file" class="r-f hide"><span class="r-fl">same file</span></label></td>') +
       '<td class="x"><button type="button" class="btn sm r-del" title="Remove row">✕</button></td></tr>' +
-      '<tr class="ckrow"><td></td><td colspan="' + (r.noFile ? 8 : 9) + '"><div class="ck-lb">☑ Check points for this plate <span class="req">*</span> <span class="why">(what the operator checks after cutting – choose, ＋ add new, type, or tick “No check points”)</span></div>' + checksHtml() + "</td></tr>";
+      '<tr class="ckrow"><td></td><td colspan="' + (r.noFile ? 8 : 9) + '"><div class="ck-lb">☑ Check points for this plate <span class="req">*</span> <span class="why">(what the operator checks after cutting – write it or pick from the list, then ＋ Add; or tick “No check points”)</span></div>' + checksHtml() + "</td></tr>";
   }
   function plateRows(tb) { return Array.prototype.filter.call(tb.rows, function (tr) { return !tr.classList.contains("ckrow"); }); }
   var ROWS_HEAD = '<thead><tr><th>#</th><th>Plate name (optional)</th><th>Material *</th><th>Thickness *</th><th>Size X (mm)</th><th>Size Y (mm)</th><th>Qty</th><th>Time (min)</th><th>Own file?</th><th></th></tr></thead>';
@@ -653,7 +653,10 @@
         '<div class="hours" id="d-h"></div>' +
         '<div id="d-k" style="margin:12px 0"></div>' +
         '<div class="card"><h3>Projects – plates, material, hours, programming, cutting</h3><p class="hint">Every project code with the filters above (all statuses). Click a project to look only at it.</p><div id="d-prs"></div></div>' +
-        '<div class="card" style="margin-top:12px"><h3>🛠 Rework – which plate, why, new file</h3><div id="d-rw"></div></div>' +
+        '<div class="card" style="margin-top:12px"><h3>🛠 Rework – total, hours, by project</h3><p class="hint">All reworks with the filters above (all statuses). Rework hours = approx. cutting time of the plate × times reworked.</p><div class="rwk" id="d-rwk"></div>' +
+          '<div class="grid"><div><h3>Reworks by project</h3><div id="d-rwp"></div></div><div><h3>Reworks by reason</h3><div id="d-rwr"></div></div></div>' +
+          '<div style="margin-top:10px"><h3>Rework hours by project</h3><div id="d-rwh"></div></div>' +
+          '<h3 style="margin-top:14px">Which plate, why, new file</h3><div id="d-rw"></div></div>' +
         '<div style="height:12px"></div>' +
         '<div class="card"><h3>What to cut – by sheet (material + thickness)</h3><p class="hint">Plates, quantity, sheet area (size × qty) and approx. hours. Click a row to filter.</p><div id="d-sheet"></div></div>' +
         '<div class="grid" style="margin-top:12px"><div class="card"><h3>Sheets to cut – material + thickness (m²)</h3><div id="d-pie1"></div></div><div class="card"><h3>Plates by thickness</h3><div id="d-pie2"></div></div></div>' +
@@ -730,6 +733,17 @@
       $("d-prs").querySelectorAll("[data-prj]").forEach(function (x) { x.onclick = function () { dashF.project = x.dataset.prj; dashF.status = "*"; dashTab(el); }; });
       // rework list
       var rwl = PR.filter(function (r) { return r.j.recuts > 0 || r.j.rework_at; }).sort(function (a, b) { return String(b.j.rework_at || "").localeCompare(String(a.j.rework_at || "")); });
+      var rwN = function (r) { return Math.max(1, num(r.j.recuts)); }, rwMin = function (r) { return mins(r.j) * rwN(r); };
+      var rwOpen = rwl.filter(function (r) { return r.j.status !== "Done"; }), rwDone = rwl.filter(function (r) { return r.j.status === "Done"; });
+      var rwProj = M.uniq(rwl.map(function (r) { return r.j.project_code; })).length;
+      $("d-rwk").innerHTML = [["Total reworks", rwl.reduce(function (a, r) { return a + rwN(r); }, 0)], ["Plates reworked", rwl.length], ["Rework to cut", rwOpen.length], ["Rework cut again", rwDone.length],
+        ["Rework hours (total)", hm(rwl.reduce(function (a, r) { return a + rwMin(r); }, 0))], ["Rework hours pending", hm(rwOpen.reduce(function (a, r) { return a + mins(r.j); }, 0))], ["Projects with rework", rwProj]]
+        .map(function (x) { return '<div><div class="n">' + esc(x[1]) + '</div><div class="lb">' + esc(x[0]) + "</div></div>"; }).join("");
+      if (rwl.length) {
+        M.pie("d-rwp", M.groupSum(rwl, function (r) { return r.j.project_code; }, rwN), { donut: true, top: 8, fmt: function (v) { return v + " rework" + (v === 1 ? "" : "s"); }, onClick: function (l) { dashF.project = l; dashF.status = "*"; dashTab(el); } });
+        M.pie("d-rwr", M.groupSum(rwl, function (r) { return r.j.rework_reason || "(no reason – old cut again)"; }, rwN), { donut: true, top: 8, fmt: function (v) { return v + " rework" + (v === 1 ? "" : "s"); } });
+        M.bars("d-rwh", M.groupSum(rwl, function (r) { return r.j.project_code; }, function (r) { return rwMin(r) / 60; }).map(function (x) { return { label: x.label, value: M.r2(x.value) }; }), { fmt: function (v) { return v + " h"; }, onClick: function (l) { dashF.project = l; dashF.status = "*"; dashTab(el); } });
+      } else ["d-rwp", "d-rwr", "d-rwh"].forEach(function (id) { $(id).innerHTML = '<div class="hint">No rework.</div>'; });
       M.table($("d-rw"), { rows: rwl, empty: "No rework for these filters.", columns: [
         { key: "p", label: "Project · file", fmt: function (r) { return "<b>" + esc(r.j.project_code) + '</b><div class="why"><span class="jobno" data-up="' + esc(r.u.id || "") + '">' + esc(r.u.upload_no || "") + "</span></div>"; }, sort: function (r) { return r.j.project_code; } },
         { key: "pl", label: "Plate", fmt: function (r) { var n = stripJobs(r.u).indexOf(r.j) + 1; return "<b>Plate " + n + "</b> · " + jobLink(r.j) + '<div class="why">' + esc(r.j.part_name) + " · " + esc(sheet(r.j)) + " · qty " + esc(r.j.qty) + "</div>"; }, sort: function (r) { return r.j.job_no; } },
@@ -776,8 +790,8 @@
         M.exportExcel("CNC dashboard " + today(), [
           { name: "By project", header: ["Project", "Title", "Files", "Plates", "Plates cut", "Plates to cut", "Qty", "Material", "Hours cut", "Hours pending", "Files programming pending", "Status", "Rework", "Last cut"],
             rows: prs.map(function (x) { return [x.code, x.title, x.nFiles, x.plates, x.cut, x.plates - x.cut, x.qty, Object.keys(x.mat).map(function (m) { return m + " x" + x.mat[m]; }).join(", "), hrs(x.minCut), hrs(x.minOpen), x.nProg, x.state, x.rework, x.last ? x.last.slice(0, 10) : ""]; }) },
-          { name: "Rework", header: ["Project", "File", "Plate no.", "Plate", "Material", "Thickness", "Qty", "Reason", "Times", "New file", "Old file", "By", "When", "Status"],
-            rows: rwl.map(function (r) { return [r.j.project_code, r.u.upload_no || "", r.j.job_no, r.j.part_name, r.j.material, num(r.j.thickness), r.j.qty, r.j.rework_reason || "", r.j.recuts, r.j.rework_at ? r.j.design_file : "", r.j.rework_from || "", r.j.rework_by || "", r.j.rework_at ? M.fmtDateTime(r.j.rework_at) : "", r.j.status === "Done" ? "Cut again" : "To cut"]; }) },
+          { name: "Rework", header: ["Project", "File", "Plate no.", "Plate", "Material", "Thickness", "Qty", "Reason", "Times", "Rework hours", "New file", "Old file", "By", "When", "Status"],
+            rows: rwl.map(function (r) { return [r.j.project_code, r.u.upload_no || "", r.j.job_no, r.j.part_name, r.j.material, num(r.j.thickness), r.j.qty, r.j.rework_reason || "", rwN(r), hrs(rwMin(r)), r.j.rework_at ? r.j.design_file : "", r.j.rework_from || "", r.j.rework_by || "", r.j.rework_at ? M.fmtDateTime(r.j.rework_at) : "", r.j.status === "Done" ? "Cut again" : "To cut"]; }) },
           { name: "By sheet", header: ["Material", "Thickness", "Plates", "Qty", "Area m2", "Approx hours"], rows: sh.map(function (x) { return [x.material, x.thickness, x.plates, x.qty, M.r2(x.area), hrs(x.min)]; }) },
           { name: "Plates", header: ["Plate no.", "Project", "File", "Plate", "Material", "Thickness", "Size X", "Size Y", "Qty", "Approx min", "Designer", "Need by", "Priority", "Status", "Rework", "Cut by", "Cut on"],
             rows: J.map(function (j) { return [j.job_no, j.project_code, (upOf(j) || {}).upload_no || "", j.part_name, j.material, num(j.thickness), j.size_x || "", j.size_y || "", j.qty, j.est_min || "", j.designer || "", j.need_by || "", j.priority, ST_LABEL[j.status], j.recuts || "", j.done_by || "", j.done_at ? M.fmtDateTime(j.done_at) : ""]; }) },

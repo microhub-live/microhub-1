@@ -188,6 +188,18 @@
   .cd-pl:last-child{border-bottom:0}
   .cd-pl label{padding-left:14px}
   .pl .chk-line span{font-size:11px;padding:1px 6px}
+  /* R1.9 one long check point box, list below */
+  .chk-add{display:flex;gap:8px;flex-wrap:nowrap}
+  .chk-add .chk-txt{flex:1 1 auto;min-width:0;width:100%;font-size:14px;padding:9px 12px}
+  .chk-ed ol.chk-chips{list-style:decimal;margin:8px 0 2px;padding-left:26px;display:flex;flex-direction:column;gap:5px}
+  .chk-ed ol.chk-chips:empty{display:none}
+  .chk-ed li.chk-chip{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;border-radius:8px;padding:6px 8px 6px 10px;background:#ecfdf5;border:1px solid #86efac;color:#14532d;font-size:14px;line-height:1.4;white-space:normal;word-break:break-word}
+  .chk-ed li.chk-chip span{flex:1}
+  .chk-ed .chk-none{margin-top:6px;padding:0}
+  .rwk{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:6px 0 12px}
+  .rwk>div{border:1px solid #fed7aa;background:#fff7ed;border-radius:12px;padding:10px 12px}
+  .rwk .n{font-size:26px;font-weight:800;color:#9a3412;line-height:1.1}
+  .rwk .lb{font-size:12px;color:#9a3412;text-transform:uppercase;letter-spacing:.03em}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 <script src="/shared/app.js"></script>

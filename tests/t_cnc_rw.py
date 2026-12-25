@@ -10,7 +10,7 @@ with sync_playwright() as p:
     check("no separate check points step at the end", pg.locator("#up-ck").count()==0)
     check("each plate row has its own check points below it", pg.locator("#up-rows tr.ckrow .chk-ed").count()==3 and pg.locator("#up-rows tr.ckrow .chk-no").count()==3)
     ck0=pg.locator("#up-rows tr.ckrow").nth(0)
-    check("check points: dropdown with ＋ add + text box", ck0.locator(".chk-sel").count()==1 and ck0.locator(".chk-txt").count()==1 and "__add__" in ck0.locator(".chk-sel option").evaluate_all("e=>e.map(x=>x.value)"))
+    check("check points: ONE text box (with saved list) + ＋ Add, no second box", ck0.locator(".chk-sel").count()==0 and ck0.locator("input.chk-txt").count()==1 and ck0.locator(".chk-txt").get_attribute("list") and ck0.locator(".chk-btn").count()==1)
     pg.select_option("#up-p","MH0004"); pg.set_input_files("#up-f", files=[DXF])
     def row(i,name,mat,th):
         tr=pg.locator("#up-rows tr:not(.ckrow)").nth(i); tr.locator(".r-name").fill(name); tr.locator(".r-mat").select_option(mat); tr.locator(".r-th").select_option(th)
@@ -18,8 +18,9 @@ with sync_playwright() as p:
     row(0,"Top plate","FR4","5"); row(1,"Pin plate","FR4","3"); row(2,"Base","Acrylic","10")
     pg.click("#up-go"); pg.wait_for_timeout(400)
     check("check points compulsory: nothing written → error for plate 1", "Plate 1" in pg.inner_text("#up-err") and "No check points" in pg.inner_text("#up-err"), pg.inner_text("#up-err"))
-    pg.evaluate("()=>{window.prompt=()=> 'All holes Ø3.2 through';}"); ck0.locator(".chk-sel").select_option("__add__"); pg.wait_for_timeout(200)
-    ck0.locator(".chk-txt").fill("No burr on edges"); ck0.locator(".chk-btn").click()
+    ck0.locator(".chk-txt").fill("All holes Ø3.2 through"); ck0.locator(".chk-btn").click()
+    ck0.locator(".chk-txt").fill("No burr on edges"); ck0.locator(".chk-txt").press("Enter")
+    check("added check points listed below the box, one per line", ck0.locator("ol.chk-chips li").count()==2 and ck0.locator("ol.chk-chips li").nth(1).inner_text().startswith("☑ No burr"))
     ck1=pg.locator("#up-rows tr.ckrow").nth(1); ck1.locator(".chk-txt").fill("Pin holes Ø1.0")   # typed, not added – still counts
     pg.click("#up-go"); pg.wait_for_timeout(400)
     check("plate 3 still needs a check point or 'No check points'", "Plate 3" in pg.inner_text("#up-err"), pg.inner_text("#up-err"))
@@ -29,6 +30,9 @@ with sync_playwright() as p:
     jobs={j["part_name"]:j for j in db(pg,"cnc_jobs")}
     check("check points saved per plate", jobs["Top plate"].get("checkpoints")==["All holes Ø3.2 through","No burr on edges"] and jobs["Pin plate"].get("checkpoints")==["Pin holes Ø1.0"] and jobs["Base"].get("checkpoints")==[], {k:v.get("checkpoints") for k,v in jobs.items()})
     check("check points saved in the list for next time", sum(1 for x in db(pg,"cnc_lists") if x["kind"]=="checkpoint")==3)
+    tab(pg,"upload"); pg.wait_for_selector("#up-rows .chk-dl", state="attached")
+    check("next upload: saved check points come up in the box's list", len(pg.locator("#up-rows .chk-dl").first.locator("option").evaluate_all("e=>e.map(x=>x.value)"))==3)
+    tab(pg,"queue"); pg.wait_for_timeout(300)
     check("strip shows ☑ 3 check points", "☑ 3 check points" in pg.inner_text("#q-list .strip:nth-child(1)"))
     u=db(pg,"cnc_uploads")[0]
     uid=u["id"]
@@ -79,6 +83,9 @@ with sync_playwright() as p:
     as_role(pg,"admin","Admin User","dash")
     pt=pg.inner_text("#d-prs")
     check("project summary: MH0004 2/3 cut, 1 to cut, materials, programming pending, rework", "MH0004" in pt and "2 / 3" in pt and "FR4 5 mm" in pt and "Acrylic 10 mm" in pt and "Programming pending" in pt, pt)
+    rk=pg.inner_text("#d-rwk")
+    check("rework summary: total, to cut, hours", "TOTAL REWORKS" in rk.upper() and "REWORK HOURS" in rk.upper() and pg.locator("#d-rwk .n").first.inner_text()=="1", rk)
+    check("rework pie by project + by reason + hours bars", pg.locator("#d-rwp svg").count()==1 and pg.locator("#d-rwr svg").count()==1 and "MH0004" in pg.inner_text("#d-rwh"))
     rw=pg.inner_text("#d-rw")
     check("rework list: plate 2, reason, new file, old file", "Plate 2" in rw and "Pin hole position wrong" in rw and "MH0004 pin plate REWORK.dxf" in rw and "programming pending" in rw, rw)
     pg.select_option("select[data-f=status]","Rework"); pg.wait_for_timeout(300)
