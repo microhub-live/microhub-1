@@ -28,8 +28,8 @@ with sync_playwright() as p:
     check("tiles: Inventory group + Sales CRM", pg.eval_on_selector_all(".tile","e=>e.map(x=>x.querySelector('.tname').textContent)")==["Inventory","Sales CRM"])
     check("group tile shows large tag INV", pg.inner_text(".tile .mono")=="INV")
     pg.click(".tile >> nth=0"); pg.wait_for_timeout(200)
-    check("Inventory opens Pogo Pin Stock inside", pg.eval_on_selector_all(".tile .tname","e=>e.map(x=>x.textContent)")==["Pogo Pin Stock"] and pg.get_attribute(".tile","href")=="/pogopin/" and pg.is_visible("#grp-back"))
-    check("Inventory group shows revision R1.5 and master Excel for admin", pg.inner_text("#inv-ver")=="R1.5" and pg.is_visible("#inv-master"))
+    check("Inventory opens three boards: Pogo Pin, Electrical, Mechanical", pg.eval_on_selector_all(".tile .tname","e=>e.map(x=>x.textContent)")==["Pogo Pin Stock","Electrical Inventory","Mechanical Inventory"] and pg.get_attribute(".tile","href")=="/pogopin/" and pg.get_attribute(".tile >> nth=1","href")=="/inventory/electrical/" and pg.is_visible("#grp-back"), pg.eval_on_selector_all(".tile .tname","e=>e.map(x=>x.textContent)"))
+    check("Inventory group shows revision R2.0 and master Excel for admin", pg.inner_text("#inv-ver")=="R2.0" and pg.is_visible("#inv-master"))
     pg.evaluate("__db.pins.push({id:'pz',grp:'40 mil',type:'Probe',brand:'Ingun',part:'MASTER-1',qty:5,min:1,max:9})")
     with pg.expect_download(timeout=20000) as dd: pg.click("#inv-master")
     import zipfile as _z

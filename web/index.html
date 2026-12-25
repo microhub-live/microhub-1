@@ -328,8 +328,8 @@ function loadPortal() {
     }
   });
 }
-// Inventory is a group: General inventory + Pogo Pin stock (more stock systems can be added later)
-var GROUPS = { inventory: { name: "Inventory", tag: "INV", color: "teal", description: "Stock systems: Pogo Pin stock and general inventory", children: ["pogopin", "inventory"] } };
+// Inventory is a group of three boards: Pogo Pin, Electrical and Mechanical
+var GROUPS = { inventory: { name: "Inventory", tag: "INV", color: "teal", description: "Stock boards: Pogo Pin, Electrical and Mechanical", children: ["pogopin", "inv-electrical", "inv-mechanical"] } };
 function tileHtml(m, href, extra) {
   return '<a class="tile" data-slug="' + esc(m.slug) + '" href="' + esc(href) + '"><div class="mono ' + colorClass(m.color) + '">' + esc(m.tag || m.name.slice(0, 2).toUpperCase()) + "</div>" +
     '<div class="tname">' + esc(m.name) + '</div><div class="tdesc">' + esc(m.description) + "</div>" +
@@ -357,14 +357,14 @@ function showGroup(g) {
   var G = GROUPS[g], mods = (P.me.modules || []).filter(function (m) { return G.children.indexOf(m.slug) >= 0; });
   var inv = g === "inventory" && window.MHInv;
   $("tiles").innerHTML = '<div style="grid-column:1/-1;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><button class="btn" id="grp-back">&larr; All systems</button><h2 style="margin:0">' + esc(G.name) + "</h2>" +
-    (inv ? '<button class="btn sm" id="inv-ver" title="Inventory revision history">' + esc(MHInv.VERSION) + "</button>" + (P.me.is_admin ? '<span style="flex:1"></span><button class="btn" id="inv-master" title="Backup of the whole inventory: Pogo pins + General inventory">⬇ Inventory master Excel</button>' : "") : "") + "</div>" +
-    mods.map(function (m) { return tileHtml(m.slug === "inventory" ? Object.assign({}, m, { name: "General Inventory", description: "Items, stock in / out, reorder and reports" }) : m, safeHref(m.path)); }).join("");
+    (inv ? '<button class="btn sm" id="inv-ver" title="Inventory revision history">' + esc(MHInv.VERSION) + "</button>" + (P.me.is_admin ? '<span style="flex:1"></span><button class="btn" id="inv-master" title="Backup of the whole inventory: Pogo pins + Electrical + Mechanical">⬇ Inventory master Excel</button>' : "") : "") + "</div>" +
+    mods.map(function (m) { return tileHtml(m, safeHref(m.path)); }).join("");
   $("grp-back").onclick = function () { renderTiles(); };
   if (inv) {
     $("inv-ver").onclick = MHInv.versionModal;
     if ($("inv-master")) $("inv-master").onclick = function () {
       var b = this; b.disabled = true; toast("Preparing the inventory master Excel…");
-      MHInv.masterExcel(sb, P.me.name).then(function (r) { toast("Downloaded: " + r.pins + " pogo pins, " + r.items + " general items."); })
+      MHInv.masterExcel(sb, P.me.name).then(function (r) { toast("Downloaded: " + r.pins + " pogo pins, " + r.items + " electrical / mechanical items."); })
         .catch(function (e) { toast(msg(e), true); }).then(function () { b.disabled = false; });
     };
   }

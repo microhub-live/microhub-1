@@ -95,7 +95,7 @@
     var match=rows.filter(r=>self.f.every(f=>f(r)));
     if(this.op==='select'){
       var out=clone(match);
-      if(this.sel && this.sel.indexOf('item:inv_items')>=0) out.forEach(m=>{ var i=T('inv_items').find(x=>x.id===m.item_id); m.item=i?{name:i.name,code:i.code,unit:i.unit}:null; });
+      if(this.sel && this.sel.indexOf('item:inv_items')>=0) out.forEach(m=>{ var i=T('inv_items').find(x=>x.id===m.item_id); m.item=i?{name:i.name,code:i.code,unit:i.unit,department:i.department}:null; });
       if(this.ord){ var k=this.ord[0], d=this.ord[1]; out.sort((a,b)=> (a[k]>b[k]?1:a[k]<b[k]?-1:0)*d); }
       if(this.rng) out=out.slice(this.rng[0], this.rng[1]+1);
       if(this.one) return {data:out[0]||null,error:null};
@@ -216,6 +216,7 @@
   }
   function rpc(n,a){
     if(n.indexOf('cnc_')===0) return cncRpc(n,a);
+    if(n==='inv_next_code'){ var pf=String(a.p_prefix||'').toUpperCase(), mx=0; T('inv_items').forEach(function(i){ var m=new RegExp('^'+pf+'-(\\d+)$').exec(i.code||''); if(m) mx=Math.max(mx,+m[1]); }); return {data:/^[A-Z0-9]{2,4}$/.test(pf)?pf+'-'+pad(mx+1,3):null,error:null}; }
     if(n==='my_access'){ if(window.__deny) return err('NOT_AUTHORISED:'+me()); return {data:{email:me(),name:window.__name||'Admin User',is_admin:(window.__role||'admin')==='admin'&&!window.__tabs,role:window.__role||'admin',tabs:window.__tabs||null,module:a.p_module},error:null}; }
     if(n==='hr_loan_summary') return {data:T('hr_loans').map(l=>{ var pm=T('hr_loan_payments').filter(x=>x.loan_id===l.id).reduce((s,x)=>s+ +x.amount,0); var pp=T('hr_payroll').filter(x=>x.status==='Final'&&x.loan_alloc&&x.loan_alloc[l.id]).reduce((s,x)=>s+ +x.loan_alloc[l.id],0); return {loan_id:l.id,paid_manual:pm,paid_payroll:pp,balance:+l.amount-pm-pp}; }),error:null};
     if(n==='hr_loan_history') return {data:T('hr_loan_payments').filter(x=>x.loan_id===a.p_loan).map(x=>({month:x.month,amount:x.amount,source:'Manual',note:x.note})).concat(T('hr_payroll').filter(x=>x.status==='Final'&&x.loan_alloc&&x.loan_alloc[a.p_loan]).map(x=>({month:x.month,amount:x.loan_alloc[a.p_loan],source:'Payroll',note:''}))),error:null};

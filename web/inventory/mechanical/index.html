@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mechanical Inventory - Microhub</title>
+<link rel="stylesheet" href="/shared/app.css">
+<style>
+  .addcard, .movecard { max-width:920px; }
+  .astep { display:flex; gap:14px; padding:14px 0; border-top:1px solid var(--line, #e5e7eb); }
+  .anum { flex:none; width:34px; height:34px; border-radius:50%; background:#1f4e9c; color:#fff; font-weight:700; display:flex; align-items:center; justify-content:center; }
+  .abody { flex:1; min-width:0; } .abody h3 { margin:4px 0 8px; }
+  .acode { font-size:22px; font-weight:800; letter-spacing:1px; padding:6px 10px; border-radius:10px; background:#f1f5f9; display:inline-block; min-width:120px; }
+  .acode.ok { background:#dcfce7; color:#166534; }
+  .pfxrow { margin-top:8px; display:flex; flex-wrap:wrap; gap:6px; align-items:center; }
+  .chip.pfx { cursor:pointer; border:1px solid #c7d2fe; background:#eef2ff; color:#1e1b4b; border-radius:999px; padding:3px 10px; font-weight:700; }
+  .chip.pfx:hover { background:#e0e7ff; }
+  .btn.big { font-size:16px; padding:10px 18px; }
+  .movecard.in { border-top:5px solid #16a34a; } .movecard.out { border-top:5px solid #dc2626; }
+  .movecard input.bigin { font-size:18px; font-weight:700; }
+  .sm-now { margin-top:6px; font-size:14px; }
+  @media (max-width:640px) { .astep { gap:8px; } .anum { width:28px; height:28px; } }
+</style>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
+<script src="/shared/app.js"></script>
+<script src="/shared/inventory-common.js"></script>
+</head>
+<body>
+<script>window.INV_DEPT = "Mechanical";</script>
+<script src="/inventory/inventory.js"></script>
+</body>
+</html>

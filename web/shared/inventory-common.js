@@ -1,9 +1,15 @@
-/* Inventory (Pogo Pin Stock + General Inventory): revision history and the master Excel backup.
+/* Inventory (Pogo Pin Stock + Electrical + Mechanical Inventory): revision history and the master Excel backup.
    Used by /pogopin/, /inventory/ and the Inventory group on the portal. */
 (function (g) {
   "use strict";
   // newest first; the first entry is the current revision
   var CHANGELOG = [
+    { v: "R2.0", date: "2026-12-25", items: [
+      "Inventory has three boards: Pogo Pin, Electrical Inventory and Mechanical Inventory (General Inventory is split into Electrical and Mechanical)",
+      "Each board is its own system: the admin gives access per board, so each department sees and manages only its own stock (everyone who had General Inventory got both boards with the same role)",
+      "Simple item fields: product name, part number, make, category, quantity, unit, rate, minimum qty, vendor, remarks – the department is fixed by the board, so it is not asked",
+      "Location / rack (bin) removed from the item screens, lists, filters and charts",
+      "Item codes (PREFIX-001 …) stay unique across both boards"] },
     { v: "R1.5", date: "2026-12-22", items: [
       "Pogo Pin Stock: tip style is compulsory too; the four compulsory fields (tip style, collar height, current rating, spring force) are together on the first line, optional fields below"] },
     { v: "R1.4", date: "2026-12-22", items: [
@@ -98,12 +104,12 @@
         fetchAll(sb, "inv_items", "name"), fetchAll(sb, "inv_movements", "ts", "*, item:inv_items(name,code,part_no,unit)"), fetchAll(sb, "inv_lists", "kind")
       ]).then(function (r) {
         var pins = r[0].rows, log = r[1].rows, pl = r[2].rows, items = r[3].rows, mv = r[4].rows, il = r[5].rows;
-        var notes = r.map(function (x, i) { return x.err ? ["Pogo pins", "Pogo log", "Pogo lists", "General items", "General movements", "General lists"][i] + ": not included (" + x.err + ")" : null; }).filter(Boolean);
+        var notes = r.map(function (x, i) { return x.err ? ["Pogo pins", "Pogo log", "Pogo lists", "Electrical / Mechanical items", "Electrical / Mechanical movements", "Inventory lists"][i] + ": not included (" + x.err + ")" : null; }).filter(Boolean);
         var names = { issue: "Issued", "in": "Stock in", rm: "Removed" };
         var sheets = [
           { name: "Info", header: ["Field", "Value"], rows: [
             ["File", "Microhub inventory master (backup)"], ["Revision", VERSION], ["Created", dt(new Date())], ["Created by", who || ""],
-            ["Pogo pin items", pins.length], ["Pogo log entries", log.length], ["General inventory items", items.length], ["General movements", mv.length]].concat(notes.map(function (x) { return ["Note", x]; })) },
+            ["Pogo pin items", pins.length], ["Pogo log entries", log.length], ["Electrical items", items.filter(function (i) { return i.department === "Electrical"; }).length], ["Mechanical items", items.filter(function (i) { return i.department === "Mechanical"; }).length], ["Electrical / Mechanical movements", mv.length]].concat(notes.map(function (x) { return ["Note", x]; })) },
           { name: "Pogo pins", header: ["Pitch / group", "Type", "Make / brand", "Part number", "Qty", "Min", "Max", "Status", "Order qty (to max)", "Location", "Rate", "Stock value", "Vendor", "Remarks",
               "Tip style", "Tip diameter (mm)", "Collar height (mm)", "Current (A)", "Full length (mm)", "Working travel (mm)", "Spring force (gf)", "Plating", "Termination", "Created"],
             rows: pins.map(function (p) { var e = function (v) { return v == null ? "" : v; }; return [p.grp, p.type, p.brand, p.part, n(p.qty), n(p.min), n(p.max), pinStatus(p), pinStatus(p) === "Available" ? 0 : Math.max(0, n(p.max) - n(p.qty)), p.location || "", n(p.unit_cost), Math.round(n(p.qty) * n(p.unit_cost) * 100) / 100, p.vendor || "", p.remarks || "",
@@ -111,11 +117,11 @@
           { name: "Pogo log", header: ["Date", "Entry", "Pin", "Qty (+/-)", "Project / reason", "Issued to / supplier / remarks", "By", "Reference"],
             rows: log.slice().reverse().map(function (l) { return [dt(l.ts), names[l.type] || l.type, l.label, (l.type === "in" ? 1 : -1) * n(l.qty), l.project || "", l.to_name || "", l.by_name || "", l.ref || ""]; }) },
           { name: "Pogo lists", header: ["List", "Name", "Active"], rows: pl.map(function (x) { return [x.kind, x.name, x.active ? "Yes" : "No"]; }) },
-          { name: "General items", header: ["Code", "Product name", "Part number", "Make", "Department", "Category", "Unit", "Location", "Qty", "Min qty", "Rate", "Stock value", "Status", "Vendor", "Remarks", "Active", "Description"],
+          { name: "Elec & Mech items", header: ["Code", "Product name", "Part number", "Make", "Department", "Category", "Unit", "Location", "Qty", "Min qty", "Rate", "Stock value", "Status", "Vendor", "Remarks", "Active", "Description"],
             rows: items.map(function (i) { return [i.code || "", i.name, i.part_no || "", i.make || "", i.department || "", i.category || "", i.unit || "", i.location || "", n(i.qty), n(i.min_qty), n(i.unit_cost), Math.round(n(i.qty) * n(i.unit_cost) * 100) / 100, invStatus(i), i.vendor || "", i.remarks || "", i.active ? "Yes" : "No", i.description || ""]; }) },
-          { name: "General movements", header: ["Date", "Code", "Product", "Part number", "Entry", "Qty (+/-)", "Unit", "Balance after", "Reference", "Project", "Source", "Source ref", "Done by", "Notes"],
+          { name: "Elec & Mech movements", header: ["Date", "Code", "Product", "Part number", "Entry", "Qty (+/-)", "Unit", "Balance after", "Reference", "Project", "Source", "Source ref", "Done by", "Notes"],
             rows: mv.slice().reverse().map(function (m) { var it = m.item || {}; return [dt(m.ts), it.code || "", it.name || "(deleted)", it.part_no || "", m.type === "in" ? "IN" : "OUT", (m.type === "in" ? 1 : -1) * n(m.qty), it.unit || "", m.balance_after == null ? "" : n(m.balance_after), m.reference || "", m.project_code || "", m.source || "", m.source_ref || "", m.by_name || "", m.notes || ""]; }) },
-          { name: "General lists", header: ["List", "Name", "Active"], rows: il.map(function (x) { return [x.kind, x.name, x.active ? "Yes" : "No"]; }) }];
+          { name: "Inventory lists", header: ["List", "Name", "Active"], rows: il.map(function (x) { return [x.kind, x.name, x.active ? "Yes" : "No"]; }) }];
         var d = new Date(), ymd = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
         MH.saveBlob(MH.xlsxBlob(sheets), "Microhub-Inventory-master-" + ymd + ".xlsx");
         return { pins: pins.length, items: items.length, notes: notes };

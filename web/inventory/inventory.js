@@ -1,38 +1,17 @@
-/* Inventory - standard stock management */
+/* Electrical / Mechanical Inventory – one simple stock board per department (window.INV_DEPT) */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var items = [], moves = [], depts = [];
-  var DEPT_DEFAULT = ["Electrical", "Mechanical", "General"], ADD = "__add__";
+  // one board per department: /inventory/electrical/ and /inventory/mechanical/
+  var DEPT = window.INV_DEPT === "Mechanical" ? "Mechanical" : "Electrical";
+  var BOARD = DEPT === "Mechanical" ? "inv-mechanical" : "inv-electrical", TITLE = DEPT + " Inventory";
+  var EX = DEPT === "Mechanical" ? { name: "SS linear rod 8 mm", part: "LR-8-300", make: "Misumi", cat: "Hardware" } : { name: "Resistor 10k 0805", part: "RC0805FR-0710KL", make: "Yageo", cat: "Resistor" };
+  var items = [], moves = [];
   function loadItems() {
-    return Promise.all([M.all("inv_items", { order: "name" }), M.all("inv_lists", { order: "sort" }).catch(function () { return []; })]).then(function (r) {
-      items = r[0]; depts = r[1].filter(function (x) { return x.kind === "department" && x.active; }).map(function (x) { return x.name; }); return items;
-    });
-  }
-  function deptList() {
-    var seen = {}, out = [];
-    DEPT_DEFAULT.concat(depts).concat(items.map(function (i) { return i.department; }).sort()).forEach(function (d) { if (d && !seen[d.toLowerCase()]) { seen[d.toLowerCase()] = 1; out.push(d); } });
-    return out;
-  }
-  // department dropdown in the item form: ＋ Add new department (saved in inv_lists)
-  function wireDept(sel) {
-    if (!sel) return;
-    var cur = sel.value;
-    sel.innerHTML = deptList().map(function (d) { return '<option value="' + esc(d) + '">' + esc(d) + "</option>"; }).join("") + (canItems() ? '<option value="' + ADD + '">＋ Add new department…</option>' : "");
-    sel.value = cur && deptList().indexOf(cur) >= 0 ? cur : "General";
-    var prev = sel.value;
-    sel.onchange = function () {
-      if (sel.value !== ADD) { prev = sel.value; return; }
-      sel.value = prev;
-      var n = window.prompt("New department:", ""); if (!n || !n.trim()) return;
-      n = n.trim();
-      M.insert("inv_lists", { kind: "department", name: n, sort: 100 }).catch(function (e) { if (!/already exists|duplicate/i.test(M.msg(e))) throw e; })
-        .then(function () { if (depts.indexOf(n) < 0) depts.push(n); wireDept(sel); sel.value = n; prev = n; M.toast("Department " + n + " added."); })
-        .catch(function (e) { M.toast(M.msg(e), true); });
-    };
+    return M.all("inv_items", { order: "name", eq: { department: DEPT } }).then(function (r) { items = r; return items; });
   }
   function loadMoves(opts) {
-    return M.all("inv_movements", Object.assign({ select: "*, item:inv_items(name,code,unit)", order: "ts", asc: false }, opts || {}))
-      .then(function (r) { r.forEach(function (m) { m.item_name = m.item ? m.item.name : "(deleted)"; m.item_code = m.item ? m.item.code : ""; m.unit = m.item ? m.item.unit : ""; }); moves = r; return r; });
+    return M.all("inv_movements", Object.assign({ select: "*, item:inv_items(name,code,unit,department)", order: "ts", asc: false }, opts || {}))
+      .then(function (r) { r = r.filter(function (m) { return !m.item || m.item.department === DEPT; }); r.forEach(function (m) { m.item_name = m.item ? m.item.name : "(deleted)"; m.item_code = m.item ? m.item.code : ""; m.unit = m.item ? m.item.unit : ""; }); moves = r; return r; });
   }
   function status(i) { return M.num(i.qty) <= 0 ? "Out" : (M.num(i.min_qty) > 0 && M.num(i.qty) <= M.num(i.min_qty) ? "Low" : "OK"); }
   var ST_KIND = { OK: "ok", Low: "warn", Out: "bad" };
@@ -40,15 +19,14 @@
   function label(i) { return (i.code ? i.code + " - " : "") + i.name + (i.part_no ? " (" + i.part_no + ")" : ""); }
   var ITEM_COLS = [
     { key: "name", label: "Product", fmt: function (i) { return "<b>" + esc(i.name) + "</b>" + (i.code ? '<div class="hint">' + esc(i.code) + "</div>" : ""); } },
-    { key: "part_no", label: "Part no." }, { key: "make", label: "Make" }, { key: "department", label: "Department" },
+    { key: "part_no", label: "Part no." }, { key: "make", label: "Make" }, { key: "category", label: "Category" },
     { key: "qty", label: "In stock", num: true, fmt: function (i) { return "<b>" + M.fmtNum(i.qty) + "</b> " + esc(i.unit); }, text: function (i) { return M.num(i.qty); } },
     { key: "unit_cost", label: "Rate", num: true, fmt: function (i) { return M.money(i.unit_cost); }, text: function (i) { return M.num(i.unit_cost); } },
     { key: "value", label: "Value", num: true, fmt: function (i) { return M.money(value(i)); }, text: value, sort: value },
     { key: "vendor", label: "Vendor" },
-    { key: "status", label: "Status", fmt: function (i) { return M.pill(status(i), ST_KIND[status(i)]); }, text: status, sort: status },
-    { key: "location", label: "Location" }];
+    { key: "status", label: "Status", fmt: function (i) { return M.pill(status(i), ST_KIND[status(i)]); }, text: status, sort: status }];
   var ITEM_EXPORT = [{ key: "code", label: "Code" }, { key: "prefix", label: "Prefix" }, { key: "name", label: "Product name" }, { key: "part_no", label: "Part number" }, { key: "make", label: "Make" },
-    { key: "department", label: "Department" }, { key: "category", label: "Category" }, { key: "unit", label: "Unit" }, { key: "location", label: "Location" },
+    { key: "department", label: "Department" }, { key: "category", label: "Category" }, { key: "unit", label: "Unit" },
     { key: "qty", label: "Qty", text: function (i) { return M.num(i.qty); } }, { key: "min_qty", label: "Min qty", text: function (i) { return M.num(i.min_qty); } },
     { key: "unit_cost", label: "Rate", text: function (i) { return M.num(i.unit_cost); } }, { key: "value", label: "Value", text: value }, { key: "status", label: "Status", text: status },
     { key: "vendor", label: "Vendor" }, { key: "remarks", label: "Remarks" }, { key: "active", label: "Active", text: function (i) { return i.active ? "Yes" : "No"; } }, { key: "description", label: "Description" }];
@@ -98,16 +76,15 @@
     var since = M.ymd(new Date(Date.now() - 30 * 86400000));
     return Promise.all([loadItems(), loadMoves({ gte: { ts: since } })]).then(function () {
       var all = items.filter(function (i) { return i.active; });
-      var F = [["department", "All departments"], ["category", "All categories"], ["make", "All makes"], ["vendor", "All vendors"], ["location", "All locations"]];
+      var F = [["category", "All categories"], ["make", "All makes"], ["vendor", "All vendors"]];
       el.innerHTML = '<div class="card dfilt"><div class="bar" style="margin:0"><b class="hint" style="margin:0">Filter the dashboard:</b>' +
         F.map(function (f) { return '<select id="df-' + f[0] + '"><option value="">' + f[1] + "</option>" + M.uniq(all.map(function (i) { return i[f[0]]; })).map(function (v) { return '<option value="' + esc(v) + '">' + esc(v) + "</option>"; }).join("") + "</select>"; }).join("") +
         '<select id="df-status"><option value="">All status</option><option>OK</option><option>Low</option><option>Out</option></select><button class="btn sm" id="df-clear">Clear</button>' +
         '<span class="hint" style="margin:0">Click any chart, bar or count to see the items.</span></div></div>' +
         '<div id="d-c"></div><div class="grid"><div class="card"><h3>Stock status</h3><div id="d-st"></div></div>' +
-        '<div class="card"><h3>Stock value by department</h3><div id="d-dep"></div></div>' +
         '<div class="card"><h3>Stock value by category</h3><div id="d-cat"></div></div><div class="card"><h3>Items by make</h3><div id="d-make"></div></div>' +
         '<div class="card"><h3>Stock value by vendor</h3><div id="d-ven"></div></div><div class="card"><h3>In vs out (last 30 days, qty)</h3><div id="d-io"></div></div>' +
-        '<div class="card"><h3>Most used items (out, 30 days)</h3><div id="d-top"></div></div><div class="card"><h3>Stock value by location</h3><div id="d-loc"></div></div>' +
+        '<div class="card"><h3>Most used items (out, 30 days)</h3><div id="d-top"></div></div>' +
         '<div class="card"><h3>Low / out – shortfall to minimum</h3><div id="d-short"></div></div></div>' +
         '<div class="card gap"><h3>Latest movements</h3><div id="d-mv"></div></div>';
       function draw() {
@@ -130,7 +107,6 @@
         var by = function (key, title) { return function (lab) { drillItems(title + ": " + lab, act.filter(function (i) { return (i[key] || "(blank)") === lab; })); }; };
         var g = function (key) { return function (i) { return i[key] || "(blank)"; }; };
         M.pie("d-st", M.groupSum(act, status), { colors: { OK: "#22c55e", Low: "#f59e0b", Out: "#ef4444" }, onClick: function (lab) { drillItems(lab + " items", act.filter(function (i) { return status(i) === lab; })); } });
-        M.pie("d-dep", M.groupSum(act, g("department"), value), { donut: true, fmt: M.money, centerLabel: "value", onClick: by("department", "Department") });
         M.pie("d-cat", M.groupSum(act, g("category"), value), { donut: true, fmt: M.money, top: 8, centerLabel: "value", onClick: by("category", "Category") });
         M.pie("d-make", M.groupSum(act, g("make")), { top: 8, onClick: by("make", "Make") });
         M.bars("d-ven", M.groupSum(act, g("vendor"), value), { fmt: M.money, onClick: by("vendor", "Vendor") });
@@ -138,7 +114,6 @@
         M.pie("d-io", [{ label: "In", value: ioIn.reduce(function (s, m) { return s + M.num(m.qty); }, 0) }, { label: "Out", value: ioOut.reduce(function (s, m) { return s + M.num(m.qty); }, 0) }],
           { colors: { In: "#22c55e", Out: "#ef4444" }, onClick: function (lab) { drillMoves("Stock " + lab.toUpperCase() + " – last 30 days", lab === "In" ? ioIn : ioOut); } });
         M.bars("d-top", M.groupSum(ioOut, function (m) { return m.item_name; }, function (m) { return m.qty; }), { onClick: function (lab) { drillMoves("Used: " + lab + " – last 30 days", ioOut.filter(function (m) { return m.item_name === lab; })); } });
-        M.bars("d-loc", M.groupSum(act, g("location"), value), { fmt: M.money, onClick: by("location", "Location") });
         var low = act.filter(function (i) { return status(i) !== "OK"; });
         M.bars("d-short", low.map(function (i) { return { label: i.name, value: Math.max(0, M.num(i.min_qty) - M.num(i.qty)) }; }).sort(function (a, b) { return b.value - a.value; }),
           { onClick: function (lab) { drillItems("To reorder: " + lab, low.filter(function (i) { return i.name === lab; })); } });
@@ -153,35 +128,30 @@
   function itemsTab(el) {
     var can = canItems();
     return M.crud(el, {
-      title: "Items", itemName: "item", table: "inv_items", exportName: "Inventory-Items", load: loadItems, wideView: true,
+      title: "Items", itemName: "item", table: "inv_items", exportName: DEPT + "-Inventory-Items", load: loadItems, wideView: true,
       canAdd: false, canEdit: can, canDelete: A.canDelete(),
       fields: function (i) {
         return [
           { key: "name", label: "Product name", required: true }, { key: "part_no", label: "Part number" },
           { key: "make", label: "Make", type: "datalist", list: M.uniq(items.map(function (x) { return x.make; })) },
-          { key: "department", label: "Department", type: "select", options: deptList(), "default": "General", required: true },
           i ? { key: "qty", label: "Current qty (change via Stock In / Out)", type: "number", readonly: true } : { key: "qty", label: "Opening qty", type: "number", min: 0 },
           { key: "unit", label: "Unit", "default": "Nos", type: "datalist", list: ["Nos", "Pcs", "Set", "Kg", "Mtr", "Box", "Ltr", "Roll"] },
           { key: "unit_cost", label: "Rate (₹ per unit)", type: "number", min: 0 },
           { key: "vendor", label: "Vendor", type: "datalist", list: M.uniq(items.map(function (x) { return x.vendor; })) },
-          { key: "category", label: "Category", type: "datalist", list: M.uniq(items.map(function (x) { return x.category; })), "default": "General" },
-          { key: "location", label: "Location / rack", type: "datalist", list: M.uniq(items.map(function (x) { return x.location; })) },
+          { key: "category", label: "Category", type: "datalist", list: M.uniq(items.map(function (x) { return x.category; })) },
           { key: "min_qty", label: "Minimum qty (reorder level)", type: "number", min: 0 },
           { key: "code", label: "Item code (Microhub prefix – fixed)", readonly: true },
           { key: "active", label: "Active", type: "checkbox", "default": true },
           { key: "remarks", label: "Remarks", type: "textarea", rows: 2 },
           { key: "description", label: "Description / specification", type: "textarea" }];
       },
-      search: function (i) { return [i.code, i.prefix, i.name, i.part_no, i.make, i.vendor, i.department, i.category, i.location, i.remarks, i.description].join(" "); },
-      afterForm: function () { wireDept($("cf-department")); },
+      search: function (i) { return [i.code, i.prefix, i.name, i.part_no, i.make, i.vendor, i.category, i.remarks, i.description].join(" "); },
       exportCols: ITEM_EXPORT,
       filters: [
-        { key: "department", label: "Department", options: function (r) { return M.uniq(r.map(function (i) { return i.department; })); } },
         { key: "prefix", label: "Prefix", options: function (r) { return M.uniq(r.map(function (i) { return i.prefix; })); } },
         { key: "make", label: "Make", options: function (r) { return M.uniq(r.map(function (i) { return i.make; })); } },
         { key: "vendor", label: "Vendor", options: function (r) { return M.uniq(r.map(function (i) { return i.vendor; })); } },
         { key: "category", label: "Category", options: function (r) { return M.uniq(r.map(function (i) { return i.category; })); } },
-        { key: "location", label: "Location", options: function (r) { return M.uniq(r.map(function (i) { return i.location; })); } },
         { key: "qty", label: "Status", options: ["OK", "Low", "Out"], match: function (i, v) { return status(i) === v; } },
         { key: "active", label: "Active", options: [{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }], match: function (i, v) { return String(i.active) === v; } }],
       columns: ITEM_COLS,
@@ -189,10 +159,10 @@
         return '<p class="summary"><b>' + rows.length + "</b> item(s) &middot; Stock value <b>" + M.money(rows.reduce(function (s, i) { return s + value(i); }, 0)) +
           "</b> &middot; Low <b>" + rows.filter(function (i) { return status(i) === "Low"; }).length + "</b> &middot; Out <b>" + rows.filter(function (i) { return status(i) === "Out"; }).length + "</b></p>";
       },
-      prepare: function (o, i) { if (i) delete o.qty; return o; },
+      prepare: function (o, i) { if (i) delete o.qty; o.department = DEPT; return o; },
       viewTitle: function (i) { return i.name; },
       view: function (i) {
-        return '<dl class="view">' + [["Part number", i.part_no], ["Make", i.make], ["Department", i.department], ["Code", i.code], ["Category", i.category], ["Location", i.location], ["In stock", M.fmtNum(i.qty) + " " + i.unit],
+        return '<dl class="view">' + [["Part number", i.part_no], ["Make", i.make], ["Code", i.code], ["Category", i.category], ["In stock", M.fmtNum(i.qty) + " " + i.unit],
           ["Minimum qty", M.fmtNum(i.min_qty)], ["Status", status(i)], ["Rate", M.money(i.unit_cost)], ["Stock value", M.money(value(i))], ["Vendor", i.vendor],
           ["Active", i.active ? "Yes" : "No"], ["Remarks", i.remarks], ["Description", i.description]].map(function (x) { return "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1] || "") + "</dd>"; }).join("") +
           '</dl><h3 style="margin:16px 0 6px">Movement history</h3><div id="iv-hist"><div class="hint">Loading…</div></div>';
@@ -213,9 +183,8 @@
         tb.innerHTML = '<button class="btn pri" id="iv-new">＋ Add new item</button> <button class="btn" id="iv-tpl">Template</button> <button class="btn" id="iv-up">⬆ Upload Excel</button> ';
         $("iv-new").onclick = function () { A.go("add"); };
         $("iv-tpl").onclick = function () {
-          M.exportExcel("inventory-upload-template", [{ name: "Items", header: ["Product Name", "Part No", "Make", "Department", "Qty", "Rate", "Vendor", "Remarks", "Unit", "Category", "Location", "Min Qty", "Code", "Description"],
-            rows: [["Resistor 10k 0805", "RC0805FR-0710KL", "Yageo", "Electrical", 500, 0.5, "Element14", "", "Nos", "Electronics", "Rack A1", 100, "", ""],
-              ["SS linear rod 8 mm", "LR-8-300", "Misumi", "Mechanical", 20, 450, "Misumi India", "300 mm length", "Nos", "Hardware", "Rack M2", 4, "", ""]] }]);
+          M.exportExcel(DEPT.toLowerCase() + "-inventory-upload-template", [{ name: "Items", header: ["Product Name", "Part No", "Make", "Qty", "Unit", "Rate", "Min Qty", "Category", "Vendor", "Remarks", "Description"],
+            rows: [[EX.name, EX.part, EX.make, 100, "Nos", 0, 10, EX.cat, "", "", ""]] }]);
         };
         $("iv-up").onclick = function () {
           M.pickFile().then(importItems).then(function (r) { if (r) { M.toast(r); return ctx.reload(); } }).catch(function (e) { M.toast(M.msg(e), true); });
@@ -233,10 +202,11 @@
       if (!name || seen[name.toLowerCase()]) { skipped++; return; }
       seen[name.toLowerCase()] = 1;
       var n = function (keys) { var v = M.pick(r, keys); return v !== "" && isFinite(Number(v)) ? Math.max(0, Number(v)) : null; };
-      var o = { name: name };
-      var code = String(M.pick(r, ["Code", "Item Code", "SKU", "Part No"]) || ""); if (code) o.code = code;
-      ["category", "unit", "location"].forEach(function (k) { var v = String(M.pick(r, [k, k === "unit" ? "UOM" : k === "location" ? "Rack" : "Group"]) || ""); if (v) o[k] = v; });
-      [["part_no", ["Part No", "Part Number", "Part No.", "MPN"]], ["make", ["Make", "Brand", "Manufacturer"]], ["vendor", ["Vendor", "Supplier"]], ["department", ["Department", "Dept"]], ["remarks", ["Remarks", "Remark", "Notes"]]]
+      var o = { name: name, department: DEPT };
+      var code = String(M.pick(r, ["Code", "Item Code", "SKU"]) || ""); if (code) o.code = code;
+      var pf = String(M.pick(r, ["Prefix"]) || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); if (!code && /^[A-Z0-9]{2,4}$/.test(pf)) o.prefix = pf;
+      ["category", "unit"].forEach(function (k) { var v = String(M.pick(r, [k, k === "unit" ? "UOM" : "Group"]) || ""); if (v) o[k] = v; });
+      [["part_no", ["Part No", "Part Number", "Part No.", "MPN"]], ["make", ["Make", "Brand", "Manufacturer"]], ["vendor", ["Vendor", "Supplier"]], ["remarks", ["Remarks", "Remark", "Notes"]]]
         .forEach(function (x) { var v = String(M.pick(r, x[1]) || "").trim(); if (v) o[x[0]] = v; });
       var desc = String(M.pick(r, ["Description", "Specification"]) || ""); if (desc && desc !== name) o.description = desc;
       var mn = n(["Min Qty", "Minimum", "Reorder Level", "Min"]); if (mn != null) o.min_qty = mn;
@@ -265,13 +235,12 @@
     return loadItems().then(function () {
       var used = {}; items.forEach(function (i) { if (i.prefix) used[i.prefix] = (used[i.prefix] || 0) + 1; });
       var dl = function (id, list) { return '<datalist id="' + id + '">' + M.uniq(list).map(function (v) { return '<option value="' + esc(v) + '">'; }).join("") + "</datalist>"; };
-      el.innerHTML = '<div class="card addcard"><h2 style="margin-top:0">＋ Add new item</h2><p class="hint" style="margin-top:-6px">Fill the boxes from top to bottom. Boxes with <span class="req">*</span> are required.</p>' +
+      el.innerHTML = '<div class="card addcard"><h2 style="margin-top:0">＋ Add new item – ' + esc(TITLE) + '</h2><p class="hint" style="margin-top:-6px">Fill the boxes from top to bottom. Boxes with <span class="req">*</span> are required.</p>' +
         '<div class="astep"><div class="anum">1</div><div class="abody"><h3>What is the item?</h3><div class="fgrid">' +
-          '<div class="full"><label for="an-name">Product name <span class="req">*</span></label><input id="an-name" placeholder="e.g. Resistor 10k 0805, SS linear rod 8 mm" autocomplete="off"></div>' +
+          '<div class="full"><label for="an-name">Product name <span class="req">*</span></label><input id="an-name" placeholder="e.g. ' + esc(EX.name) + '" autocomplete="off"></div>' +
           '<div><label for="an-part">Part number</label><input id="an-part"></div>' +
           '<div><label for="an-make">Make</label><input id="an-make" list="an-dl-make"></div>' +
-          '<div><label for="an-dept">Department <span class="req">*</span></label><select id="an-dept"></select></div>' +
-          '<div><label for="an-cat">Category</label><input id="an-cat" list="an-dl-cat" placeholder="e.g. Electronics, Hardware"></div></div></div></div>' +
+          '<div class="full"><label for="an-cat">Category</label><input id="an-cat" list="an-dl-cat" placeholder="e.g. ' + (DEPT === "Mechanical" ? "Hardware, Bearing, Fastener" : "Resistor, Connector, IC") + '"></div></div></div></div>' +
         '<div class="astep"><div class="anum">2</div><div class="abody"><h3>Microhub prefix &amp; item code</h3>' +
           '<p class="hint">The prefix (2–4 letters) names the item family, e.g. <b>RES</b> for resistors. The system gives the next number: RES-001, RES-002 … The code cannot be changed later, so every movement can be tracked by it.</p>' +
           '<div class="fgrid"><div><label for="an-pfx">Prefix <span class="req">*</span></label><input id="an-pfx" maxlength="4" style="text-transform:uppercase;font-weight:700;letter-spacing:1px" placeholder="e.g. RES"></div>' +
@@ -283,18 +252,21 @@
           '<div><label for="an-qty">Opening quantity</label><input id="an-qty" type="number" min="0" step="any" value="0"></div>' +
           '<div><label for="an-unit">Unit</label><input id="an-unit" list="an-dl-unit" value="Nos"></div>' +
           '<div><label for="an-rate">Rate (₹ per unit)</label><input id="an-rate" type="number" min="0" step="any"></div>' +
-          '<div><label for="an-min">Minimum qty (reorder level)</label><input id="an-min" type="number" min="0" step="any"></div>' +
-          '<div><label for="an-loc">Location / rack</label><input id="an-loc" list="an-dl-loc"></div></div></div></div>' +
+          '<div><label for="an-min">Minimum qty (reorder level)</label><input id="an-min" type="number" min="0" step="any"></div></div></div></div>' +
         '<div class="astep"><div class="anum">4</div><div class="abody"><h3>Supplier &amp; notes</h3><div class="fgrid">' +
           '<div><label for="an-vendor">Vendor</label><input id="an-vendor" list="an-dl-vendor"></div>' +
           '<div class="full"><label for="an-rem">Remarks</label><input id="an-rem"></div>' +
           '<div class="full"><label for="an-desc">Description / specification</label><textarea id="an-desc" rows="2"></textarea></div></div></div></div>' +
         '<div class="err" id="an-err"></div><div class="foot" style="justify-content:flex-start"><button class="btn pri big" id="an-save">✔ Add item</button><button class="btn big" id="an-save2">✔ Add and add another</button></div></div>' +
-        dl("an-dl-make", items.map(function (x) { return x.make; })) + dl("an-dl-cat", items.map(function (x) { return x.category; }).concat(["General"])) +
-        dl("an-dl-unit", ["Nos", "Pcs", "Set", "Kg", "Mtr", "Box", "Ltr", "Roll"]) + dl("an-dl-loc", items.map(function (x) { return x.location; })) + dl("an-dl-vendor", items.map(function (x) { return x.vendor; }));
-      wireDept($("an-dept"));
+        dl("an-dl-make", items.map(function (x) { return x.make; })) + dl("an-dl-cat", items.map(function (x) { return x.category; })) +
+        dl("an-dl-unit", ["Nos", "Pcs", "Set", "Kg", "Mtr", "Box", "Ltr", "Roll"]) + dl("an-dl-vendor", items.map(function (x) { return x.vendor; }));
       var pfxTouched = false;
-      var showCode = function () { var c = nextCode($("an-pfx").value); $("an-code").textContent = c || "–"; $("an-code").classList.toggle("ok", !!c); };
+      var codeSeq = 0;
+      var showCode = function () {
+        var pf = $("an-pfx").value, c = nextCode(pf), my = ++codeSeq;
+        $("an-code").textContent = c || "–"; $("an-code").classList.toggle("ok", !!c);
+        if (c) M.sb.rpc("inv_next_code", { p_prefix: pf }).then(function (r) { if (my === codeSeq && r && r.data) $("an-code").textContent = r.data; });
+      };
       var suggest = function () {
         // item families: first letters of the first word (RES for Resistor), an already-used family first
         var w = String($("an-name").value || "").toUpperCase().replace(/[^A-Z ]+/g, " ").trim().split(/\s+/)[0] || "";
@@ -310,13 +282,12 @@
       suggest();
       var save = function (again) {
         var b = again ? $("an-save2") : $("an-save"); $("an-err").textContent = "";
-        var o = { name: $("an-name").value.trim(), part_no: $("an-part").value.trim() || null, make: $("an-make").value.trim() || null, department: $("an-dept").value,
-          category: $("an-cat").value.trim() || "General", prefix: $("an-pfx").value.trim().toUpperCase(), qty: M.num($("an-qty").value), unit: $("an-unit").value.trim() || "Nos",
-          unit_cost: M.num($("an-rate").value), min_qty: M.num($("an-min").value), location: $("an-loc").value.trim() || null, vendor: $("an-vendor").value.trim() || null,
+        var o = { name: $("an-name").value.trim(), part_no: $("an-part").value.trim() || null, make: $("an-make").value.trim() || null, department: DEPT,
+          category: $("an-cat").value.trim() || null, prefix: $("an-pfx").value.trim().toUpperCase(), qty: M.num($("an-qty").value), unit: $("an-unit").value.trim() || "Nos",
+          unit_cost: M.num($("an-rate").value), min_qty: M.num($("an-min").value), vendor: $("an-vendor").value.trim() || null,
           remarks: $("an-rem").value.trim() || null, description: $("an-desc").value.trim() || null, active: true };
         try {
           if (!o.name) { $("an-name").focus(); throw new Error("Enter the product name."); }
-          if (!o.department || o.department === ADD) throw new Error("Choose the department.");
           if (!/^[A-Z0-9]{2,4}$/.test(o.prefix)) { $("an-pfx").focus(); throw new Error("Enter a prefix of 2 to 4 letters (or pick a suggestion)."); }
           if (o.qty < 0 || o.unit_cost < 0 || o.min_qty < 0) throw new Error("Quantity, rate and minimum cannot be negative.");
         } catch (e) { $("an-err").textContent = e.message; return; }
@@ -324,7 +295,7 @@
         M.insert("inv_items", o).then(loadItems).then(function () {
           var mine = items.filter(function (i) { return i.prefix === o.prefix && i.name === o.name; }).sort(function (a, c) { return String(c.created_at || "").localeCompare(String(a.created_at || "")) || String(c.code).localeCompare(String(a.code)); })[0];
           M.toast("Added " + (mine && mine.code ? mine.code + " – " : "") + o.name + ".");
-          if (again) { var dep = o.department, pf = o.prefix; return addTab(el).then(function () { $("an-dept").value = dep; $("an-pfx").value = pf; $("an-pfx").dispatchEvent(new Event("input")); $("an-name").focus(); }); }
+          if (again) { var pf = o.prefix; return addTab(el).then(function () { $("an-pfx").value = pf; $("an-pfx").dispatchEvent(new Event("input")); $("an-name").focus(); }); }
           A.go("items");
         }).catch(function (e) { $("an-err").textContent = M.msg(e); b.disabled = false; });
       };
@@ -375,7 +346,7 @@
 
   function logTab(el) {
     return M.crud(el, {
-      title: "Movement Log", itemName: "entry", table: "inv_movements", exportName: "Inventory-Movements", load: function () { return loadMoves(); },
+      title: "Movement Log", itemName: "entry", table: "inv_movements", exportName: DEPT + "-Inventory-Movements", load: function () { return loadMoves(); },
       canAdd: false, canEdit: false, canDelete: A.canDelete(),
       remove: function (m) { return M.remove("inv_movements", m.id); },
       search: function (m) { return [m.item_name, m.item_code, m.reference, m.by_name, m.notes].join(" "); },
@@ -398,28 +369,28 @@
     return loadItems().then(function () {
       var rows = items.filter(function (i) { return i.active && status(i) !== "OK"; });
       var short = function (i) { return Math.max(0, M.num(i.min_qty) - M.num(i.qty)); };
-      var cols = [{ key: "code", label: "Code" }, { key: "name", label: "Item" }, { key: "category", label: "Category" }, { key: "location", label: "Location" },
+      var cols = [{ key: "code", label: "Code" }, { key: "name", label: "Item" }, { key: "part_no", label: "Part no." }, { key: "category", label: "Category" }, { key: "vendor", label: "Vendor" },
         { key: "qty", label: "In stock", num: true, fmt: function (i) { return M.fmtNum(i.qty) + " " + esc(i.unit); }, text: function (i) { return M.num(i.qty); } },
         { key: "min_qty", label: "Min", num: true, fmt: function (i) { return M.fmtNum(i.min_qty); }, text: function (i) { return M.num(i.min_qty); } },
         { key: "status", label: "Status", fmt: function (i) { return M.pill(status(i), ST_KIND[status(i)]); }, text: status },
         { key: "short", label: "Shortfall", num: true, fmt: function (i) { return "<b>" + M.fmtNum(short(i)) + "</b>"; }, text: short, sort: short },
         { key: "cost", label: "Shortfall value", num: true, fmt: function (i) { return M.money(short(i) * M.num(i.unit_cost)); }, text: function (i) { return M.r2(short(i) * M.num(i.unit_cost)); } }];
       el.innerHTML = '<div class="bar"><p class="summary grow"><b>' + rows.length + "</b> item(s) at or below their minimum level. Shortfall = minimum qty minus current stock.</p>" +
-        M.exportBar(function () { return { title: "Inventory - reorder list", subtitle: rows.length + " item(s) low or out", header: cols.map(function (c) { return c.label; }), rows: rows.map(function (i) { return cols.map(function (c) { return c.text ? c.text(i) : i[c.key]; }); }) }; },
-          function () { return "Reorder-list-" + M.today(); }) + '</div><div id="ro-t"></div>';
+        M.exportBar(function () { return { title: TITLE + " - reorder list", subtitle: rows.length + " item(s) low or out", header: cols.map(function (c) { return c.label; }), rows: rows.map(function (i) { return cols.map(function (c) { return c.text ? c.text(i) : i[c.key]; }); }) }; },
+          function () { return DEPT + "-Reorder-list-" + M.today(); }) + '</div><div id="ro-t"></div>';
       M.table($("ro-t"), { columns: cols, rows: rows, empty: "Nothing to reorder." });
     });
   }
 
   function reports(el) {
     return Promise.all([loadItems(), loadMoves()]).then(function () {
-      el.innerHTML = '<div class="card"><div class="bar"><select id="r-kind"><option value="stock">Stock summary by category</option><option value="dept">Stock summary by department</option><option value="make">Stock summary by make</option><option value="vendor">Stock summary by vendor</option><option value="loc">Stock summary by location</option><option value="move">Movement summary per item</option><option value="person">Movements by person</option></select>' +
+      el.innerHTML = '<div class="card"><div class="bar"><select id="r-kind"><option value="stock">Stock summary by category</option><option value="make">Stock summary by make</option><option value="vendor">Stock summary by vendor</option><option value="move">Movement summary per item</option><option value="person">Movements by person</option></select>' +
         '<label class="hint">From <input type="date" id="r-from"></label><label class="hint">To <input type="date" id="r-to"></label><span class="grow"></span><span id="r-x"></span></div><div class="grid"><div id="r-chart"></div><div id="r-tbl"></div></div></div>';
       var cur;
       function build() {
         var k = $("r-kind").value, f = $("r-from").value, t = $("r-to").value, header, rows, chart;
         var mv = moves.filter(function (m) { var d = M.ymd(new Date(m.ts)); return (!f || d >= f) && (!t || d <= t); });
-        var GRP = { stock: ["category", "Category"], dept: ["department", "Department"], make: ["make", "Make"], vendor: ["vendor", "Vendor"], loc: ["location", "Location"] };
+        var GRP = { stock: ["category", "Category"], make: ["make", "Make"], vendor: ["vendor", "Vendor"] };
         if (GRP[k]) {
           var g = {};
           items.filter(function (i) { return i.active; }).forEach(function (i) {
@@ -441,7 +412,7 @@
           else { header = ["Person", "Entries", "Qty in", "Qty out"]; rows = l2.map(function (x) { return [x.k, x.n, M.r2(x.i), M.r2(x.o)]; }); }
           chart = l2.map(function (x) { return { label: x.k, value: M.r2(x.o) }; });
         }
-        cur = { title: "Inventory - " + $("r-kind").selectedOptions[0].text.toLowerCase(), subtitle: GRP[k] ? "Stock as on " + M.fmtDate(M.today()) : (f || "start") + " to " + (t || "today"), header: header, rows: rows };
+        cur = { title: TITLE + " - " + $("r-kind").selectedOptions[0].text.toLowerCase(), subtitle: GRP[k] ? "Stock as on " + M.fmtDate(M.today()) : (f || "start") + " to " + (t || "today"), header: header, rows: rows };
         M.pie("r-chart", chart, { donut: true, top: 9, fmt: GRP[k] ? M.money : null, centerLabel: GRP[k] ? "value" : "qty out" });
         M.table($("r-tbl"), { columns: header.map(function (h, i) { return { key: "c" + i, label: h, num: typeof (rows[0] || [])[i] === "number", fmt: function (r) { return h === "Stock value" ? M.money(r[i]) : esc(typeof r[i] === "number" ? M.fmtNum(r[i]) : r[i]); }, sort: function (r) { return r[i]; } }; }), rows: rows, empty: "No data." });
       }
@@ -449,7 +420,7 @@
         var stock = { name: "Stock", header: ITEM_EXPORT.map(function (c) { return c.label; }),
           rows: items.map(function (i) { return ITEM_EXPORT.map(function (c) { return c.text ? c.text(i) : (i[c.key] == null ? "" : i[c.key]); }); }) };
         return Object.assign({}, cur, { sheets: [{ name: "Report", header: cur.header, rows: cur.rows }, stock] });
-      }, function () { return "Inventory-report-" + M.today(); });
+      }, function () { return DEPT + "-Inventory-report-" + M.today(); });
       ["r-kind", "r-from", "r-to"].forEach(function (id) { $(id).onchange = build; });
       build();
     });
@@ -464,17 +435,17 @@
     $("inv-ver").onclick = MHInv.versionModal;
     var hr = document.querySelector(".app-head .r");
     if (hr && A.isPortalAdmin()) {
-      hr.insertAdjacentHTML("afterbegin", '<button class="btn sm" id="inv-master" title="Backup of the whole inventory (Pogo pins + General inventory)">⬇ Master Excel</button>');
+      hr.insertAdjacentHTML("afterbegin", '<button class="btn sm" id="inv-master" title="Backup of the whole inventory (Pogo pins + Electrical + Mechanical)">⬇ Master Excel</button>');
       $("inv-master").onclick = function () {
         var b = this; b.disabled = true; M.toast("Preparing the master Excel…");
-        MHInv.masterExcel(M.sb, A.me.name).then(function (r) { M.toast("Master Excel downloaded: " + r.pins + " pogo pins, " + r.items + " general items."); })
+        MHInv.masterExcel(M.sb, A.me.name).then(function (r) { M.toast("Master Excel downloaded: " + r.pins + " pogo pins, " + r.items + " electrical / mechanical items."); })
           .catch(function (e) { M.toast(M.msg(e), true); }).then(function () { b.disabled = false; });
       };
     }
   })();
 
   A.start({
-    module: "inventory", title: "General Inventory", back: { href: "/#group=inventory", label: "Inventory", icon: "←", title: "Back to Inventory (Pogo Pin Stock / General Inventory)" },
+    module: BOARD, title: TITLE, back: { href: "/#group=inventory", label: "Inventory", icon: "←", title: "Back to Inventory (Pogo Pin / Electrical / Mechanical)" },
     tabs: [
       { key: "dash", label: "Dashboard", render: dash },
       { key: "add", perm: "items", write: true, label: "＋ Add New Item", render: addTab },

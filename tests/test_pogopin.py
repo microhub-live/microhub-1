@@ -179,7 +179,7 @@ with sync_playwright() as p:
     pg.select_option("#lf-type",""); pg.fill("#lf-ref","inv-778"); check("reference filter", pg.eval_on_selector_all("#logs tr","e=>e.length")==1)
     pg.fill("#lf-ref",""); pg.fill("#lf-from","2001-01-01"); pg.fill("#lf-to2","2001-01-02"); pg.dispatch_event("#lf-to2","change"); check("date filter (nothing in 2001)", "No entries" in pg.inner_text("#logs"))
     pg.click("#lf-clear")
-    check("version button + history", pg.inner_text("#ver")=="R1.5")
+    check("version button + history", pg.inner_text("#ver")=="R2.0")
     pg.click("#ver"); pg.wait_for_selector(".mhinv-bg"); check("revision history opens", "R1.5" in pg.inner_text(".mhinv-bg") and "Pogo Pin Stock" in pg.inner_text(".mhinv-bg")); pg.click(".mhinv-bg [data-x]")
     check("admin sees master Excel", pg.is_visible("#master"))
     check("back button goes to the Inventory group", pg.get_attribute(".portal-btn","href")=="/#group=inventory" and "Inventory" in pg.inner_text(".portal-btn"))
