@@ -57,7 +57,7 @@ with sync_playwright() as p:
     pg.fill("#nl-contact_name","Mr. Shah"); pg.select_option("#nl-source","LinkedIn")
     pg.fill("#nl-approx_value","150000"); pg.select_option("#nl-interest","System")
     pg.select_option("#nl-temperature","Hot"); pg.fill("#nl-requirement","Needs 2 fixtures")
-    pg.click("#nl-go"); pg.wait_for_timeout(300); check("contact number compulsory", "required" in pg.inner_text("#nl-err").lower() or "contact number" in pg.inner_text("#nl-err").lower(), pg.inner_text("#nl-err"))
+    pg.click("#nl-go"); pg.wait_for_timeout(300); check("project name compulsory (phone / email optional)", "required" in pg.inner_text("#nl-err").lower() and "contact number" not in pg.inner_text("#nl-err").lower(), pg.inner_text("#nl-err"))
     pg.fill("#nl-project_name","Inverter board ICT"); pg.fill("#nl-phone","98765"); pg.fill("#nl-email","shah@acme.in"); pg.click("#nl-go"); pg.wait_for_timeout(300)
     check("short number rejected", "8 digits" in pg.inner_text("#nl-err"), pg.inner_text("#nl-err"))
     pg.fill("#nl-phone","9876543210"); pg.fill("#nl-email","shah@acme"); pg.click("#nl-go"); pg.wait_for_timeout(300)

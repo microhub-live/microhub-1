@@ -316,8 +316,8 @@
       { key: "gst_number", label: "Customer GST number", placeholder: "optional, e.g. 24ABCDE1234F1Z5" },
       { key: "address", label: "Customer address", type: "textarea", full: true, placeholder: "optional – printed on the quotation" },
       { key: "contact_name", label: "Contact person" },
-      { key: "phone", label: "Contact number", type: "tel", required: true },
-      { key: "email", label: "Email", type: "email", required: true },
+      { key: "phone", label: "Contact number", type: "tel" },
+      { key: "email", label: "Email", type: "email" },
       { key: "country", label: "Country", type: "select", blank: "Select…", options: function () { return listOptions("country", ""); }, required: true },
       { key: "city", label: "City", placeholder: "comes from the customer – or pick from the list" },
       { key: "sales_person", label: "Sales person (inquiry came through)", type: "select", blank: "Select…", options: function () { return listOptions("sales", ""); }, required: true },
@@ -339,8 +339,8 @@
     if ("gst_number" in o) { o.gst_number = String(o.gst_number || "").replace(/\s+/g, "").toUpperCase() || null;
       if (o.gst_number && !/^[0-9A-Z]{15}$/.test(o.gst_number)) throw new Error("GST number should be 15 letters / digits (e.g. 24ABCDE1234F1Z5), or leave it empty."); }
     if (!o.project_name) throw new Error("Enter the project name (one company can have several projects).");
-    if (String(o.phone || "").replace(/\D/g, "").length < 8) throw new Error("Enter a valid contact number (at least 8 digits).");
-    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(o.email || "").trim())) throw new Error("Enter a valid email.");
+    if (o.phone && String(o.phone).replace(/\D/g, "").length < 8) throw new Error("Check the contact number (at least 8 digits), or leave it empty.");
+    if (o.email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(o.email).trim())) throw new Error("Check the email, or leave it empty.");
     o.email = String(o.email).trim().toLowerCase();
     if ("product_id" in o) o.product_id = o.product_id || null;
     return o;
@@ -1709,6 +1709,9 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R10.2", date: "2026-12-25", items: [
+      "Contact number and email are optional in a new lead (checked only when filled)",
+      "Customer Master filled from the client list (Excel): 260 customers added with their own prefix, GST, PAN, address, state / city"] },
     { v: "R10.1", date: "2026-12-23", items: [
       "State → City dropdowns: pick the state (e.g. Gujarat) and the city list shows that state's cities – no typing, same spelling everywhere for city-wise filters",
       "Built-in list of all Indian states / UTs and their cities (district HQs and industrial towns such as Savli, Waghodia, Halol, Sanand, Vapi, Ankleshwar); ＋ Other city adds a missing one",
