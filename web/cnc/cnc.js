@@ -7,6 +7,10 @@
   var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [], old: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.10", date: "2026-12-26", items: [
+      "Standard parts keep two files in one place: 📐 Drawing file and ⚙ Program file – both are compulsory, and both can be downloaded from the library",
+      "Standard parts have check points too (what to check after cutting) – write at least one or tick “No check points”; ＋ Cut takes them to the queue, and the operator ticks them at Cutting done",
+      "A standard part in the cutting queue also shows a 📐 Drawing button"] },
     { v: "R1.9", date: "2026-12-25", items: [
       "Check points: one long text box (saved check points come up as you type, or write a new one of any length) with ＋ Add; every added check point is listed below it, one per line, in full",
       "Dashboard rework summary: total reworks, plates reworked, rework to cut / cut again, rework hours (total and pending), projects with rework; pie charts of reworks by project and by reason; bars of rework hours by project; Excel has the rework hours"] },
@@ -262,7 +266,7 @@
     var dl = "chkdl-" + (++chkSeq);
     return '<div class="chk-ed' + (cls ? " " + cls : "") + '"><div class="chk-add"><input class="chk-txt" list="' + dl + '" placeholder="Write a check point (any length) or pick a saved one from the list – then ＋ Add"><datalist id="' + dl + '" class="chk-dl"></datalist>' +
       '<button type="button" class="btn sm pri chk-btn">＋ Add</button></div><ol class="chk-chips"></ol>' +
-      '<label class="chk-none"><input type="checkbox" class="chk-no"> No check points for this plate</label></div>';
+      '<label class="chk-none"><input type="checkbox" class="chk-no"> No check points</label></div>';
   }
   function wireChecks(box, cur) {
     if (!box || box._wired) return box; box._wired = true;
@@ -539,6 +543,7 @@
         if (a === "needprog") { M.openModal('<h2>🔒 Programming first</h2><p style="font-size:16px">The programming of <b>' + esc(u.project_code) + " · " + esc(u.upload_no) + "</b> is not done yet.</p><p>Ask the programmer to finish the program and click <b>Programming</b>. Then Cutting can be marked.</p>" + '<div class="foot"><button class="btn pri" id="np-ok">OK</button></div>', { noFocus: true }); $("np-ok").onclick = M.closeModal; return; }
         if (a === "back") return setStrip(u, "Waiting", null, b);
         if (a === "again") return reworkModal(u);
+        if (a === "drw") { var sd = C.std.filter(function (x) { return x.id === u.std_id; })[0]; return sd && sd.drawing_path ? dlPath(sd.drawing_path, sd.drawing_name) : M.toast("No drawing for this standard part.", true); }
         if (a === "more") return uploadView(u);
       };
       el.onchange = function (e) {
@@ -570,7 +575,7 @@
       '<div class="sf"><div class="lb">Need by</div><div class="' + (i.late ? "late" : "") + '">' + (u.need_by ? esc(M.fmtDate(u.need_by)) + (i.late ? " ⚠" : "") : "-") + "</div></div>" +
       '<div class="sf"><div class="lb">Priority</div>' + (canOrder() && !isDone ? '<select data-prio class="prio-' + pr + '">' + PRIO.map(function (p) { return "<option" + (p === pr ? " selected" : "") + ">" + p + "</option>"; }).join("") + "</select>" : '<div class="prio-' + pr + '">' + esc(pr) + "</div>") + "</div>" +
       tilesHtml(u, i, isDone) +
-      '<div class="sops">' + dlBtn(u, dlJob, false) + ops + '<button class="btn sm" data-q="more" title="Plates, file, priority, delete">⋯</button>' +
+      '<div class="sops">' + dlBtn(u, dlJob, false) + (u.std_id && C.std.some(function (x) { return x.id === u.std_id && x.drawing_path; }) ? '<button class="btn sm" data-q="drw" title="Drawing of the standard part">📐 Drawing</button>' : "") + ops + '<button class="btn sm" data-q="more" title="Plates, file, priority, delete">⋯</button>' +
         (canOrder() && !isDone ? '<span class="updn"><button class="btn sm" data-q="up" title="Up"' + (idx > 0 ? "" : " disabled") + '>▲</button><button class="btn sm" data-q="dn" title="Down"' + (idx < n - 1 ? "" : " disabled") + ">▼</button></span>" : "") + "</div>" +
       '<div class="plates">' + i.jobs.map(function (j, n) { return '<div class="pl"><b>' + (n + 1) + ".</b> " + jobLink(j) + " " + esc(j.part_name) + " · " + sheetHtml(j) + " · " + esc(size(j)) + " · qty " + esc(j.qty) + " · " + hm(j.est_min) + " " + stPill(j.status) + (j.rework_at && j.status !== "Done" ? ' <span class="rwtag">🛠 rework</span>' : "") + checksLine(j) + "</div>"; }).join("") + "</div>" +
       "</div>";
@@ -923,7 +928,7 @@
       var parts = C.std.filter(function (s) { return s.active !== false && s.code; });
       var cats = M.uniq(parts.map(function (s) { return s.category || "Other"; })).sort();
       el.innerHTML = '<div class="card"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center"><div><h3 style="margin:0">Standard parts library</h3>' +
-        '<div class="hint">Common parts used in many fixtures – one place for the file. When a machine is free, press <b>＋ Cut</b>: the part goes into the cutting queue (programming already done). When it is cut, the pieces are added to the store.</div></div>' +
+        '<div class="hint">Common parts used in many fixtures – one place for the drawing, the program and the check points. When a machine is free, press <b>＋ Cut</b>: the part goes into the cutting queue (programming already done). When it is cut, the pieces are added to the store.</div></div>' +
         (can ? '<button class="btn pri" id="sp-add">＋ Add standard part</button>' : "") + "</div>" +
         '<div class="filters" style="margin-top:10px"><input id="sp-q" placeholder="Search code, part, material…" value="' + esc(stdF.q) + '">' +
         '<span class="catchips"><button class="btn sm' + (!stdF.cat ? " pri" : "") + '" data-cat="">All (' + parts.length + ")</button>" + cats.map(function (c) { var n = parts.filter(function (s) { return (s.category || "Other") === c; }).length; return '<button class="btn sm' + (stdF.cat === c ? " pri" : "") + '" data-cat="' + esc(c) + '">' + esc(c) + " (" + n + ")</button>"; }).join("") + "</span>" +
@@ -934,7 +939,7 @@
         var rows = parts.filter(function (s) {
           if (stdF.cat && (s.category || "Other") !== stdF.cat) return false;
           if (stdF.low && !stdLow(s)) return false;
-          return !q || [s.code, s.name, s.category, s.material, th(s.thickness), s.file_name, s.notes].join(" ").toLowerCase().indexOf(q) >= 0;
+          return !q || [s.code, s.name, s.category, s.material, th(s.thickness), s.file_name, s.drawing_name, s.notes, (s.checkpoints || []).join(" ")].join(" ").toLowerCase().indexOf(q) >= 0;
         }).sort(function (a, b) { return String(a.category || "Other").localeCompare(String(b.category || "Other")) || String(a.code).localeCompare(String(b.code), undefined, { numeric: true }); });
         M.table($("sp-t"), { rows: rows, empty: parts.length ? "No part matches." : "No standard parts yet." + (can ? " Use ＋ Add standard part." : ""), columns: [
           { key: "code", label: "Code", fmt: function (s) { return '<b class="jobno">' + esc(s.code) + "</b>"; } },
@@ -942,12 +947,15 @@
           { key: "name", label: "Part", fmt: function (s) { return "<b>" + esc(s.name) + "</b>" + (s.notes ? '<div class="why">' + esc(s.notes) + "</div>" : ""); } },
           { key: "sheet", label: "Sheet", fmt: sheetHtml, sort: sheet }, { key: "size", label: "Size (mm)", fmt: function (s) { return esc(size(s)); } },
           { key: "qty", label: "Pcs / batch", num: true }, { key: "est_min", label: "Time / batch", num: true, fmt: function (s) { return s.est_min ? hm(s.est_min) : '<span class="why">auto</span>'; } },
-          { key: "file", label: "File", fmt: function (s) { return s.file_path ? '<button class="btn sm" data-spdl="' + esc(s.id) + '" title="' + esc(s.file_name || "") + '">⬇ File</button>' : '<span class="late">no file</span>'; }, sort: function (s) { return s.file_name || ""; } },
+          { key: "drw", label: "Drawing", fmt: function (s) { return s.drawing_path ? '<button class="btn sm" data-spdw="' + esc(s.id) + '" title="' + esc(s.drawing_name || "") + '">📐 Drawing</button>' : '<span class="late">missing</span>'; }, sort: function (s) { return s.drawing_name || ""; } },
+          { key: "file", label: "Program", fmt: function (s) { return s.file_path ? '<button class="btn sm" data-spdl="' + esc(s.id) + '" title="' + esc(s.file_name || "") + '">⚙ Program</button>' : '<span class="late">missing</span>'; }, sort: function (s) { return s.file_name || ""; } },
+          { key: "ck", label: "Check points", fmt: function (s) { return s.checkpoints ? (s.checkpoints.length ? '<span class="chkn" title="' + esc(s.checkpoints.join(" · ")) + '">☑ ' + s.checkpoints.length + "</span>" : '<span class="why">none</span>') : '<span class="late">not set</span>'; }, sort: function (s) { return (s.checkpoints || []).length; } },
           { key: "stock_qty", label: "In store", num: true, fmt: function (s) { return "<b>" + esc(M.r2(s.stock_qty)) + "</b> pcs " + (stdLow(s) ? M.pill("Low", "warn") : M.pill("OK", "ok")) + '<div class="why">min ' + esc(M.r2(s.min_qty)) + "</div>"; } },
           { key: "inq", label: "In queue", fmt: function (s) { var n = stdOpen(s); return n ? '<span class="pill info">' + n + " to cut</span>" : ""; }, sort: stdOpen }],
           actions: function () { return (can ? M.actBtn("cut", "＋ Cut", "pri") : "") + (canS ? M.actBtn("store", "Store") : "") + (can ? M.actBtn("edit", "Edit") : ""); },
           on: { cut: stdCutModal, store: stdStoreModal, edit: stdPartModal } });
         $("sp-t").querySelectorAll("[data-spdl]").forEach(function (b) { b.onclick = function () { var s = C.std.filter(function (x) { return x.id === b.dataset.spdl; })[0]; dlPath(s.file_path, s.file_name); }; });
+        $("sp-t").querySelectorAll("[data-spdw]").forEach(function (b) { b.onclick = function () { var s = C.std.filter(function (x) { return x.id === b.dataset.spdw; })[0]; dlPath(s.drawing_path, s.drawing_name); }; });
       };
       $("sp-q").oninput = function () { stdF.q = this.value; draw(); };
       $("sp-low").onchange = function () { stdF.low = this.checked; draw(); };
@@ -968,17 +976,26 @@
       '<div><label for="sp-b">Pieces per batch</label><input id="sp-b" type="number" min="1" value="' + esc(s.qty || 1) + '"></div><div><label for="sp-e">Time per batch (min)</label><input id="sp-e" type="number" min="0" value="' + esc(s.est_min || "") + '" placeholder="auto"></div>' +
       (isNew ? '<div><label for="sp-s">Pieces in store now</label><input id="sp-s" type="number" min="0" value="0"></div>' : "") +
       '<div><label for="sp-min">Min pieces in store</label><input id="sp-min" type="number" min="0" value="' + esc(s.min_qty == null ? 0 : s.min_qty) + '"></div></div>' +
-      '<label style="display:block;margin-top:8px">Cutting file ' + (isNew ? '<span class="req">*</span>' : '<span class="why">(choose only to replace: ' + esc(s.file_name || "none") + ")</span>") + '</label><input type="file" id="sp-f">' +
+      '<div class="fgrid" style="margin-top:8px"><div><label for="sp-dw">📐 Drawing file <span class="req">*</span>' + (s.drawing_path ? ' <span class="why">(now: ' + esc(s.drawing_name) + " – choose only to replace)</span>" : "") + '</label><input type="file" id="sp-dw"></div>' +
+      '<div><label for="sp-f">⚙ Program file <span class="req">*</span>' + (s.file_path ? ' <span class="why">(now: ' + esc(s.file_name) + " – choose only to replace)</span>" : "") + '</label><input type="file" id="sp-f"></div></div>' +
+      '<label style="display:block;margin-top:8px">☑ Check points after cutting <span class="req">*</span> <span class="why">(write it or pick from the list, then ＋ Add; or tick “No check points”)</span></label>' + checksHtml("sp-ck") +
       '<label for="sp-o" style="display:block;margin-top:8px">Notes</label><input id="sp-o" style="width:100%" value="' + esc(s.notes || "") + '" placeholder="e.g. used in all toggle fixtures">' +
       (!isNew ? '<label style="display:flex;gap:6px;align-items:center;margin-top:8px"><input type="checkbox" id="sp-off"> Not used any more (remove from library)</label>' : ""), "Save", function () {
-        var f = $("sp-f").files[0];
+        var f = $("sp-f").files[0], fd = $("sp-dw").files[0], ck = readChecks(document.querySelector("#mh-modalbox .sp-ck"));
         var p = { id: s.id || "", category: $("sp-c").value === "__add__" ? "" : $("sp-c").value, name: $("sp-n").value, material: $("sp-m").value, thickness: $("sp-t2").value, size_x: $("sp-x").value, size_y: $("sp-y").value,
-          qty: $("sp-b").value, est_min: $("sp-e").value, stock_qty: $("sp-s") ? $("sp-s").value : "", min_qty: $("sp-min").value, notes: $("sp-o").value, active: !($("sp-off") && $("sp-off").checked) };
+          qty: $("sp-b").value, est_min: $("sp-e").value, stock_qty: $("sp-s") ? $("sp-s").value : "", min_qty: $("sp-min").value, notes: $("sp-o").value, active: !($("sp-off") && $("sp-off").checked), checkpoints: ck || [] };
         if (p.material === "__add__" || p.thickness === "__add__") throw new Error("Choose the material and thickness.");
-        if (isNew && !f) throw new Error("Choose the cutting file of the part.");
-        return (f ? putFile("STD", f).then(function (path) { p.file_name = f.name; p.file_path = path; }) : Promise.resolve()).then(function () { return rpc("cnc_std_save", { p: p }); })
+        if (p.active) {
+          if (!fd && !s.drawing_path) throw new Error("Upload the 📐 drawing file of the part – it is compulsory.");
+          if (!f && !s.file_path) throw new Error("Upload the ⚙ program file of the part – it is compulsory.");
+          if (ck == null) throw new Error("Write the check points after cutting, or tick “No check points”.");
+        }
+        return (fd ? putFile("STD", fd).then(function (path) { p.drawing_name = fd.name; p.drawing_path = path; }) : Promise.resolve())
+          .then(function () { return f ? putFile("STD", f).then(function (path) { p.file_name = f.name; p.file_path = path; }) : null; })
+          .then(function () { return rpc("cnc_std_save", { p: p }); })
           .then(function (r) { M.closeModal(); M.toast((r && r.code ? r.code + " " : "") + "saved."); return reload(); });
       });
+    wireChecks(document.querySelector("#mh-modalbox .sp-ck"), s.checkpoints);
     ["sp-m", "sp-t2"].forEach(function (id) { $(id).addEventListener("change", function () { if (this.value === "__add__") addListValue(id === "sp-m" ? "material" : "thickness", this); }); });
     $("sp-c").addEventListener("change", function () {
       var sel = this; if (sel.value !== "__add__") return;
@@ -988,9 +1005,11 @@
     });
   }
   function stdCutModal(s) {
-    M.modalForm("<h2>＋ Cut · " + esc(s.code) + " " + esc(s.name) + '</h2><p class="hint">' + esc(sheet(s)) + " · " + esc(size(s)) + " mm · file " + esc(s.file_name || "-") + ". It goes to the end of the cutting queue with programming already done.</p>" +
+    M.modalForm("<h2>＋ Cut · " + esc(s.code) + " " + esc(s.name) + '</h2><p class="hint">' + esc(sheet(s)) + " · " + esc(size(s)) + " mm · drawing " + esc(s.drawing_name || "missing") + " · program " + esc(s.file_name || "missing") + ". It goes to the end of the cutting queue with programming already done.</p>" +
       '<div class="fgrid"><div><label for="sc-q">Pieces to cut</label><input id="sc-q" type="number" min="1" value="' + esc(s.qty || 1) + '"></div>' +
       '<div><label for="sc-n">Need by</label><input id="sc-n" type="date"></div><div><label for="sc-p">Priority</label><select id="sc-p">' + selOpts(PRIO, "Normal") + "</select></div></div>" +
+      (s.checkpoints && s.checkpoints.length ? '<div class="chk-line"><b>☑ Check points:</b> ' + s.checkpoints.map(function (x) { return "<span>" + esc(x) + "</span>"; }).join("") + "</div>" : "") +
+      (!s.drawing_path || !s.file_path || !s.checkpoints ? '<div class="warnbox">First add ' + [!s.drawing_path ? "the 📐 drawing file" : "", !s.file_path ? "the ⚙ program file" : "", !s.checkpoints ? "the check points" : ""].filter(Boolean).join(", ") + " with Edit.</div>" : "") +
       '<p class="hint">In store now: <b>' + esc(M.r2(s.stock_qty)) + "</b> pcs" + (stdOpen(s) ? " · already in the queue: " + stdOpen(s) : "") + "</p>", "＋ Add to cutting queue", function () {
         return rpc("cnc_std_to_queue", { p_std: s.id, p_qty: +$("sc-q").value || null, p_need: $("sc-n").value || null, p_priority: $("sc-p").value })
           .then(function (r) { M.closeModal(); M.toast(s.code + " added to the cutting queue (" + r.upload_no + ")."); return reload(); });
