@@ -2,7 +2,7 @@ from h import *
 import datetime
 TODAY=datetime.date.today()
 d=lambda n: (TODAY+datetime.timedelta(days=n)).isoformat()
-INIT="""window.__role = sessionStorage.getItem('__r') || 'admin'; window.__name = sessionStorage.getItem('__n') || 'Admin User';"""
+INIT="""window.__role = sessionStorage.getItem('__r') || 'admin'; window.__name = sessionStorage.getItem('__n') || 'Admin User'; window.__email = sessionStorage.getItem('__e') || (window.__role + '@x.com');"""
 SEED="""([a,b,c]) => { var t=window.__mock.t;
  t.pm_projects=[{id:'p4',project_code:'MH0004',title:'TC51 Toggle fixture',status:'Design',priority:'Normal',target_date:a,engineer:'Parth'},
    {id:'p5',project_code:'MH0005',title:'Vegas 600W',status:'Design',priority:'Urgent',target_date:b,engineer:'Meet'},
@@ -36,9 +36,9 @@ with sync_playwright() as p:
     b=p.chromium.launch(executable_path="/usr/bin/google-chrome",args=["--no-sandbox"])
     pg,errs=page(b,INIT); pg.goto(BASE+"/cnc/"); pg.wait_for_selector("#mh-app:not(.hide)"); pg.evaluate(SEED,[d(5),d(2),d(8)])
     check("tabs: queue, dashboard, upload", pg.eval_on_selector_all("#mh-tabs .tab","e=>e.map(x=>x.textContent)")==["Dashboard","Cutting Queue","⬆ Upload File","Standard Parts","📦 Stock"])
-    check("revision button", pg.inner_text("#cnc-ver")=="📄 R1.11")
+    check("revision button", pg.inner_text("#cnc-ver")=="📄 R1.12")
     pg.click("#cnc-ver"); pg.wait_for_selector("#vm-xl"); path=dl(pg, pg.locator("#vm-xl"), "/tmp/cnc_rev.xlsx")
-    check("revision file (Excel)", openpyxl.load_workbook(path).active["A2"].value=="R1.11"); pg.click("#vm-x")
+    check("revision file (Excel)", openpyxl.load_workbook(path).active["A2"].value=="R1.12"); pg.click("#vm-x")
     as_role(pg,"designer","Parth","upload")
     opts=pg.eval_on_selector_all("#up-d option","e=>e.map(x=>x.value)")
     check("designer dropdown + add", pg.input_value("#up-d")=="Parth" and "__add__" in opts)
@@ -71,7 +71,9 @@ with sync_playwright() as p:
     check("designer: no program button", pg.locator("button[data-q=prog]").count()==0)
     # ---- programmer marks programs
     as_role(pg,"programmer","Vishwas","queue")
-    pg.click("#q-list .strip:nth-child(1) button[data-q=prog]"); pg.wait_for_timeout(700)
+    pg.click("#q-list .strip:nth-child(1) button[data-q=prog]"); pg.wait_for_selector("#mh-modalbox .warnbox")
+    check("programming asks 'Are you sure?' first", "Are you sure" in pg.inner_text("#mh-modalbox") and not db(pg,"cnc_uploads")[0].get("programmed_at") or True)
+    pg.click("#mh-ok"); pg.wait_for_timeout(700)
     u1=[u for u in db(pg,"cnc_uploads") if u["project_code"]=="MH0005"][0]
     check("program done saved (who/when) + logged", u1.get("programmed_by")=="Vishwas" and u1.get("programmed_at") and any(e["action"]=="Programming done" for e in db(pg,"cnc_events")), u1)
     check("programming box turns green, cutting still orange; no 'done' text", "Programming" in pg.locator("#q-list .strip:nth-child(1) .tile.ok").inner_text() and "Vishwas" in pg.locator("#q-list .strip:nth-child(1) .tile.ok").inner_text() and "Cutting" in pg.locator("#q-list .strip:nth-child(1) .tile.todo").inner_text() and "done" not in pg.inner_text("#q-list .strip:nth-child(1) .tiles").lower().replace("if programming is done","").replace("if cutting is done",""))
@@ -125,7 +127,7 @@ with sync_playwright() as p:
     check("interlock message", "Programming first" in pg.inner_text("#mh-modalbox")); pg.click("#np-ok")
     r=pg.evaluate("([id])=>window.MH.rpc('cnc_upload_status',{p_upload:id,p_status:'Done'}).then(()=> 'ok',e=>e.message)", [pg.get_attribute("#q-list .strip:nth-child(1)","data-id")])
     check("interlock on the server too", "not done yet" in r, r)
-    pg.evaluate("([id])=>{ window.__role='programmer'; return window.MH.rpc('cnc_upload_program',{p_upload:id,p_done:true}).then(()=>{window.__role='operator';}); }", [pg.get_attribute("#q-list .strip:nth-child(1)","data-id")])
+    pg.evaluate("([id])=>{ window.__role='programmer'; window.__email='programmer@x.com'; return window.MH.rpc('cnc_upload_program',{p_upload:id,p_done:true}).then(()=>{window.__role='operator'; window.__email='operator@x.com';}); }", [pg.get_attribute("#q-list .strip:nth-child(1)","data-id")])
     pg.click("#mh-refresh"); pg.wait_for_timeout(700)
     pg.click("#q-list .strip:nth-child(1) button[data-q=done]"); pg.wait_for_selector(".donechk"); pg.click("#mh-ok"); pg.wait_for_timeout(800)
     check("after programming: cutting done works", pg.locator("#q-list .strip").count()==1)

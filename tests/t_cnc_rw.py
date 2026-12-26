@@ -29,14 +29,11 @@ with sync_playwright() as p:
     pg.click("#up-go"); pg.wait_for_timeout(1200)
     jobs={j["part_name"]:j for j in db(pg,"cnc_jobs")}
     check("check points saved per plate", jobs["Top plate"].get("checkpoints")==["All holes Ø3.2 through","No burr on edges"] and jobs["Pin plate"].get("checkpoints")==["Pin holes Ø1.0"] and jobs["Base"].get("checkpoints")==[], {k:v.get("checkpoints") for k,v in jobs.items()})
-    check("check points saved in the list for next time", sum(1 for x in db(pg,"cnc_lists") if x["kind"]=="checkpoint")==3)
-    tab(pg,"upload"); pg.wait_for_selector("#up-rows .chk-dl", state="attached")
-    check("next upload: saved check points come up in the box's list", len(pg.locator("#up-rows .chk-dl").first.locator("option").evaluate_all("e=>e.map(x=>x.value)"))==3)
-    tab(pg,"queue"); pg.wait_for_timeout(300)
+    check("typed check points stay on the plate (master list kept by hand)", sum(1 for x in db(pg,"cnc_lists") if x["kind"]=="checkpoint")==0)
     check("strip shows ☑ 3 check points", "☑ 3 check points" in pg.inner_text("#q-list .strip:nth-child(1)"))
     u=db(pg,"cnc_uploads")[0]
     uid=u["id"]
-    pg.evaluate("([id])=>{ window.__role='programmer'; return window.MH.rpc('cnc_upload_program',{p_upload:id,p_done:true}).then(()=>{window.__role='designer';}); }",[uid])
+    pg.evaluate("([id])=>{ window.__role='programmer'; window.__email='programmer@x.com'; return window.MH.rpc('cnc_upload_program',{p_upload:id,p_done:true}).then(()=>{window.__role='designer'; window.__email='designer@x.com';}); }",[uid])
     # ---- operator: cutting done needs every check point ticked
     as_role(pg,"operator","Naresh","queue")
     pg.click("#q-list .strip:nth-child(1) button[data-q=done]"); pg.wait_for_selector(".cd-ck")

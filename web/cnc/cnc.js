@@ -7,6 +7,11 @@
   var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [], old: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.12", date: "2026-12-26", items: [
+      "Rights: the admin decides who may mark ✔ Programming done and ✔ Cutting done (header → 👤 Rights, tick per person) – the role alone is not enough any more; the server checks it on every click",
+      "Programming done now asks “Are you sure?” first (like Cutting done); only the admin can remove a programming mark",
+      "Need-by date: the designer who uploaded the file (or the admin) can change it right on the strip (✎ next to the date)",
+      "Check point master: header → ☑ Check point master – add many at once (one per line or from Excel), rename, remove; in every check point box the 📋 Master list opens all of them to tick quickly, and you can still type your own"] },
     { v: "R1.11", date: "2026-12-26", items: [
       "Upload File: the project code is a search box – type the code, project name or customer and pick it from the list",
       "＋ New project: designers, the programmer and the admin can add a project code right there (code empty = next number, e.g. MH0009); it is saved in Project Management too, so the same project is used later"] },
@@ -68,7 +73,11 @@
   /* ---------- roles ---------- */
   function role() { return (A.me && A.me.role) || "viewer"; }
   function is() { var r = role(); if (r === "admin") return true; for (var i = 0; i < arguments.length; i++) if (arguments[i] === r) return true; return false; }
-  var canUpload = function () { return is("designer", "programmer"); }, canProg = function () { return is("programmer"); }, canCut = function () { return is("operator", "programmer"); };
+  function myEmail() { return String((A.me && A.me.email) || "").toLowerCase(); }
+  // admin decides per person (cnc_settings.prog_users / cut_users); the server checks it again
+  function hasRight(k) { if (role() === "admin") return true; var l = (C.settings && C.settings[k === "prog" ? "prog_users" : "cut_users"]) || []; return l.map(function (x) { return String(x).toLowerCase(); }).indexOf(myEmail()) >= 0; }
+  var canUpload = function () { return is("designer", "programmer"); }, canProg = function () { return hasRight("prog"); }, canCut = function () { return hasRight("cut"); };
+  function canNeed(u) { return role() === "admin" || (!!u && String(u.uploaded_email || "").toLowerCase() === myEmail()); }
   var canAdd = canUpload;
 
   /* ---------- small helpers ---------- */
@@ -223,7 +232,7 @@
       (u.notes ? '<p class="hint">Note: ' + esc(u.notes) + "</p>" : "") +
       '<div id="uv-t"></div><div class="foot" style="justify-content:flex-start;flex-wrap:wrap">' +
       (canUpload() ? '<button class="btn" id="uv-new">⬆ Upload corrected file (new version)</button><button class="btn" id="uv-add">＋ Add plates</button><button class="btn" id="uv-set">Priority / need by</button><button class="btn" id="uv-ck">☑ Check points</button>' + (cut ? '<button class="btn" id="uv-rw">🛠 Rework</button>' : "") : "") +
-      (is("programmer") && u.programmed_at ? '<button class="btn" id="uv-unprog">Remove “program done” mark</button>' : "") + (canUpload() || role() === "admin" ? '<button class="btn bad" id="uv-del">Delete file + plates</button>' : "") + '<span style="flex:1"></span><button class="btn" id="uv-x">Close</button></div>' +
+      (role() === "admin" && u.programmed_at ? '<button class="btn" id="uv-unprog">Remove “program done” mark</button>' : "") + (canUpload() || role() === "admin" ? '<button class="btn bad" id="uv-del">Delete file + plates</button>' : "") + '<span style="flex:1"></span><button class="btn" id="uv-x">Close</button></div>' +
       '<h3 style="margin:12px 0 4px">History of this file</h3><div id="uv-h" class="hist"><div class="hint">Loading…</div></div>', { wide: true, noFocus: true });
     M.table($("uv-t"), { rows: js, columns: [
       { key: "job_no", label: "Plate no.", fmt: jobLink }, { key: "part_name", label: "Plate" }, { key: "sheet", label: "Sheet", fmt: sheetHtml, sort: sheet },
@@ -241,7 +250,7 @@
         PRIO.map(function (p) { return "<option" + (p === u.priority ? " selected" : "") + ">" + p + "</option>"; }).join("") + '</select></div><div><label for="sn">Need by</label><input id="sn" type="date" value="' + esc(u.need_by || "") + '"></div></div>',
         "Save", function () { return rpc("cnc_upload_set", { p_upload: u.id, p: { priority: $("sp").value, need_by: $("sn").value } }).then(done("Saved.")); });
     };
-    if ($("uv-unprog")) $("uv-unprog").onclick = function () { rpc("cnc_upload_program", { p_upload: u.id, p_done: false }).then(done("Program mark removed.")).catch(function (e) { M.toast(M.msg(e), true); }); };
+    if ($("uv-unprog")) $("uv-unprog").onclick = function () { if (!window.confirm("Remove the “programming done” mark of " + u.upload_no + "?")) return; rpc("cnc_upload_program", { p_upload: u.id, p_done: false }).then(done("Program mark removed.")).catch(function (e) { M.toast(M.msg(e), true); }); };
     if ($("uv-del")) $("uv-del").onclick = function () {
       if (!window.confirm("Delete " + u.upload_no + " (" + (u.file_name || "") + ") and its " + js.length + " plate(s)?")) return;
       rpc("cnc_upload_delete", { p_upload: u.id }).then(done(u.upload_no + " deleted.")).catch(function (e) { M.toast(M.msg(e), true); });
@@ -268,7 +277,10 @@
   function checksHtml(cls) {
     var dl = "chkdl-" + (++chkSeq);
     return '<div class="chk-ed' + (cls ? " " + cls : "") + '"><div class="chk-add"><input class="chk-txt" list="' + dl + '" placeholder="Write a check point (any length) or pick a saved one from the list – then ＋ Add"><datalist id="' + dl + '" class="chk-dl"></datalist>' +
-      '<button type="button" class="btn sm pri chk-btn">＋ Add</button></div><ol class="chk-chips"></ol>' +
+      '<button type="button" class="btn sm chk-mst" title="Pick from the check point master list">📋 Master list ▾</button><button type="button" class="btn sm pri chk-btn">＋ Add</button></div>' +
+      '<div class="chk-pop hide"><input class="chk-q" placeholder="🔍 Search the master list…"><div class="chk-pl"></div>' +
+      '<div class="chk-pnew"><input class="chk-nm" placeholder="New check point for the master list"><button type="button" class="btn sm chk-nadd">＋ Add to master</button></div><div class="chk-pf"><button type="button" class="btn sm pri chk-pok">Done</button></div></div>' +
+      '<ol class="chk-chips"></ol>' +
       '<label class="chk-none"><input type="checkbox" class="chk-no"> No check points</label></div>';
   }
   function wireChecks(box, cur) {
@@ -288,6 +300,29 @@
     txt.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); add(txt.value); txt.value = ""; } };
     chips.onclick = function (e) { var b = e.target.closest("button[data-i]"); if (b) { val.splice(+b.dataset.i, 1); draw(); } };
     no.onchange = function (e) { e.stopPropagation(); if (no.checked) { val.length = 0; txt.value = ""; } draw(); };
+    // 📋 master list: tick to add / untick to remove
+    var pop = box.querySelector(".chk-pop"), pl = box.querySelector(".chk-pl"), pq = box.querySelector(".chk-q");
+    var drawPop = function () {
+      var q = pq.value.trim().toLowerCase(), all = list("checkpoint").filter(function (x) { return !q || x.toLowerCase().indexOf(q) >= 0; });
+      pl.innerHTML = all.length ? all.map(function (x) { var on = val.some(function (v) { return v.toLowerCase() === x.toLowerCase(); }); return '<label class="chk-pi' + (on ? " on" : "") + '"><input type="checkbox" value="' + esc(x) + '"' + (on ? " checked" : "") + "> " + esc(x) + "</label>"; }).join("") : '<div class="why" style="padding:8px">' + (q ? "Nothing found." : "The master list is empty – add check points below or in ☑ Check point master.") + "</div>";
+    };
+    box.querySelector(".chk-mst").onclick = function () { var show = pop.classList.contains("hide"); pop.classList.toggle("hide", !show); if (show) { pq.value = ""; drawPop(); pq.focus(); } };
+    box.querySelector(".chk-pok").onclick = function () { pop.classList.add("hide"); };
+    pq.oninput = drawPop; pq.onkeydown = function (e) { if (e.key === "Enter") e.preventDefault(); };
+    pl.onchange = function (e) {
+      e.stopPropagation(); var c = e.target; if (!c.matches("input[type=checkbox]")) return;
+      if (c.checked) add(c.value); else { var k = val.map(function (v) { return v.toLowerCase(); }).indexOf(c.value.toLowerCase()); if (k >= 0) { val.splice(k, 1); draw(); } }
+      c.closest(".chk-pi").classList.toggle("on", c.checked);
+    };
+    var nm = box.querySelector(".chk-nm");
+    nm.onkeydown = function (e) { if (e.key === "Enter") { e.preventDefault(); box.querySelector(".chk-nadd").click(); } };
+    box.querySelector(".chk-nadd").onclick = function () {
+      var n = nm.value.trim().replace(/\s+/g, " "); if (!n) return;
+      rpc("cnc_checks_master_add", { p_names: [n] }).then(function () {
+        if (!list("checkpoint").some(function (x) { return x.toLowerCase() === n.toLowerCase(); })) C.lists.push({ id: "tmp" + Date.now(), kind: "checkpoint", name: n, active: true, sort: 100 });
+        nm.value = ""; add(n); drawPop(); M.toast("Added to the master list.");
+      }).catch(function (er) { M.toast(M.msg(er), true); });
+    };
     if (cur && !cur.length) no.checked = true;   // saved as "no check points"
     draw(); return box;
   }
@@ -604,7 +639,8 @@
         if (a === "up" || a === "dn") { var ids = Array.prototype.map.call(list.querySelectorAll(".strip"), function (x) { return x.dataset.id; }), i = ids.indexOf(u.id), t = a === "up" ? i - 1 : i + 1; if (t < 0 || t >= ids.length) return; ids.splice(t, 0, ids.splice(i, 1)[0]); return saveOrder(ids); }
         if (a === "top") { var ids2 = Array.prototype.map.call(list.querySelectorAll(".strip"), function (x) { return x.dataset.id; }).filter(function (x) { return x !== u.id; }); ids2.unshift(u.id); return saveOrder(ids2); }
         if (a === "start") { if (!u.programmed_at && !window.confirm("The program of " + u.upload_no + " is not marked done. Start cutting anyway?")) return; return setStrip(u, "Cutting", null, b); }
-        if (a === "prog") { b.disabled = true; return rpc("cnc_upload_program", { p_upload: u.id, p_done: true }).then(function () { M.toast(u.upload_no + " – program done."); return reload(); }).catch(function (er) { b.disabled = false; M.toast(M.msg(er), true); }); }
+        if (a === "prog") return progDoneModal(u, stripInfo(u));
+        if (a === "need") return needModal(u);
         if (a === "done") return cutDoneModal(u, stripInfo(u));
         if (a === "needprog") { M.openModal('<h2>🔒 Programming first</h2><p style="font-size:16px">The programming of <b>' + esc(u.project_code) + " · " + esc(u.upload_no) + "</b> is not done yet.</p><p>Ask the programmer to finish the program and click <b>Programming</b>. Then Cutting can be marked.</p>" + '<div class="foot"><button class="btn pri" id="np-ok">OK</button></div>', { noFocus: true }); $("np-ok").onclick = M.closeModal; return; }
         if (a === "back") return setStrip(u, "Waiting", null, b);
@@ -638,7 +674,8 @@
         '<div class="why">' + (dlJob ? "📄 " + esc(byId(dlJob).design_file || "") + ' <span class="rwtag">new file</span>' : u.file_name ? "📄 " + esc(u.file_name) + (u.version > 1 ? " (v" + esc(u.version) + ")" : "") : i.jobs.some(function (j) { return j.design_path; }) ? "📄 file per plate" : '<span class="late">no file</span>') + (u.notes ? " · " + esc(u.notes) : "") +
           (function () { var js2 = isDone ? i.jobs : i.open, n2 = js2.reduce(function (a, j) { return a + jobChecks(j).length; }, 0); return n2 ? ' · <span class="chkn">☑ ' + n2 + " check point" + (n2 === 1 ? "" : "s") + "</span>" : ""; })() + "</div>" + rwHtml + "</div>" +
       '<div class="sf"><div class="lb">Designer</div><div>' + esc(u.uploaded_by || "-") + "</div></div>" +
-      '<div class="sf"><div class="lb">Need by</div><div class="' + (i.late ? "late" : "") + '">' + (u.need_by ? esc(M.fmtDate(u.need_by)) + (i.late ? " ⚠" : "") : "-") + "</div></div>" +
+      '<div class="sf"><div class="lb">Need by</div><div class="' + (i.late ? "late" : "") + '">' + (u.need_by ? esc(M.fmtDate(u.need_by)) + (i.late ? " ⚠" : "") : "-") +
+        (canNeed(u) && !isDone ? ' <button class="btn xs needbtn" data-q="need" title="Change the need-by date">✎</button>' : "") + "</div></div>" +
       '<div class="sf"><div class="lb">Priority</div>' + (canOrder() && !isDone ? '<select data-prio class="prio-' + pr + '">' + PRIO.map(function (p) { return "<option" + (p === pr ? " selected" : "") + ">" + p + "</option>"; }).join("") + "</select>" : '<div class="prio-' + pr + '">' + esc(pr) + "</div>") + "</div>" +
       tilesHtml(u, i, isDone) +
       '<div class="sops">' + dlBtn(u, dlJob, false) + (u.std_id && C.std.some(function (x) { return x.id === u.std_id && x.drawing_path; }) ? '<button class="btn sm" data-q="drw" title="Drawing of the standard part">📐 Drawing</button>' : "") + ops + '<button class="btn sm" data-q="more" title="Plates, file, priority, delete">⋯</button>' +
@@ -649,7 +686,7 @@
   function ago(from, to) { var m = Math.max(0, Math.round(((to ? Date.parse(to) : Date.now()) - Date.parse(from)) / 60000)); return m < 60 ? m + " min" : m < 1440 ? M.r2(m / 60).toFixed(1).replace(/\.0$/, "") + " h" : M.r2(m / 1440).toFixed(1).replace(/\.0$/, "") + " days"; }
   // two big boxes: Programming (top) and Cutting (below); orange = still to do, green = done
   function tilesHtml(u, i, isDone) {
-    var pOk = !!u.programmed_at, cOk = isDone, canP = is("programmer") && !pOk && !isDone, canC = canCut() && !cOk;
+    var pOk = !!u.programmed_at, cOk = isDone, canP = canProg() && !pOk && !isDone, canC = canCut() && !cOk;
     var box = function (q, ok, can, label, sub, hint) {
       return (can ? '<div class="th">' + hint + "</div>" : "") +
         '<button class="tile ' + (ok ? "ok" : "todo") + '" data-q="' + (can ? q : "") + '"><span class="tl">' + (ok ? "✔ " : "") + label + '</span><span class="ts">' + esc(sub) + "</span></button>";
@@ -665,6 +702,20 @@
     if (i.status === "Done") return '<div class="lb">Program</div><div class="why">not marked</div>';
     var h = (Date.now() - Date.parse(u.created_at)) / 3600000;
     return '<div class="lb">Program</div><div class="pg-wait' + (h > 4 ? " late" : "") + '">⏳ Pending</div><div class="why">waiting ' + ago(u.created_at) + "</div>";
+  }
+  function progDoneModal(u, i) {
+    M.modalForm("<h2>✔ Programming done? · " + esc(u.project_code) + '</h2><p class="hint">' + esc(u.upload_no) + (u.file_name ? " · " + esc(u.file_name) : "") + "</p>" +
+      '<p style="font-size:16px">Is the program ready for all these plates?</p><div class="donechk">' + i.open.map(function (j) { return "<div>⚙ " + esc(j.part_name) + " · " + sheetHtml(j) + " · " + esc(size(j)) + " · qty <b>" + esc(j.qty) + "</b></div>"; }).join("") + "</div>" +
+      '<div class="warnbox">Are you sure? After this the operator can cut. Only the admin can remove the mark.</div>',
+      "Yes – programming done", function () { return rpc("cnc_upload_program", { p_upload: u.id, p_done: true }).then(done(u.upload_no + " – programming done.")); });
+  }
+  function needModal(u) {
+    var d0 = u.need_by || "", btn = function (n, l) { return '<button type="button" class="btn sm" data-d="' + addDays(today(), n) + '">' + l + "</button>"; };
+    M.modalForm("<h2>Need by · " + esc(u.project_code) + " · " + esc(u.upload_no) + '</h2><p class="hint">For all plates of this file that are not cut yet. Only the designer who uploaded it (' + esc(u.uploaded_by || "") + ") or the admin can change it.</p>" +
+      '<label for="nb-d">Need by</label><input id="nb-d" type="date" value="' + esc(d0) + '" style="font-size:16px">' +
+      '<div class="nbq">' + btn(1, "Tomorrow") + btn(2, "+2 days") + btn(3, "+3 days") + btn(7, "+1 week") + '<button type="button" class="btn sm" data-d="">No date</button></div>',
+      "Save", function () { return rpc("cnc_upload_set", { p_upload: u.id, p: { need_by: $("nb-d").value } }).then(done("Need by saved.")); });
+    document.querySelectorAll(".nbq [data-d]").forEach(function (b) { b.onclick = function () { $("nb-d").value = b.dataset.d; }; });
   }
   function cutDoneModal(u, i) {
     M.modalForm("<h2>Cutting done · " + esc(u.project_code) + '</h2><p class="hint">' + esc(u.upload_no) + (u.file_name ? " · " + esc(u.file_name) : "") + "</p>" +
@@ -877,6 +928,50 @@
     var r = document.querySelector(".app-head .r"); if (!r || document.getElementById("cnc-ver")) return;
     var b = document.createElement("button"); b.className = "btn sm"; b.id = "cnc-ver"; b.title = "Revision history"; b.textContent = "📄 " + VERSION;
     b.onclick = versionModal; r.insertBefore(b, r.firstChild);
+    if (canUpload()) { var m = document.createElement("button"); m.className = "btn sm"; m.id = "cnc-mst"; m.textContent = "☑ Check point master"; m.onclick = masterModal; r.insertBefore(m, r.firstChild); }
+    if (role() === "admin") { var g = document.createElement("button"); g.className = "btn sm"; g.id = "cnc-rights"; g.textContent = "👤 Rights"; g.onclick = rightsModal; r.insertBefore(g, r.firstChild); }
+  }
+  /* ---------- 👤 Rights: who may mark Programming / Cutting (admin) ---------- */
+  function rightsModal() {
+    rpc("cnc_rights").then(function (us) {
+      us = us || [];
+      M.modalForm('<h2>👤 Rights – who may mark done</h2><p class="hint">Only the people ticked here (and the admin) can click ✔ Programming done or ✔ Cutting done. Give the right to people by name, not to everybody.</p>' +
+        '<div class="wrapx"><table class="tbl rt"><thead><tr><th>Person</th><th>CNC role</th><th style="text-align:center">✔ Programming done</th><th style="text-align:center">✔ Cutting done</th></tr></thead><tbody>' +
+        us.map(function (x) { var adm = x.role === "admin"; return "<tr><td><b>" + esc(x.name) + '</b><div class="why">' + esc(x.email) + "</div></td><td>" + esc(x.role) + "</td>" +
+          '<td style="text-align:center"><input type="checkbox" class="rt-p" value="' + esc(x.email) + '"' + (x.prog || adm ? " checked" : "") + (adm ? " disabled title=\"Admin can always\"" : "") + "></td>" +
+          '<td style="text-align:center"><input type="checkbox" class="rt-c" value="' + esc(x.email) + '"' + (x.cut || adm ? " checked" : "") + (adm ? " disabled title=\"Admin can always\"" : "") + "></td></tr>"; }).join("") +
+        "</tbody></table></div>" + (us.length ? "" : '<p class="why">No users have CNC access yet – give access in the portal Admin page.</p>') + '<p class="why">Admin can always mark. A person must also have access to CNC (portal Admin page).</p>',
+        "Save rights", function () {
+          var g = function (c) { return Array.prototype.map.call(document.querySelectorAll("." + c + ":checked:not(:disabled)"), function (x) { return x.value; }); };
+          return rpc("cnc_rights_set", { p_prog: g("rt-p"), p_cut: g("rt-c") }).then(done("Rights saved."));
+        }, { wide: true });
+    }).catch(function (e) { M.toast(M.msg(e), true); });
+  }
+  /* ---------- ☑ Check point master ---------- */
+  function masterModal() {
+    var rows = C.lists.filter(function (x) { return x.kind === "checkpoint" && x.active; }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+    M.openModal('<h2>☑ Check point master</h2><p class="hint">Fixed check points that come again and again. They show in every check point box (📋 Master list) so the plate is filled in a few clicks.</p>' +
+      '<label for="cm-new">Add check points <span class="why">(one per line – you can paste many)</span></label><textarea id="cm-new" rows="4" style="width:100%" placeholder="All holes through and clean&#10;No burr on edges&#10;Size as per drawing ±0.1 mm"></textarea>' +
+      '<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0 12px"><button class="btn pri" id="cm-add">＋ Add to master</button><label class="btn" for="cm-xl">⬆ From Excel (first column)</label><input type="file" id="cm-xl" class="hide" accept=".xlsx,.csv"><button class="btn" id="cm-tpl">⬇ Excel template</button></div>' +
+      '<input id="cm-q" placeholder="🔍 Search…" style="width:100%;margin-bottom:6px"><div id="cm-list" class="cm-list"></div><div class="foot"><button class="btn" id="cm-x">Close</button></div>', { wide: true, noFocus: true });
+    var draw = function () {
+      var q = $("cm-q").value.trim().toLowerCase(), r = C.lists.filter(function (x) { return x.kind === "checkpoint" && x.active && (!q || x.name.toLowerCase().indexOf(q) >= 0); }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+      $("cm-list").innerHTML = r.length ? r.map(function (x, n) { return '<div class="cm-row" data-id="' + esc(x.id) + '"><span class="cm-n">' + (n + 1) + '</span><span class="cm-t">' + esc(x.name) + '</span><button class="btn xs" data-e="1" title="Rename">✎</button><button class="btn xs bad" data-r="1" title="Remove from the master">✕</button></div>'; }).join("") : '<div class="why">No check points in the master yet.</div>';
+    };
+    var addMany = function (names) {
+      names = names.map(function (x) { return String(x || "").trim(); }).filter(Boolean); if (!names.length) return M.toast("Write at least one check point.", true);
+      return rpc("cnc_checks_master_add", { p_names: names }).then(function (n) { M.toast(n + " check point(s) in the master."); return loadAll(); }).then(function () { $("cm-new").value = ""; draw(); }).catch(function (e) { M.toast(M.msg(e), true); });
+    };
+    $("cm-add").onclick = function () { addMany($("cm-new").value.split(/\r?\n/)); };
+    $("cm-tpl").onclick = function () { M.exportExcel("check-point-master-template", [{ name: "Check points", header: ["Check point"], rows: [["All holes through and clean"], ["No burr on edges"]] }]); };
+    $("cm-xl").onchange = function () { var f = this.files[0]; if (!f) return; M.readSheet(f).then(function (rs) { return addMany(rs.map(function (o) { var k = Object.keys(o)[0]; return k ? o[k] : ""; })); }).catch(function (e) { M.toast(M.msg(e), true); }); this.value = ""; };
+    $("cm-q").oninput = draw;
+    $("cm-list").onclick = function (e) {
+      var row = e.target.closest(".cm-row"); if (!row) return; var it = C.lists.filter(function (x) { return x.id === row.dataset.id; })[0]; if (!it) return;
+      if (e.target.dataset.r) { if (!window.confirm("Remove “" + it.name + "” from the master list? (Plates that already have it keep it.)")) return; M.update("cnc_lists", it.id, { active: false }).then(function () { it.active = false; draw(); }).catch(function (er) { M.toast(M.msg(er), true); }); }
+      if (e.target.dataset.e) { var n = (window.prompt("Check point:", it.name) || "").trim(); if (!n || n === it.name) return; M.update("cnc_lists", it.id, { name: n }).then(function () { it.name = n; draw(); }).catch(function (er) { M.toast(M.msg(er), true); }); }
+    };
+    $("cm-x").onclick = M.closeModal; draw();
   }
   function versionModal() {
     M.openModal("<h2>CNC Cutting Queue – revisions</h2><p class=\"hint\">Current revision <b>" + esc(VERSION) + "</b>. Every change to this system gets the next revision here.</p>" +
