@@ -7,6 +7,8 @@
   var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [], old: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.14", date: "2026-12-26", items: [
+      "Shift time is editable: ⏱ Shift (queue, admin) – machine working hours per day (e.g. 8, 2 shifts = 16, 24); the start / cut-by / late on every strip and in ⇅ Arrange update at once"] },
     { v: "R1.13", date: "2026-12-26", items: [
       "Cutting time (min) is compulsory for every plate when uploading / adding / editing plates (the suggested time is shown as a hint)",
       "Queue: every strip shows its cutting time big and bold; click the strip to see the time of each plate",
@@ -635,10 +637,12 @@
       el.innerHTML = '<div class="qhead"><div><h2 style="margin:0">Cutting queue</h2><div class="hint">' + q.length + " file(s) · " + plates + " plate(s) · approx. " + hm(time) +  (function () { var pp = q.filter(function (x) { return !x.u.programmed_at; }).length; return pp ? ' · <span class="late">' + pp + " program(s) pending</span>" : " · all programs done ✔"; })() +
         "</div><div class=\"hint\">Cut from the top. Red = still to do, green = done. Click Programming / Cutting when it is done." + (canOrder() ? " Drag a strip (⠿) or use ▲ ▼ to change the order." : "") + "</div></div>" +
         (canUpload() ? '<button class="btn pri bigbtn" id="q-up">⬆ Upload File</button>' : "") + "</div>" +
+        '<div class="qshift">⏱ Shift: <b>' + esc(M.r2(num(S().shift_hours) || 8)) + " h per day</b> · Mon–Sat <span class=\"why\">(used for “starts after” and “cut by”)</span>" + (role() === "admin" ? ' <button class="btn xs" id="q-shift">✎ Edit shift</button>' : "") + "</div>" +
         (canOrder() && q.length > 1 ? '<div class="qarr"><b>⇅ Arrange the queue:</b> <button class="btn sm" data-arr="short">⚡ Shortest first</button><button class="btn sm" data-arr="need">📅 Earliest need-by first</button><button class="btn sm" data-arr="urg">🔥 Urgent first, then need-by</button><button class="btn sm" data-arr="late">⚠ Late first</button><span class="why">You see the new order before it is saved.</span></div>' : "") +
         '<div id="q-list" class="qlist">' + (q.length ? (function () { var cum = 0; return q.map(function (x, n) { var h = stripHtml(x.u, x.i, n + 1, n, q.length, cum); cum += x.i.time; return h; }).join(""); })() : '<div class="card nodata">Nothing to cut. ' + (canUpload() ? "Upload a file to add it here." : "") + "</div>") + "</div>" +
         (doneList.length ? '<h3 style="margin:22px 0 6px">Recently cut</h3><div class="qlist done">' + doneList.map(function (x) { return stripHtml(x.u, x.i, "✔", -1, 0); }).join("") + "</div>" : "");
       if ($("q-up")) $("q-up").onclick = function () { A.go("upload"); };
+      if ($("q-shift")) $("q-shift").onclick = function (e) { e.stopPropagation(); shiftModal(); };
       el.querySelectorAll("[data-arr]").forEach(function (bt) { bt.onclick = function (e) { e.stopPropagation(); arrangeModal(bt.dataset.arr, q); }; });
       var list = $("q-list");
       el.onclick = function (e) {
@@ -716,6 +720,18 @@
     if (i.status === "Done") return '<div class="lb">Program</div><div class="why">not marked</div>';
     var h = (Date.now() - Date.parse(u.created_at)) / 3600000;
     return '<div class="lb">Program</div><div class="pg-wait' + (h > 4 ? " late" : "") + '">⏳ Pending</div><div class="why">waiting ' + ago(u.created_at) + "</div>";
+  }
+  // ⏱ machine working hours per day (admin)
+  function shiftModal() {
+    var h = num(S().shift_hours) || 8, q = function (v, l) { return '<button type="button" class="btn sm" data-h="' + v + '">' + l + "</button>"; };
+    M.modalForm('<h2>⏱ Shift time</h2><p class="hint">How many hours per day the CNC machine cuts. “Starts after” and “cut by” on every strip, and ⇅ Arrange, are worked out with this. Sunday is off.</p>' +
+      '<label for="sh-h">Machine working hours per day</label><input id="sh-h" type="number" min="1" max="24" step="0.5" value="' + esc(h) + '" style="font-size:18px;width:140px"> <span class="why">hours</span>' +
+      '<div class="nbq">' + q(8, "1 shift – 8 h") + q(10, "10 h") + q(12, "12 h") + q(16, "2 shifts – 16 h") + q(24, "3 shifts – 24 h") + "</div>",
+      "Save shift", function () {
+        var v = num($("sh-h").value); if (!(v > 0 && v <= 24)) throw new Error("Hours per day must be between 1 and 24.");
+        return M.update("cnc_settings", 1, { shift_hours: v }).then(done("Shift saved: " + v + " h per day."));
+      });
+    document.querySelectorAll("[data-h]").forEach(function (b) { b.onclick = function () { $("sh-h").value = b.dataset.h; }; });
   }
   // ⇅ suggested order: preview with start / cut-by / late, then save
   function arrangeModal(kind, q) {
