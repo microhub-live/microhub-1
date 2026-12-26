@@ -1,0 +1,2 @@
+-- CNC R1.16 (applied): cnc_project_add makes only Cutting codes (CUT-0001 …); project codes are added by management in Project Management.
+-- See migration cnc_r1_16_cutting_code_only for the function body.

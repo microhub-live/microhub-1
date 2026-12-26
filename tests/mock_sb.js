@@ -198,6 +198,7 @@
     if(n==='cnc_job_checks'){ need(['designer','programmer']); var c2=0; (a.p_items||[]).forEach(function(it){ if(!Array.isArray(it.checks)) throw 'Write the check points of every plate, or tick “No check points”.'; var j=J.find(x=>it.id?x.id===it.id:x.job_no===it.job_no); if(!j) throw 'Plate '+(it.job_no||it.id)+' not found. Refresh the page.';
       var c=[]; it.checks.forEach(function(x){ x=String(x).trim(); if(x&&!c.some(y=>y.toLowerCase()===x.toLowerCase())) c.push(x); }); j.checkpoints=c;
       log(j,'Check points',j.design_file,c.join(' · ')||'no check points'); c2++; }); save(); return {data:c2,error:null}; }
+    if(n==='cnc_project_add'&&(a.p.kind||'cutting')!=='cutting') throw 'Project codes are added by management in Project Management. In CNC you can only make a Cutting code.';
     if(n==='cnc_project_add'){ need(['designer','programmer']); var p=a.p, PP=T('pm_projects'), code=p.kind==='cutting'?'':String(p.project_code||'').trim().toUpperCase(); if(!String(p.title||'').trim()) throw 'Enter the name (what is it for).';
       if(p.kind!=='cutting'&&!code) throw 'Write the project code (e.g. MH0123) – or choose “Cutting code” if there is no project code yet.';
       if(code&&!/^[A-Z0-9][A-Z0-9\/_-]{1,19}$/.test(code)) throw 'Project code: 2–20 letters / numbers (e.g. MH0123), or leave it empty for the next number.'; if(code==='STOCK') throw 'STOCK is used for standard parts – choose another code.';
