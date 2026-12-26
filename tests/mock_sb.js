@@ -135,7 +135,7 @@
     var ulog=function(u,act,f,note,jid){ T('cnc_events').push({id:++st.seq.ev,job_id:jid||null,upload_id:u.id,job_no:u.upload_no,at:new Date().toISOString(),by_email:me(),by_name:who,action:act,rev:u.version,file:f||null,note:note||null}); };
     var mcOk=function(nm){ return T('cnc_machines').find(x=>x.name===nm&&x.active); };
     try {
-    if(n==='cnc_projects') return {data:T('pm_projects').filter(p=>['Dispatched','Cancelled'].indexOf(p.status)<0),error:null};
+    if(n==='cnc_projects') return {data:T('pm_projects').filter(p=>['Dispatched','Cancelled'].indexOf(p.status)<0).map(p=>Object.assign({},p,{customer:null,engineer:null})),error:null};
     if(n==='cnc_upload'){ need(['designer','programmer']); var p=a.p, u, code;
       if(!p.rows||!p.rows.length) throw 'Enter at least one plate (material and thickness).';
       if(p.upload_id){ u=U.find(x=>x.id===p.upload_id); code=u.project_code; }
@@ -198,11 +198,12 @@
     if(n==='cnc_job_checks'){ need(['designer','programmer']); var c2=0; (a.p_items||[]).forEach(function(it){ if(!Array.isArray(it.checks)) throw 'Write the check points of every plate, or tick “No check points”.'; var j=J.find(x=>it.id?x.id===it.id:x.job_no===it.job_no); if(!j) throw 'Plate '+(it.job_no||it.id)+' not found. Refresh the page.';
       var c=[]; it.checks.forEach(function(x){ x=String(x).trim(); if(x&&!c.some(y=>y.toLowerCase()===x.toLowerCase())) c.push(x); }); j.checkpoints=c;
       log(j,'Check points',j.design_file,c.join(' · ')||'no check points'); c2++; }); save(); return {data:c2,error:null}; }
-    if(n==='cnc_project_add'){ need(['designer','programmer']); var p=a.p, PP=T('pm_projects'), code=String(p.project_code||'').trim().toUpperCase(); if(!String(p.title||'').trim()) throw 'Enter the project name.';
+    if(n==='cnc_project_add'){ need(['designer','programmer']); var p=a.p, PP=T('pm_projects'), code=p.kind==='cutting'?'':String(p.project_code||'').trim().toUpperCase(); if(!String(p.title||'').trim()) throw 'Enter the name (what is it for).';
+      if(p.kind!=='cutting'&&!code) throw 'Write the project code (e.g. MH0123) – or choose “Cutting code” if there is no project code yet.';
       if(code&&!/^[A-Z0-9][A-Z0-9\/_-]{1,19}$/.test(code)) throw 'Project code: 2–20 letters / numbers (e.g. MH0123), or leave it empty for the next number.'; if(code==='STOCK') throw 'STOCK is used for standard parts – choose another code.';
       if(code&&PP.some(x=>x.project_code===code)) throw 'Project '+code+' already exists – search for it in the list.';
-      if(!code){ var k=9; do { code='MH'+pad(k++,4); } while(PP.some(x=>x.project_code===code)); }
-      var pr={id:uid(),project_code:code,title:p.title.trim(),customer:p.customer||'',target_date:p.target_date||null,priority:p.priority||'Normal',status:'PO received',engineer:''}; PP.push(pr); save(); return {data:pr,error:null}; }
+      if(!code){ var k=PP.filter(x=>/^CUT-\d+$/.test(x.project_code)).reduce((m,x)=>Math.max(m,+x.project_code.slice(4)),0)+1; code='CUT-'+pad(k,4); }
+      var pr={id:uid(),project_code:code,title:p.title.trim(),customer:p.customer||'',target_date:p.target_date||null,priority:p.priority||'Normal',status:p.kind==='cutting'?'CNC cutting':'PO received',engineer:''}; PP.push(pr); save(); return {data:pr,error:null}; }
     if(n==='cnc_rights'){ if(role!=='admin') throw 'Only the admin can see the rights.'; var S1=T('cnc_settings')[0]; return {data:['admin','designer','programmer','operator','viewer'].map(function(r){ var e=r+'@x.com'; return {email:e,name:r[0].toUpperCase()+r.slice(1),role:r,prog:S1.prog_users.indexOf(e)>=0,cut:S1.cut_users.indexOf(e)>=0}; }),error:null}; }
     if(n==='cnc_rights_set'){ if(role!=='admin') throw 'Only the admin can change the rights.'; var S2=T('cnc_settings')[0]; S2.prog_users=(a.p_prog||[]).map(x=>x.toLowerCase()); S2.cut_users=(a.p_cut||[]).map(x=>x.toLowerCase()); save(); return {data:S2,error:null}; }
     if(n==='cnc_checks_master_add'){ need(['designer','programmer']); var k2=0; (a.p_names||[]).forEach(function(x){ x=String(x).trim().replace(/\s+/g,' '); if(!x) return; var e=T('cnc_lists').find(y=>y.kind==='checkpoint'&&y.name.toLowerCase()===x.toLowerCase()); if(e) e.active=true; else T('cnc_lists').push({id:uid(),kind:'checkpoint',name:x,active:true,sort:100}); k2++; }); save(); return {data:k2,error:null}; }
