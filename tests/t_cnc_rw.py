@@ -11,7 +11,7 @@ with sync_playwright() as p:
     check("each plate row has its own check points below it", pg.locator("#up-rows tr.ckrow .chk-ed").count()==3 and pg.locator("#up-rows tr.ckrow .chk-no").count()==3)
     ck0=pg.locator("#up-rows tr.ckrow").nth(0)
     check("check points: ONE text box (with saved list) + ＋ Add, no second box", ck0.locator(".chk-sel").count()==0 and ck0.locator("input.chk-txt").count()==1 and ck0.locator(".chk-txt").get_attribute("list") and ck0.locator(".chk-btn").count()==1)
-    pg.select_option("#up-p","MH0004"); pg.set_input_files("#up-f", files=[DXF])
+    pick_proj(pg,"MH0004"); pg.set_input_files("#up-f", files=[DXF])
     def row(i,name,mat,th):
         tr=pg.locator("#up-rows tr:not(.ckrow)").nth(i); tr.locator(".r-name").fill(name); tr.locator(".r-mat").select_option(mat); tr.locator(".r-th").select_option(th)
         tr.locator(".r-x").fill("300"); tr.locator(".r-y").fill("200"); tr.locator(".r-m").fill("20")

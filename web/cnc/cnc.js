@@ -7,6 +7,9 @@
   var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [], old: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.11", date: "2026-12-26", items: [
+      "Upload File: the project code is a search box – type the code, project name or customer and pick it from the list",
+      "＋ New project: designers, the programmer and the admin can add a project code right there (code empty = next number, e.g. MH0009); it is saved in Project Management too, so the same project is used later"] },
     { v: "R1.10", date: "2026-12-26", items: [
       "Standard parts keep two files in one place: 📐 Drawing file and ⚙ Program file – both are compulsory, and both can be downloaded from the library",
       "Standard parts have check points too (what to check after cutting) – write at least one or tick “No check points”; ＋ Cut takes them to the queue, and the operator ticks them at Cutting done",
@@ -457,13 +460,75 @@
 
   var upPre = null;
   /* ======================= Upload File (designer) ======================= */
+  /* ---------- project code: search box + ＋ New project ---------- */
+  function projLabel(code) { if (code === "STOCK") return "STOCK – standard / common parts"; var p = C.projects.filter(function (x) { return x.project_code === code; })[0]; return p ? p.project_code + " – " + (p.title || "") : code; }
+  function projPickHtml(px) {
+    return '<div class="pjpick"><input id="' + px + '-ps" autocomplete="off" placeholder="🔍 Search project code, name or customer…"><input type="hidden" id="' + px + '-p">' +
+      '<div class="pjlist hide" id="' + px + '-pl"></div></div><button type="button" class="btn sm pjadd" id="' + px + '-padd">＋ New project</button>';
+  }
+  function setProj(px, code) { $(px + "-p").value = code || ""; $(px + "-ps").value = code ? projLabel(code) : ""; $(px + "-ps").classList.toggle("ok", !!code); if ($(px + "-p").onchange) $(px + "-p").onchange(); }
+  function wireProjPick(px) {
+    var inp = $(px + "-ps"), lst = $(px + "-pl"), hid = $(px + "-p"), act = 0, items = [];
+    var all = function () { return C.projects.map(function (p) { return { code: p.project_code, t: p.title || "", c: p.customer || "", d: p.target_date }; }).concat([{ code: "STOCK", t: "standard / common parts", c: "", d: null }]); };
+    var draw = function () {
+      var q = inp.value.trim().toLowerCase(); if (hid.value && inp.value === projLabel(hid.value)) q = "";
+      items = all().filter(function (x) { return !q || (x.code + " " + x.t + " " + x.c).toLowerCase().indexOf(q) >= 0; }).slice(0, 50);
+      if (act >= items.length) act = 0;
+      lst.innerHTML = items.map(function (x, i) { return '<div class="pjit' + (i === act ? " on" : "") + '" data-c="' + esc(x.code) + '"><b>' + esc(x.code) + "</b> " + esc(x.t) + (x.c ? ' <span class="why">· ' + esc(x.c) + "</span>" : "") + (x.d ? ' <span class="why">· due ' + esc(M.fmtDate(x.d)) + "</span>" : "") + "</div>"; }).join("") +
+        (!items.length ? '<div class="pjnone">No project “' + esc(inp.value.trim()) + '”.</div>' : "") +
+        '<div class="pjit pjnew" data-new="1">＋ New project' + (q && !items.length ? " “" + esc(inp.value.trim().toUpperCase()) + "”" : "") + "</div>";
+      lst.classList.remove("hide");
+    };
+    inp.onfocus = function () { inp.select(); act = 0; draw(); };
+    inp.oninput = function () { hid.value = ""; inp.classList.remove("ok"); act = 0; draw(); };
+    inp.onkeydown = function (e) {
+      if (e.key === "ArrowDown") { e.preventDefault(); act = Math.min(act + 1, items.length - 1); draw(); }
+      else if (e.key === "ArrowUp") { e.preventDefault(); act = Math.max(act - 1, 0); draw(); }
+      else if (e.key === "Enter") { e.preventDefault(); if (items[act]) { setProj(px, items[act].code); lst.classList.add("hide"); } }
+      else if (e.key === "Escape") lst.classList.add("hide");
+    };
+    inp.onblur = function () { setTimeout(function () { lst.classList.add("hide"); if (!hid.value) { inp.value = ""; } else inp.value = projLabel(hid.value); }, 180); };
+    lst.onmousedown = function (e) {
+      e.preventDefault();
+      var it = e.target.closest(".pjit"); if (!it) return;
+      lst.classList.add("hide");
+      if (it.dataset.new) return newProjModal(px, hid.value ? "" : inp.value.trim());
+      setProj(px, it.dataset.c); inp.blur();
+    };
+    $(px + "-padd").onclick = function () { newProjModal(px, ""); };
+  }
+  function newProjModal(px, guess) {
+    var g = String(guess || "").trim(), isCode = /^[A-Za-z]{1,4}[0-9]{2,}$/.test(g);
+    var box = document.createElement("div"); box.className = "mh-sub"; // small dialog over the page (upload form stays filled)
+    box.innerHTML = '<div class="mh-subcard"><h2 style="margin-top:0">＋ New project</h2><p class="hint">Saved in Project Management too. Leave the code empty to get the next number automatically.</p>' +
+      '<div class="fgrid"><div><label for="np-c">Project code</label><input id="np-c" placeholder="auto (next number)" value="' + esc(isCode ? g.toUpperCase() : "") + '" style="text-transform:uppercase"></div>' +
+      '<div><label for="np-t">Project name <span class="req">*</span></label><input id="np-t" value="' + esc(isCode ? "" : g) + '" placeholder="e.g. TC51 Toggle fixture"></div>' +
+      '<div><label for="np-cu">Customer</label><input id="np-cu" list="np-cul" placeholder="optional"><datalist id="np-cul"></datalist></div>' +
+      '<div><label for="np-d">Delivery date</label><input id="np-d" type="date"></div><div><label for="np-pr">Priority</label><select id="np-pr">' + selOpts(PRIO, "Normal") + "</select></div></div>" +
+      '<div class="err" id="np-err"></div><div class="foot"><button type="button" class="btn" id="np-x">Cancel</button><button type="button" class="btn pri" id="np-ok">＋ Add project</button></div></div>';
+    document.body.appendChild(box);
+    var close = function () { box.remove(); };
+    $("np-x").onclick = close; box.onclick = function (e) { if (e.target === box) close(); };
+    (isCode ? $("np-t") : $("np-c")).focus();
+    M.all("customers", { select: "prefix,company_name", order: "company_name" }).then(function (r) { if ($("np-cul")) $("np-cul").innerHTML = r.map(function (c) { return '<option value="' + esc(c.prefix) + '">' + esc(c.company_name) + "</option>"; }).join(""); }).catch(function () {});
+    $("np-ok").onclick = function () {
+      var b = this; $("np-err").textContent = ""; b.disabled = true;
+      rpc("cnc_project_add", { p: { project_code: $("np-c").value.trim(), title: $("np-t").value.trim(), customer: $("np-cu").value.trim(), target_date: $("np-d").value, priority: $("np-pr").value } })
+        .then(function (pr) {
+          return rpc("cnc_projects").catch(function () { return C.projects.concat([pr]); }).then(function (r) {
+            C.projects = r || []; if (!C.projects.some(function (x) { return x.project_code === pr.project_code; })) C.projects.push(pr);
+            close(); setProj(px, pr.project_code); M.toast("Project " + pr.project_code + " added.");
+          });
+        }).catch(function (e) { $("np-err").textContent = M.msg(e); b.disabled = false; });
+    };
+  }
+
   function uploadTab(el) {
     return loadAll().then(function () {
       if (!canUpload()) { el.innerHTML = '<div class="card">Only designers, the programmer and the admin can upload files.</div>'; return; }
-      var projs = C.projects.map(function (p) { return '<option value="' + esc(p.project_code) + '">' + esc(p.project_code + " – " + (p.title || "") + (p.target_date ? " · due " + M.fmtDate(p.target_date) : "")) + "</option>"; }).join("");
       el.innerHTML = '<div class="card upl"><h2 style="margin-top:0">⬆ Upload cutting file</h2>' +
         '<p class="hint">Upload the DXF / DWG as it is (all sub-plates with their colours inside). Then write the plates in it: 1, 2, 3 … with material, thickness, approx. size and time. Size + qty give the time automatically if you leave it empty.</p>' +
-        '<div class="step"><span class="sn">1</span><div class="fgrid"><div><label for="up-p">Project code <span class="req">*</span></label><select id="up-p"><option value="">Select…</option>' + projs + '<option value="STOCK">STOCK – standard / common parts</option></select></div>' +
+        '<div class="step"><span class="sn">1</span><div class="fgrid"><div class="pjcell"><label for="up-ps">Project code <span class="req">*</span></label>' + projPickHtml("up") + "</div>" +
         '<div><label for="up-d">Designer <span class="req">*</span></label><select id="up-d">' + designerOpts(A.me.name) + '</select></div><div><label for="up-n">Need by</label><input id="up-n" type="date"><div class="why" id="up-nh"></div></div><div><label for="up-pr">Priority</label><select id="up-pr">' + selOpts(PRIO, "Normal") + "</select></div></div></div>" +
         '<div class="step"><span class="sn">2</span><div style="flex:1"><label>File for these plates <span class="req">*</span> <span class="why">(one DXF / DWG with all plates – or choose a file on each plate below)</span></label><label class="dropzone" id="up-dz" for="up-f"><input type="file" id="up-f" class="hide"><span id="up-fl">Click to choose the DXF / DWG file – or drop it here</span></label></div></div>' +
         '<div class="step"><span class="sn">3</span><div style="flex:1;min-width:0"><label>Plates in this file</label><div class="wrapx"><table class="rows-t">' + ROWS_HEAD + '<tbody id="up-rows">' + rowHtml(null) + rowHtml(null) + rowHtml(null) + "</tbody></table></div>" +
@@ -479,6 +544,7 @@
       dz.addEventListener("dragover", function (e) { e.preventDefault(); dz.classList.add("drag"); });
       dz.addEventListener("dragleave", function () { dz.classList.remove("drag"); });
       dz.addEventListener("drop", function (e) { e.preventDefault(); dz.classList.remove("drag"); if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]); });
+      wireProjPick("up");
       $("up-p").onchange = function () {
         var p = C.projects.filter(function (x) { return x.project_code === $("up-p").value; })[0];
         $("up-nh").textContent = p && p.target_date ? "Empty = project delivery " + M.fmtDate(p.target_date) : "";
@@ -500,7 +566,7 @@
         }).then(function (r) { M.toast(r.upload_no + " added at the end of the cutting queue · " + r.plates.length + " plate(s). Drag it up if it is needed earlier."); return loadAll().then(function () { A.go("queue"); }); })
           .catch(function (e) { $("up-err").textContent = M.msg(e); }).then(function () { if ($("up-go")) { b.disabled = false; b.textContent = "⬆ Upload – add to cutting queue"; } });
       };
-      if (upPre && C.projects.some(function (p) { return p.project_code === upPre; }) || upPre === "STOCK") { $("up-p").value = upPre; $("up-p").onchange(); }
+      if (upPre && C.projects.some(function (p) { return p.project_code === upPre; }) || upPre === "STOCK") setProj("up", upPre);
       upPre = null;
     });
   }
