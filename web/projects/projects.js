@@ -1,453 +1,537 @@
-/* Project Management: fixture projects from PO to dispatch, engineer load, daily time updates */
+/* PMS – Project Management for a small fixture company: projects from PO to dispatch, stages from a template, owners, deadlines,
+   one status board with dots, a very simple daily input, and each person's own performance. Values and customer names: admin only. */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var ADD = "__add__";
-  var P = { projects: [], updates: [], team: [], lists: [], settings: null, customers: [] };
-  var LEGACY = "__legacy__";
+  var VERSION = "R2.0";
+  var CHANGELOG = [
+    { v: "R2.0", date: "2026-12-26", items: [
+      "New PMS: every project has stages from a template (Templates & settings – editable; Standard fixture and Simple fixture to start with)",
+      "New project: name, customer prefix, PO, committed days (15 / 20 / 30 / 45 / 60 …) → deadline, owner, template; the stage dates are planned inside the committed days",
+      "Status board: one window with all projects in rows and their stages as dots – ✔ done, ● working, ! stuck, late, waiting; hover a dot for who / hours / plan / reason; click to act",
+      "Project on hold with the reason; value of projects on hold and running (admin only)",
+      "My work: very simple daily input – project, stage, hours, one line; tick “stage finished” or “I am stuck” with the reason",
+      "My performance for each person; team load for everybody; detailed team performance for the admin",
+      "Order values and customer names are shown only to the admin (users see the customer prefix)"] },
+    { v: "R1.x", date: "2026-12-15", items: ["Projects, status board by status, daily updates, team, reports, settings"] }];
+  var P = { projects: [], stages: [], updates: [], templates: [], tstages: [], lists: [], settings: null, people: [], customers: [], values: {}, admin: false };
+  var PRIO = ["Normal", "High", "Urgent"];
+  var DAYS = [15, 20, 30, 45, 60, 90];
+  var ST_ICON = { done: "✔", work: "●", stuck: "!", late: "⏰", wait: "", skip: "–" };
+
+  function rpc(n, a) { return M.rpc(n, a); }
   // "{FY}" in the quotation suffix -> financial year (April to March), e.g. 26-27
-  function fy(suffix) {
-    var d = new Date(), y = d.getFullYear() % 100, st = d.getMonth() >= 3 ? y : y - 1;
-    var f = String(st).padStart(2, "0") + "-" + String((st + 1) % 100).padStart(2, "0");
-    return String(suffix || "").replace(/\{FY\}/g, f);
-  }
-  var PRIO = ["Normal", "High", "Urgent"], PRIO_KIND = { Normal: "", High: "warn", Urgent: "bad" };
-
+  function fy(suffix) { var d = new Date(), y = d.getFullYear() % 100, st = d.getMonth() >= 3 ? y : y - 1; return String(suffix || "").replace(/\{FY\}/g, String(st).padStart(2, "0") + "-" + String((st + 1) % 100).padStart(2, "0")); }
   function loadAll() {
+    var safe = function (p) { return p.catch(function () { return []; }); };
     return Promise.all([
-      M.all("pm_projects", { order: "created_at", asc: false }), M.all("pm_updates", { order: "u_date", asc: false }),
-      M.all("pm_team", { order: "name" }), M.all("pm_lists", { order: "sort" }),
+      M.all("pm_projects", { order: "project_code" }), safe(M.all("pm_stages", { order: "seq" })), M.all("pm_updates", { order: "created_at", asc: false }),
+      safe(M.all("pm_templates", { order: "sort" })), safe(M.all("pm_template_stages", { order: "seq" })), M.all("pm_lists", { order: "sort" }),
       M.sb.from("pm_settings").select("*").eq("id", 1).maybeSingle().then(function (r) { return r.data; }),
-      M.all("customers", { order: "prefix" }).catch(function () { return []; })
-    ]).then(function (r) { P.projects = r[0]; P.updates = r[1]; P.team = r[2]; P.lists = r[3]; P.settings = r[4]; P.customers = r[5]; return P; });
+      safe(rpc("pm_people")), safe(rpc("pm_is_admin").then(function (x) { return x; })), safe(rpc("pm_values"))
+    ]).then(function (r) {
+      P.projects = r[0].filter(function (p) { return !/^CUT-/.test(p.project_code) && p.status !== "CNC cutting"; });
+      P.stages = r[1]; P.updates = r[2]; P.templates = r[3]; P.tstages = r[4]; P.lists = r[5]; P.settings = r[6]; P.people = r[7] || []; P.admin = r[8] === true;
+      P.values = {}; (r[9] || []).forEach(function (v) { P.values[v.project_id] = v; });
+      return P.admin && !P.customers.length ? safe(M.all("customers", { order: "prefix" })).then(function (c) { P.customers = c; return P; }) : P;
+    });
   }
-  function list(kind, all) { return P.lists.filter(function (x) { return x.kind === kind && (all || x.active); }).sort(function (a, b) { return a.sort - b.sort || a.name.localeCompare(b.name); }); }
-  function statuses() { return list("status").map(function (x) { return x.name; }); }
-  function closed() { return P.lists.filter(function (x) { return x.kind === "status" && x.closed; }).map(function (x) { return x.name; }); }
+  // after a change: reload and draw the tab again
+  function done(msg) { return function () { M.closeModal(); if (msg) M.toast(msg); return A.show(A.cur, true); }; }
+
+  /* ---------- small helpers ---------- */
   var today = function () { return M.today(); };
-  function isLive(p) { return closed().indexOf(p.status) < 0; }
-  function isLate(p) { return isLive(p) && p.target_date && p.target_date < today(); }
-  function dueSoon(p) { if (!isLive(p) || !p.target_date || p.target_date < today()) return false; return (Date.parse(p.target_date) - Date.parse(today())) / 86400000 <= 7; }
-  function hours(rows) { return M.r2(rows.reduce(function (s, u) { return s + M.num(u.hours); }, 0)); }
-  function projHours(p) { return hours(P.updates.filter(function (u) { return u.project_id === p.id; })); }
-  function monthUpdates() { var m = today().slice(0, 7); return P.updates.filter(function (u) { return String(u.u_date).slice(0, 7) === m; }); }
-  function people() {
-    var n = P.team.filter(function (t) { return t.active; }).map(function (t) { return t.name; });
-    P.projects.forEach(function (p) { if (p.engineer && n.indexOf(p.engineer) < 0) n.push(p.engineer); });
-    return n.sort();
+  function me() { return (A.me && A.me.name) || ""; }
+  function list(kind) { return P.lists.filter(function (x) { return x.kind === kind && x.active; }).map(function (x) { return x.name; }); }
+  function byId(id) { return P.projects.filter(function (p) { return p.id === id; })[0]; }
+  function stOf(p) { return P.stages.filter(function (s) { return s.project_id === p.id; }).sort(function (a, b) { return a.seq - b.seq; }); }
+  function stById(id) { return P.stages.filter(function (s) { return s.id === id; })[0]; }
+  function cur(p) { var s = stOf(p); return s.filter(function (x) { return x.status === "Working" || x.status === "Stuck"; })[0] || s.filter(function (x) { return x.status === "Pending"; })[0] || null; }
+  function open(s) { return s.status !== "Done" && s.status !== "Skipped"; }
+  // a stage someone works on now: working / stuck, or the next stage of a running project (not stages far ahead)
+  function nowSt(s) { var p = byId(s.project_id); if (!p || !active(p) || !open(s)) return false; if (s.status === "Working" || s.status === "Stuck") return true; var c = cur(p); return !!c && c.id === s.id; }
+  function sLate(s) { return open(s) && s.plan_end && s.plan_end < today(); }
+  function active(p) { return p.state === "Active"; }
+  function live(p) { return p.state === "Active" || p.state === "On hold"; }
+  function pLate(p) { return live(p) && p.target_date && p.target_date < today(); }
+  function dLeft(p) { return p.target_date ? Math.round((Date.parse(p.target_date) - Date.parse(today())) / 86400000) : null; }
+  function dot(s) { return s.status === "Done" ? "done" : s.status === "Skipped" ? "skip" : s.status === "Stuck" ? "stuck" : sLate(s) ? "late" : s.status === "Working" ? "work" : "wait"; }
+  function hrs(rows) { return M.r2(rows.reduce(function (a, u) { return a + M.num(u.hours); }, 0)); }
+  function sUps(s) { return P.updates.filter(function (u) { return u.stage_id === s.id; }); }
+  function pUps(p) { return P.updates.filter(function (u) { return u.project_id === p.id; }); }
+  function custName(p) { if (!P.admin) return ""; var c = P.customers.filter(function (x) { return x.id === p.customer_id || x.prefix === p.customer; })[0]; return c ? c.company_name : ""; }
+  function custHtml(p) { var n = custName(p); return (p.customer ? '<span class="cpx">' + esc(p.customer) + "</span>" : "") + (n ? ' <span class="why">' + esc(n) + "</span>" : ""); }
+  function val(p) { var v = P.values[p.id]; return v ? M.num(v.po_value) : 0; }
+  function money(p) { var v = P.values[p.id]; if (!v || !M.num(v.po_value)) return ""; return v.po_currency === "USD" ? "USD " + M.num(v.po_value).toLocaleString("en-US") : M.money(v.po_value); }
+  function lakh(n) { n = M.num(n); return n >= 1e7 ? "₹" + M.r2(n / 1e7) + " Cr" : n >= 1e5 ? "₹" + M.r2(n / 1e5) + " L" : M.money(n); }
+  function canMgr() { return A.canWrite() && A.hasTab("projects"); }
+  function canLog() { return A.canWrite() && (A.hasTab("updates") || A.hasTab("projects") || A.hasTab("board")); }
+  function canStage(s) { var p = byId(s.project_id); return canMgr() || (canLog() && ((s.owners || []).indexOf(me()) >= 0 || (p && p.engineer === me()))); }
+  function peopleNames() { var n = P.people.map(function (x) { return x.name; }); P.projects.forEach(function (p) { if (p.engineer && n.indexOf(p.engineer) < 0) n.push(p.engineer); }); return n.sort(); }
+  function prioTag(p) { return p.priority === "Urgent" ? '<span class="ptag u">Urgent</span>' : p.priority === "High" ? '<span class="ptag h">High</span>' : ""; }
+  function dueHtml(p) {
+    if (p.state === "On hold") return '<span class="hold">⏸ On hold</span><div class="why">' + esc(p.hold_reason || "") + "</div>";
+    if (p.state === "Completed") return '<span class="okc">✔ Completed</span><div class="why">' + esc(M.fmtDate(p.delivered_date)) + "</div>";
+    if (p.state === "Cancelled") return '<span class="why">Cancelled</span>';
+    if (!p.target_date) return '<span class="why">no deadline</span>';
+    var d = dLeft(p);
+    return "<b>" + esc(M.fmtDate(p.target_date)) + '</b><div class="' + (d < 0 ? "late" : d <= 3 ? "soon" : "why") + '">' + (d < 0 ? -d + " d late" : d === 0 ? "today" : d + " d left") + "</div>";
   }
-  function prog(v) { return '<div style="display:flex;gap:6px;align-items:center"><div class="prog" style="flex:1"><div style="width:' + (v || 0) + '%"></div></div><span>' + (v || 0) + "%</span></div>"; }
-  function stPill(s) { return M.pill(s, s === "Dispatched" ? "ok" : s === "Cancelled" ? "bad" : s === "On hold" ? "warn" : "info"); }
-  function targetCell(p) { return p.target_date ? '<span class="' + (isLate(p) ? "late" : "") + '">' + esc(M.fmtDate(p.target_date)) + (isLate(p) ? " ⚠" : "") + "</span>" : ""; }
-  var canW = function (tab) { return A.canWrite() && A.hasTab(tab); };
+  function progBar(p) { var v = p.progress || 0; return '<div class="pbar"><div style="width:' + v + '%"></div></div><span class="why">' + v + "%</span>"; }
+  function sel(id, opts, cur2, blank) { return '<select id="' + id + '">' + (blank != null ? '<option value="">' + esc(blank) + "</option>" : "") + opts.map(function (o) { var v = typeof o === "object" ? o.v : o, l = typeof o === "object" ? o.l : o; return '<option value="' + esc(v) + '"' + (String(v) === String(cur2 == null ? "" : cur2) ? " selected" : "") + ">" + esc(l) + "</option>"; }).join("") + "</select>"; }
 
-  // dropdown with "＋ Add new…" (adds to the team or to a list)
-  function pick(id, values, current, addLabel, onAdd) {
-    var sel = $(id); if (!sel) return;
-    var fill = function (v) {
-      var vals = values().slice(); if (v && vals.indexOf(v) < 0) vals.unshift(v);
-      sel.innerHTML = '<option value="">Select…</option>' + vals.map(function (x) { return '<option value="' + esc(x) + '">' + esc(x) + "</option>"; }).join("") + (onAdd ? '<option value="' + ADD + '">' + esc(addLabel) + "</option>" : "");
-      sel.value = v || "";
-    };
-    var prev = current || ""; fill(prev);
-    sel.onchange = function () {
-      if (sel.value !== ADD) { prev = sel.value; return; }
-      var n = (window.prompt(addLabel.replace(/[＋…]/g, "").trim() + ":") || "").trim();
-      if (!n) { sel.value = prev; return; }
-      onAdd(n).then(function () { prev = n; fill(n); M.toast(n + " added."); }).catch(function (e) { sel.value = prev; M.toast(/duplicate|unique/i.test(M.msg(e)) ? "Already in the list." : M.msg(e), true); });
-    };
+  /* ---------- hover card for a stage dot ---------- */
+  function tipHtml(s) {
+    var p = byId(s.project_id), ups = sUps(s).filter(function (u) { return u.kind === "work"; }), by = M.groupSum(ups, function (u) { return u.person; }, function (u) { return u.hours; });
+    var st = { done: "✔ Done", work: "● Working", stuck: "! Stuck", late: "⏰ Late", wait: "Waiting", skip: "Skipped" }[dot(s)];
+    return "<b>" + esc(p ? p.project_code : "") + " · " + esc(s.name) + '</b><div class="tst ' + dot(s) + '">' + st + "</div>" +
+      "<table>" + [["Who", (s.owners || []).join(", ") || "-"], ["Plan", (s.plan_start ? M.fmtDate(s.plan_start) : "") + " → " + (s.plan_end ? M.fmtDate(s.plan_end) : "-")],
+        s.status === "Done" ? ["Done", M.fmtDateTime(s.done_at) + " · " + (s.done_by || "")] : s.started_at ? ["Started", M.fmtDateTime(s.started_at)] : null,
+        ["Hours", hrs(ups) + " h" + (by.length ? " · " + by.map(function (x) { return x.label + " " + M.r2(x.value) + " h"; }).join(", ") : "")],
+        s.status === "Stuck" ? ["Stuck", (s.stuck_reason || "") + " · since " + M.fmtDate(String(s.stuck_since || "").slice(0, 10))] : null]
+        .filter(Boolean).map(function (r) { return "<tr><td>" + esc(r[0]) + "</td><td>" + esc(r[1]) + "</td></tr>"; }).join("") + "</table>" + (canStage(s) ? '<div class="why">Click to update</div>' : "");
   }
-  function addTeam(name, role) { return M.insert("pm_team", { name: name, role: role || "", active: true }).then(function () { return M.all("pm_team", { order: "name" }); }).then(function (r) { P.team = r; }); }
-  function addList(kind, name) { return M.insert("pm_lists", { kind: kind, name: name, sort: 50 }).then(function () { return M.all("pm_lists", { order: "sort" }); }).then(function (r) { P.lists = r; }); }
-
-  /* ---------- project details (view) ---------- */
-  function projectView(p) {
-    var ups = P.updates.filter(function (u) { return u.project_id === p.id; });
-    var byWork = M.groupSum(ups, function (u) { return u.work_type; }, function (u) { return u.hours; });
-    var info = [["Project code", p.project_code], ["Title", p.title], ["Customer", p.customer], ["PO", (p.po_number || "-") + (p.po_date ? " · " + M.fmtDate(p.po_date) : "")],
-      ["Order value", p.po_value ? (p.po_currency === "USD" ? "USD " + M.num(p.po_value).toLocaleString("en-US", { minimumFractionDigits: 2 }) : M.money(p.po_value)) : ""], ["Model / type", [p.model, p.fixture_type].filter(Boolean).join(" · ")], ["Engineer", p.engineer], ["Team", (p.team || []).join(", ")],
-      ["Status", p.status], ["Priority", p.priority], ["Start", M.fmtDate(p.start_date)], ["Target delivery", M.fmtDate(p.target_date)], ["Delivered", M.fmtDate(p.delivered_date)],
-      ["Progress", (p.progress || 0) + "%"], ["Total hours", projHours(p) + " h"], ["Notes", p.notes]];
-    return '<div class="sub">' + esc(p.project_code) + " · " + stPill(p.status) + (isLate(p) ? ' <span class="late">overdue</span>' : "") + "</div>" +
-      '<dl class="view">' + info.map(function (x) { return "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1] || "") + "</dd>"; }).join("") + "</dl>" +
-      '<div class="grid"><div><h3 style="margin:12px 0 4px">Time by work type</h3><div id="pv-work"></div></div><div><h3 style="margin:12px 0 4px">Time by person</h3><div id="pv-person"></div></div></div>' +
-      '<h3 style="margin:14px 0 4px">Daily updates (' + ups.length + ")</h3>" + (canW("updates") ? '<button class="btn sm pri" id="pv-add">+ Add update</button>' : "") +
-      '<div class="tl">' + (ups.length ? ups.map(function (u) {
-        return '<div class="ev"><div class="h">' + esc(M.fmtDate(u.u_date)) + " · <b>" + esc(u.person) + "</b> · " + esc(u.work_type) + " · " + M.r2(u.hours) + " h" + (u.status ? " · status → " + esc(u.status) : "") + (u.progress != null ? " · " + u.progress + "%" : "") + "</div><div>" + esc(u.note) + "</div></div>";
-      }).join("") : '<div class="hint">No updates yet.</div>') + "</div>" +
-      (byWork.length ? "" : "");
-  }
-  function afterProjectView(p, back) {
-    M.bars("pv-work", M.groupSum(P.updates.filter(function (u) { return u.project_id === p.id; }), function (u) { return u.work_type; }, function (u) { return u.hours; }), { fmt: function (v) { return M.r2(v) + " h"; } });
-    M.bars("pv-person", M.groupSum(P.updates.filter(function (u) { return u.project_id === p.id; }), function (u) { return u.person; }, function (u) { return u.hours; }), { fmt: function (v) { return M.r2(v) + " h"; } });
-    if ($("pv-add")) $("pv-add").onclick = function () { updateModal(p, back); };
-  }
-  function openProject(p, back) {
-    M.openModal("<h2>" + esc(p.project_code + " · " + (p.customer || p.title)) + "</h2>" + projectView(p) + '<div class="foot">' + (back ? '<button class="btn" id="op-back">← Back</button>' : "") + '<button class="btn pri" id="op-close">Close</button></div>', { wide: true, noFocus: true });
-    afterProjectView(p, function () { openProject(P.projects.filter(function (x) { return x.id === p.id; })[0] || p, back); });
-    $("op-close").onclick = M.closeModal;
-    if ($("op-back")) $("op-back").onclick = back;
-  }
-  function projectList(title, rows) {
-    M.openModal("<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + ' project(s) · click to open</div><div id="pl-t"></div><div class="foot"><button class="btn pri" id="pl-close">Close</button></div>', { wide: true, noFocus: true });
-    $("pl-close").onclick = M.closeModal;
-    M.table($("pl-t"), { columns: COLS.slice(0, 8), rows: rows, empty: "None.", actions: function () { return M.actBtn("view", "Open"); },
-      on: { view: function (p) { openProject(p, function () { projectList(title, rows); }); } } });
+  function wireTips(box) {
+    var tip = $("pm-tip");
+    if (!tip) { tip = document.createElement("div"); tip.id = "pm-tip"; tip.className = "pm-tip hide"; document.body.appendChild(tip); }
+    box.addEventListener("mouseover", function (e) { var d = e.target.closest("[data-st]"); if (!d) return; var s = stById(d.dataset.st); if (!s) return; tip.innerHTML = tipHtml(s); tip.classList.remove("hide"); });
+    box.addEventListener("mousemove", function (e) { if (tip.classList.contains("hide")) return; var x = e.clientX + 16, y = e.clientY + 14; if (x + 330 > window.innerWidth) x = e.clientX - 340; if (y + tip.offsetHeight > window.innerHeight) y = e.clientY - tip.offsetHeight - 10; tip.style.left = x + "px"; tip.style.top = y + "px"; });
+    box.addEventListener("mouseout", function (e) { if (e.target.closest("[data-st]")) tip.classList.add("hide"); });
   }
 
-  /* ---------- daily update ---------- */
-  function updateFields() {
-    return [{ key: "u_date", label: "Date", type: "date", "default": today(), required: true },
-      { key: "person", label: "Person", type: "select", options: [], required: true },
-      { key: "project_id", label: "Project", type: "select", options: [], required: true },
-      { key: "work_type", label: "Work type", type: "select", options: [], required: true },
-      { key: "hours", label: "Hours spent", type: "number", min: 0, step: 0.25, required: true },
-      { key: "status", label: "Change project status to (optional)", type: "select", options: [] },
-      { key: "progress", label: "Progress % (optional)", type: "number", min: 0, max: 100 },
-      { key: "note", label: "What was done", type: "textarea", full: true, required: true }];
-  }
-  function wireUpdate(prefix, p) {
-    var me = A.me.name;
-    pick(prefix + "person", people, people().indexOf(me) >= 0 ? me : "", "＋ Add new person…", canW("team") || canW("updates") ? function (n) { return addTeam(n, ""); } : null);
-    var live = P.projects.filter(isLive);
-    var ps = $(prefix + "project_id");
-    ps.innerHTML = '<option value="">Select…</option>' + live.concat(p && !isLive(p) ? [p] : []).map(function (x) { return '<option value="' + x.id + '">' + esc(x.project_code + " · " + (x.customer || x.title)) + "</option>"; }).join("");
-    if (p) ps.value = p.id;
-    pick(prefix + "work_type", function () { return list("work").map(function (x) { return x.name; }); }, "", "＋ Add new work type…", function (n) { return addList("work", n); });
-    var st = $(prefix + "status");
-    st.innerHTML = '<option value="">(no change)</option>' + statuses().map(function (x) { return "<option>" + esc(x) + "</option>"; }).join("");
-  }
-  function readUpdate(f, prefix) {
-    var o = M.readForm(f, prefix);
-    if (o.person === ADD || o.work_type === ADD) throw new Error("Choose the person and work type.");
-    var pv = $(prefix + "progress").value.trim();
-    o.status = o.status || null; o.progress = pv === "" ? null : Math.max(0, Math.min(100, Math.round(+pv)));
-    if (+o.hours > 24) throw new Error("Hours cannot be more than 24 in a day.");
-    return o;
-  }
-  function updateModal(p, after) {
-    var f = updateFields();
-    M.openModal("<h2>Daily update" + (p ? " · " + esc(p.project_code) : "") + "</h2>" + M.formHtml(f, {}, "um-") + '<div class="err" id="um-err"></div><div class="foot"><button class="btn" id="um-cancel">Cancel</button><button class="btn pri" id="um-ok">Save update</button></div>', { wide: true });
-    wireUpdate("um-", p);
-    $("um-cancel").onclick = function () { if (after) after(); else M.closeModal(); };
-    $("um-ok").onclick = function () {
-      var o; try { o = readUpdate(f, "um-"); } catch (e) { $("um-err").textContent = M.msg(e); return; }
-      var b = this; b.disabled = true;
-      M.insert("pm_updates", o).then(loadAll).then(function () { M.toast("Update saved."); if (after) after(); else { M.closeModal(); A.show(A.cur, true); } })
-        .catch(function (e) { $("um-err").textContent = M.msg(e); b.disabled = false; });
-    };
-  }
-
-  /* ---------- Dashboard ---------- */
-  function perEngineer() {
-    var g = {}, mu = monthUpdates();
-    P.projects.forEach(function (p) {
-      var k = p.engineer || "(not set)", x = g[k] || (g[k] = { name: k, live: 0, late: 0, soon: 0, progSum: 0, done: 0, total: 0, hours: 0 });
-      x.total++;
-      if (isLive(p)) { x.live++; x.progSum += p.progress || 0; if (isLate(p)) x.late++; if (dueSoon(p)) x.soon++; } else if (p.status === "Dispatched") x.done++;
-      x.hours += hours(mu.filter(function (u) { return u.project_id === p.id; }));
-    });
-    return Object.keys(g).map(function (k) { var x = g[k]; x.avg = x.live ? Math.round(x.progSum / x.live) : 0; x.hours = M.r2(x.hours); return x; }).sort(function (a, b) { return b.live - a.live; });
-  }
-  function dash(el) {
-    return loadAll().then(function () {
-      var live = P.projects.filter(isLive), late = live.filter(isLate), soon = live.filter(dueSoon), mu = monthUpdates();
-      var doneM = P.projects.filter(function (p) { return p.status === "Dispatched" && String(p.delivered_date || "").slice(0, 7) === today().slice(0, 7); });
-      el.innerHTML = '<div id="d-c"></div><div class="grid">' +
-        '<div class="card"><h3>Live projects by status</h3><div id="d-st"></div></div>' +
-        '<div class="card"><h3>Live projects per engineer</h3><div id="d-eng"></div></div>' +
-        '<div class="card"><h3>Hours this month by work type</h3><div id="d-work"></div></div>' +
-        '<div class="card"><h3>Hours this month by person</h3><div id="d-person"></div></div>' +
-        '<div class="card"><h3>Hours this month by project</h3><div id="d-proj"></div></div>' +
-        '<div class="card"><h3>Live projects by priority</h3><div id="d-prio"></div></div></div>' +
-        '<div class="card gap"><h3>👷 Engineer load (user-wise projects)</h3><div id="d-load"></div></div>' +
-        '<div class="card gap"><h3>⚠ Overdue and due in 7 days</h3><div id="d-late"></div></div>';
-      M.counts("d-c", [{ label: "Live projects", value: live.length, cls: "g1" }, { label: "Overdue", value: late.length, cls: "g4" }, { label: "Due in 7 days", value: soon.length, cls: "g3" },
-        { label: "Dispatched this month", value: doneM.length, cls: "g2" }, { label: "Hours logged this month", value: hours(mu), cls: "g5" }, { label: "Team members", value: P.team.filter(function (t) { return t.active; }).length, cls: "g6" }]);
-      var seg = function (rows, kf, title, extra) {
-        return Object.assign({
-          tip: function (label) {
-            var l = rows.filter(function (p) { return kf(p) === label; });
-            return "<table><tr><td>Projects</td><td><b>" + l.length + "</b> · overdue " + l.filter(isLate).length + "</td></tr><tr><td>Codes</td><td>" + esc(l.slice(0, 5).map(function (p) { return p.project_code; }).join(", ") + (l.length > 5 ? "…" : "")) + "</td></tr></table>";
-          },
-          onClick: function (label) { projectList(title + ": " + label, rows.filter(function (p) { return kf(p) === label; })); }
-        }, extra || {});
-      };
-      M.pie("d-st", M.groupSum(live, function (p) { return p.status; }), seg(live, function (p) { return p.status; }, "Status", { donut: true, centerLabel: "live" }));
-      M.bars("d-eng", M.groupSum(live, function (p) { return p.engineer || "(not set)"; }), seg(live, function (p) { return p.engineer || "(not set)"; }, "Engineer"));
-      M.pie("d-prio", M.groupSum(live, function (p) { return p.priority; }), seg(live, function (p) { return p.priority; }, "Priority", { colors: { Normal: "#94a3b8", High: "#f59e0b", Urgent: "#ef4444" } }));
-      var hfmt = function (v) { return M.r2(v) + " h"; };
-      var useg = function (kf, title) {
-        return { fmt: hfmt, tip: function (label) { var l = mu.filter(function (u) { return kf(u) === label; }); return "<table><tr><td>Entries</td><td>" + l.length + "</td></tr><tr><td>People</td><td>" + esc(M.uniq(l.map(function (u) { return u.person; })).join(", ")) + "</td></tr></table>"; },
-          onClick: function (label) { updatesList(title + ": " + label, mu.filter(function (u) { return kf(u) === label; })); } };
-      };
-      var pcode = function (u) { var p = P.projects.filter(function (x) { return x.id === u.project_id; })[0]; return p ? p.project_code : "?"; };
-      M.pie("d-work", M.groupSum(mu, function (u) { return u.work_type; }, function (u) { return u.hours; }), useg(function (u) { return u.work_type; }, "Work type"));
-      M.bars("d-person", M.groupSum(mu, function (u) { return u.person; }, function (u) { return u.hours; }), useg(function (u) { return u.person; }, "Person"));
-      M.bars("d-proj", M.groupSum(mu, pcode, function (u) { return u.hours; }), useg(pcode, "Project"));
-      var pe = perEngineer(), max = Math.max.apply(null, pe.map(function (x) { return x.live; }).concat([0]));
-      M.table($("d-load"), {
-        columns: [{ key: "name", label: "Engineer", fmt: function (x) { return "<b>" + esc(x.name) + "</b>"; }, text: function (x) { return x.name; } },
-          { key: "live", label: "Live projects", num: true, fmt: function (x) { var w = max ? Math.round(x.live * 100 / max) : 0; return '<div style="display:flex;gap:6px;align-items:center"><div class="prog" style="flex:1;min-width:80px"><div style="width:' + w + '%"></div></div><b>' + x.live + "</b></div>"; } },
-          { key: "late", label: "Overdue", num: true, fmt: function (x) { return x.late ? '<span class="late">' + x.late + "</span>" : "0"; } },
-          { key: "soon", label: "Due in 7 days", num: true }, { key: "avg", label: "Avg progress", num: true, fmt: function (x) { return x.avg + "%"; } },
-          { key: "hours", label: "Hours this month", num: true }, { key: "done", label: "Dispatched", num: true }, { key: "total", label: "Total projects", num: true }],
-        rows: pe, empty: "No projects yet.",
-        actions: function () { return M.actBtn("list", "Projects"); },
-        on: { list: function (x) { projectList("Engineer: " + x.name, P.projects.filter(function (p) { return (p.engineer || "(not set)") === x.name && isLive(p); })); } }
-      });
-      M.table($("d-late"), { columns: COLS.slice(0, 8), rows: late.concat(soon), empty: "Nothing overdue or due this week.",
-        actions: function () { return M.actBtn("view", "Open"); }, on: { view: function (p) { openProject(p); } } });
-    });
-  }
-  function updatesList(title, rows) {
-    M.openModal("<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + " entr" + (rows.length === 1 ? "y" : "ies") + " · " + hours(rows) + ' h</div><div id="ul-t"></div><div class="foot"><button class="btn pri" id="ul-close">Close</button></div>', { wide: true, noFocus: true });
-    $("ul-close").onclick = M.closeModal;
-    M.table($("ul-t"), { columns: UCOLS, rows: rows, empty: "None." });
-  }
-
-  /* ---------- Projects ---------- */
-  var COLS = [
-    { key: "project_code", label: "Project", fmt: function (p) { return "<b>" + esc(p.project_code) + "</b>"; }, text: function (p) { return p.project_code; } },
-    { key: "customer", label: "Customer" }, { key: "title", label: "Title" }, { key: "engineer", label: "Engineer" },
-    { key: "status", label: "Status", fmt: function (p) { return stPill(p.status); }, text: function (p) { return p.status; } },
-    { key: "priority", label: "Priority", fmt: function (p) { return M.pill(p.priority, PRIO_KIND[p.priority]); }, text: function (p) { return p.priority; } },
-    { key: "progress", label: "Progress", num: true, fmt: function (p) { return prog(p.progress); }, text: function (p) { return (p.progress || 0) + "%"; } },
-    { key: "target_date", label: "Target", fmt: targetCell, text: function (p) { return p.target_date || ""; } },
-    { key: "hours", label: "Hours", num: true, fmt: function (p) { return projHours(p); }, text: projHours, sort: projHours },
-    { key: "po_number", label: "PO" }];
-  // customer comes from the Customer Master; the project keeps only its prefix
-  function customerOptions(r) {
-    var o = r && !r.customer_id && r.customer ? [{ value: LEGACY, label: r.customer + " (old entry)" }] : [];
-    return o.concat(P.customers.filter(function (c) { return c.status !== "Inactive" || (r && c.id === r.customer_id); }).map(function (c) { return { value: c.id, label: c.prefix + " – " + c.company_name }; }));
-  }
-  function projectFields(r) {
-    return [{ key: "title", label: "Title / description", required: true },
-      { key: "customer_id", label: "Customer (prefix)", type: "select", blank: "Select customer…", options: function () { return customerOptions(r); }, required: true, "default": r && !r.customer_id && r.customer ? LEGACY : "", help: "Customers are added in Customer Master. Only the prefix is shown on projects." },
-      { key: "engineer", label: "Engineer", type: "select", options: [], required: true },
-      { key: "status", label: "Status", type: "select", options: function () { return statuses(); }, required: true },
-      { key: "priority", label: "Priority", type: "select", options: PRIO, "default": "Normal" },
-      { key: "start_date", label: "Start date", type: "date", "default": today() }, { key: "target_date", label: "Target delivery", type: "date" },
-      { key: "delivered_date", label: "Delivered on", type: "date" }, { key: "progress", label: "Progress %", type: "number", min: 0, max: 100, "default": 0 },
-      { key: "po_number", label: "PO number" }, { key: "po_date", label: "PO date", type: "date" }, { key: "po_value", label: "Order value", type: "number", min: 0 }, { key: "po_currency", label: "Currency", type: "select", options: ["INR", "USD"] },
-      { key: "model", label: "Model" }, { key: "fixture_type", label: "Fixture type" },
-      { key: "notes", label: "Notes", type: "textarea", full: true }];
-  }
-  function teamPicker(r) {
-    var cur = (r && r.team) || [];
-    return '<div class="full" style="grid-column:1/-1"><label>Team members</label><div class="chips" id="cf-teamchips">' +
-      people().concat(cur.filter(function (n) { return people().indexOf(n) < 0; })).map(function (n) { return '<label><input type="checkbox" value="' + esc(n) + '"' + (cur.indexOf(n) >= 0 ? " checked" : "") + ">" + esc(n) + "</label>"; }).join("") + "</div></div>";
-  }
-  function projectsTab(el) {
-    return loadAll().then(function () {
-      return M.crud(el, {
-        title: "Projects", itemName: "project", table: "pm_projects", exportName: "Projects", wideView: true,
-        load: function () { return loadAll().then(function () { return P.projects; }); },
-        fields: function (r) { return projectFields(r); },
-        canAdd: canW("projects"), canEdit: canW("projects"), canDelete: A.canDelete(), addLabel: "+ New project",
-        search: function (p) { return [p.project_code, p.title, p.customer, p.engineer, p.po_number, p.model, (p.team || []).join(" "), p.notes].join(" "); },
-        filters: [{ key: "engineer", label: "Engineer", options: function (r) { return M.uniq(r.map(function (p) { return p.engineer; })); } },
-          { key: "status", label: "Status", options: function (r) { return M.uniq(statuses().concat(r.map(function (p) { return p.status; }))); } },
-          { key: "live", label: "Show", options: ["Live", "Overdue", "Due in 7 days", "Closed"], match: function (p, v) { return v === "Live" ? isLive(p) : v === "Overdue" ? isLate(p) : v === "Due in 7 days" ? dueSoon(p) : !isLive(p); } },
-          { key: "priority", label: "Priority", options: PRIO },
-          { key: "customer", label: "Customer", options: function (r) { return M.uniq(r.map(function (p) { return p.customer; })); } }],
-        columns: COLS,
-        summary: function (r) { return '<p class="summary"><b>' + r.length + "</b> project(s) · live <b>" + r.filter(isLive).length + "</b> · overdue <b>" + r.filter(isLate).length + "</b> · hours <b>" + hours(P.updates.filter(function (u) { return r.some(function (p) { return p.id === u.project_id; }); })) + "</b></p>"; },
-        viewTitle: function (p) { return p.project_code + " · " + (p.customer || p.title); }, view: projectView,
-        afterView: function (p) { afterProjectView(p, function () { A.show(A.cur, true); }); },
-        afterForm: function (r) {
-          pick("cf-engineer", people, r ? r.engineer : (people().indexOf(A.me.name) >= 0 ? A.me.name : ""), "＋ Add new person…", canW("team") || canW("projects") ? function (n) { return addTeam(n, "Engineer"); } : null);
-          var g = document.querySelector(".modal .fgrid"); if (g) g.insertAdjacentHTML("beforeend", teamPicker(r));
-          if (!r) { var c = document.querySelector(".modal h2"); if (c && P.settings) c.insertAdjacentHTML("afterend", '<div class="sub">The project code is given automatically (next: ' + esc(P.settings.project_prefix + String(P.settings.project_next).padStart(P.settings.project_pad, "0")) + ")</div>"); }
-        },
-        prepare: function (o) {
-          if (o.engineer === ADD) throw new Error("Choose the engineer.");
-          if (o.customer_id === LEGACY) delete o.customer_id; else if (!o.customer_id) throw new Error("Choose the customer.");
-          o.team = Array.prototype.slice.call(document.querySelectorAll("#cf-teamchips input:checked")).map(function (x) { return x.value; });
-          if (o.engineer && o.team.indexOf(o.engineer) < 0) o.team.unshift(o.engineer);
-          ["target_date", "delivered_date", "po_date", "start_date"].forEach(function (k) { if (!o[k]) o[k] = k === "start_date" ? today() : null; });
-          o.progress = Math.max(0, Math.min(100, Math.round(M.num(o.progress)))); o.po_value = M.num(o.po_value);
-          return o;
-        },
-        extraActions: function () { return canW("updates") ? M.actBtn("upd", "+ Update") : ""; },
-        on: { upd: function (p) { updateModal(p); } }
-      });
-    });
-  }
-
-  /* ---------- Status board ---------- */
+  /* ======================= 📋 Status board ======================= */
+  var BF = { q: "", owner: "", state: "Active", only: "" };
   function board(el) {
     return loadAll().then(function () {
-      var st = statuses(), eng = M.uniq(P.projects.map(function (p) { return p.engineer; }));
-      el.innerHTML = '<div class="bar"><select id="b-eng"><option value="">All engineers</option>' + eng.map(function (e) { return "<option>" + esc(e) + "</option>"; }).join("") + '</select><label class="hint"><input type="checkbox" id="b-closed"> show dispatched / cancelled</label></div><div class="board" id="b-cols"></div>';
+      var owners = M.uniq(P.projects.map(function (p) { return p.engineer; }).filter(Boolean)).sort();
+      el.innerHTML = '<div class="bhead"><div><h2 style="margin:0">Status board</h2><div class="why">All projects with their stages. Hover a dot to see who, hours and dates; click to update.</div></div>' +
+        (canMgr() ? '<button class="btn pri" id="b-new">＋ New project</button>' : "") + "</div>" +
+        '<div class="bar"><input id="b-q" placeholder="🔍 Search code, name, customer…" value="' + esc(BF.q) + '">' + sel("b-ow", owners, BF.owner, "All owners") +
+        sel("b-st", [{ v: "Active", l: "Running" }, { v: "On hold", l: "On hold" }, { v: "live", l: "Running + on hold" }, { v: "Completed", l: "Completed" }, { v: "*", l: "All" }], BF.state) +
+        sel("b-only", [{ v: "late", l: "⏰ Late only" }, { v: "stuck", l: "! Stuck only" }, { v: "mine", l: "👤 Mine" }], BF.only, "All projects") +
+        '<span class="legend"><i class="d done">✔</i> done <i class="d work">●</i> working <i class="d stuck">!</i> stuck <i class="d late">⏰</i> late <i class="d wait"></i> waiting</span></div>' +
+        '<div id="b-k"></div><div class="bwrap" id="b-t"></div>';
       var draw = function () {
-        var e = $("b-eng").value, sc = $("b-closed").checked;
-        var cols = st.filter(function (s) { return sc || closed().indexOf(s) < 0; });
-        var rows = P.projects.filter(function (p) { return !e || p.engineer === e; });
-        $("b-cols").innerHTML = cols.map(function (s) {
-          var l = rows.filter(function (p) { return p.status === s; });
-          return '<div class="col"><h4><span>' + esc(s) + "</span><span>" + l.length + "</span></h4>" + l.map(function (p) {
-            return '<div class="pcard" data-id="' + p.id + '"><div class="c">' + esc(p.project_code) + " " + (p.priority !== "Normal" ? M.pill(p.priority, PRIO_KIND[p.priority]) : "") + '</div><div class="t">' + esc(p.customer) + " · " + esc(p.engineer || "-") + "<br>Target " + targetCell(p) + "</div>" + prog(p.progress) +
-              (canW("board") ? '<select data-move="' + p.id + '"><option value="">Move to…</option>' + st.filter(function (x) { return x !== s; }).map(function (x) { return "<option>" + esc(x) + "</option>"; }).join("") + "</select>" : "") + "</div>";
-          }).join("") + "</div>";
-        }).join("");
+        BF.q = $("b-q").value.trim().toLowerCase(); BF.owner = $("b-ow").value; BF.state = $("b-st").value; BF.only = $("b-only").value;
+        var rows = P.projects.filter(function (p) {
+          if (BF.state === "live" ? !live(p) : BF.state !== "*" && p.state !== BF.state) return false;
+          if (BF.owner && p.engineer !== BF.owner) return false;
+          if (BF.only === "late" && !(pLate(p) || stOf(p).some(sLate))) return false;
+          if (BF.only === "stuck" && !stOf(p).some(function (s) { return s.status === "Stuck"; })) return false;
+          if (BF.only === "mine" && p.engineer !== me() && !stOf(p).some(function (s) { return (s.owners || []).indexOf(me()) >= 0; })) return false;
+          return !BF.q || [p.project_code, p.title, p.customer, custName(p), p.engineer, p.po_number].join(" ").toLowerCase().indexOf(BF.q) >= 0;
+        }).sort(function (a, b) { return (a.target_date || "9999").localeCompare(b.target_date || "9999") || String(a.project_code).localeCompare(String(b.project_code), undefined, { numeric: true }); });
+        // stage columns: every stage name in the shown projects, in their usual order
+        var cols = {}; rows.forEach(function (p) { stOf(p).forEach(function (s) { var c = cols[s.name] || (cols[s.name] = { n: s.name, sum: 0, k: 0 }); c.sum += s.seq; c.k++; }); });
+        // order of the default template first, then the rest by their usual place
+        var defT = (P.templates.filter(function (t) { return t.is_default; })[0] || {}).id, defOrder = P.tstages.filter(function (t) { return t.template_id === defT; }).sort(function (a, b) { return a.seq - b.seq; }).map(function (t) { return t.name; });
+        var pos = function (c) { var i = defOrder.indexOf(c.n); return i >= 0 ? i + 1 : c.sum / c.k + 0.5; };
+        var cl = Object.keys(cols).map(function (k) { return cols[k]; }).sort(function (a, b) { return pos(a) - pos(b); });
+        var act = rows.filter(active), stuck = P.stages.filter(function (s) { var p = byId(s.project_id); return p && active(p) && s.status === "Stuck"; });
+        M.counts("b-k", [{ label: "Projects shown", value: rows.length, cls: "g1", sub: P.admin ? lakh(rows.reduce(function (a, p) { return a + val(p); }, 0)) : "" },
+          { label: "Late", value: rows.filter(pLate).length, cls: "g4" }, { label: "Stuck stages", value: stuck.filter(function (s) { return rows.indexOf(byId(s.project_id)) >= 0; }).length, cls: "g3" },
+          { label: "Due in 7 days", value: act.filter(function (p) { var d = dLeft(p); return d != null && d >= 0 && d <= 7; }).length, cls: "g2" }]);
+        if (!rows.length) { $("b-t").innerHTML = '<div class="card nodata">No projects for these filters.</div>'; return; }
+        $("b-t").innerHTML = '<table class="bt"><thead><tr><th class="sc">Project</th><th>Owner</th><th>Deadline</th>' + cl.map(function (c) { return '<th class="stc"><span>' + esc(c.n) + "</span></th>"; }).join("") + "<th>Progress</th>" + (P.admin ? '<th class="num">Value</th>' : "") + "</tr></thead><tbody>" +
+          rows.map(function (p) {
+            var ss = stOf(p), c = cur(p);
+            return '<tr class="' + (p.state === "On hold" ? "rh" : pLate(p) ? "rl" : "") + '"><td class="sc"><span class="pc" data-p="' + esc(p.id) + '">' + esc(p.project_code) + "</span> " + prioTag(p) + '<div class="pt">' + esc(p.title) + "</div>" + custHtml(p) + "</td>" +
+              "<td>" + esc(p.engineer || "-") + "</td><td>" + dueHtml(p) + "</td>" +
+              cl.map(function (col) { var s = ss.filter(function (x) { return x.name === col.n; })[0]; return '<td class="dc">' + (s ? '<i class="d ' + dot(s) + '" data-st="' + esc(s.id) + '">' + ST_ICON[dot(s)] + "</i>" : '<span class="nd">·</span>') + "</td>"; }).join("") +
+              '<td class="pg">' + progBar(p) + (c ? '<div class="why">' + esc(c.name) + ((c.owners || []).length ? " · " + esc(c.owners.join(", ")) : "") + "</div>" : "") + "</td>" + (P.admin ? '<td class="num">' + esc(money(p)) + "</td>" : "") + "</tr>";
+          }).join("") + "</tbody></table>";
       };
+      ["b-q"].forEach(function (id) { $(id).oninput = draw; });
+      ["b-ow", "b-st", "b-only"].forEach(function (id) { $(id).onchange = draw; });
+      if ($("b-new")) $("b-new").onclick = function () { projectForm(null); };
       draw();
-      $("b-eng").onchange = draw; $("b-closed").onchange = draw;
-      $("b-cols").onclick = function (e) {
-        if (e.target.closest("select")) return;
-        var c = e.target.closest(".pcard"); if (c) openProject(P.projects.filter(function (p) { return p.id === c.dataset.id; })[0]);
-      };
-      $("b-cols").onchange = function (e) {
-        var s = e.target.closest("select[data-move]"); if (!s || !s.value) return;
-        var p = P.projects.filter(function (x) { return x.id === s.dataset.move; })[0];
-        M.insert("pm_updates", { project_id: p.id, person: A.me.name, work_type: "Other", hours: 0, note: "Status changed on the board: " + p.status + " → " + s.value, status: s.value })
-          .then(loadAll).then(function () { M.toast(p.project_code + " moved to " + s.value + "."); draw(); }).catch(function (e2) { M.toast(M.msg(e2), true); s.value = ""; });
+      wireTips($("b-t"));
+      $("b-t").onclick = function (e) {
+        var d = e.target.closest("[data-st]"); if (d) { var t = $("pm-tip"); if (t) t.classList.add("hide"); return stageModal(stById(d.dataset.st)); }
+        var pc = e.target.closest("[data-p]"); if (pc) return projectModal(byId(pc.dataset.p));
       };
     });
   }
 
-  /* ---------- Daily updates ---------- */
-  var UCOLS = [
-    { key: "u_date", label: "Date", fmt: function (u) { return esc(M.fmtDate(u.u_date)); }, text: function (u) { return u.u_date; } },
-    { key: "person", label: "Person" },
-    { key: "project_id", label: "Project", fmt: function (u) { var p = P.projects.filter(function (x) { return x.id === u.project_id; })[0]; return p ? "<b>" + esc(p.project_code) + "</b> " + esc(p.customer) : ""; },
-      text: function (u) { var p = P.projects.filter(function (x) { return x.id === u.project_id; })[0]; return p ? p.project_code : ""; } },
-    { key: "work_type", label: "Work type" }, { key: "hours", label: "Hours", num: true, fmt: function (u) { return M.r2(u.hours); } },
-    { key: "status", label: "Status change" }, { key: "progress", label: "Progress", num: true, fmt: function (u) { return u.progress == null ? "" : u.progress + "%"; } },
-    { key: "note", label: "Work done" }];
-  function updatesTab(el) {
+  /* ---------- one stage ---------- */
+  function stageModal(s) {
+    if (!s) return;
+    var p = byId(s.project_id), ups = sUps(s), work = ups.filter(function (u) { return u.kind === "work"; }), can = canStage(s), ownerEdit = canMgr() || (p && p.engineer === me());
+    var by = M.groupSum(work, function (u) { return u.person; }, function (u) { return u.hours; });
+    var btn = function (a, l, cls) { return '<button class="btn ' + (cls || "") + '" data-a="' + a + '">' + l + "</button>"; };
+    var acts = can && p.state === "Active" ? (s.status === "Pending" ? btn("start", "▶ Start") : "") + (open(s) ? btn("done", "✔ Stage done", "pri") : "") + (s.status === "Stuck" ? btn("unstuck", "▶ Moving again") : open(s) ? btn("stuck", "! Stuck – why?", "bad") : "") : "";
+    var mg = canMgr() ? (open(s) ? btn("skip", "Skip") : btn("reopen", "Reopen")) : "";
+    M.openModal("<h2>" + esc(p.project_code) + " · " + esc(s.name) + '</h2><div class="sub"><i class="d ' + dot(s) + '">' + ST_ICON[dot(s)] + "</i> " + esc(s.status) + (sLate(s) ? ' · <span class="late">late (plan ' + esc(M.fmtDate(s.plan_end)) + ")</span>" : "") + " · " + esc(p.title) + "</div>" +
+      (s.status === "Stuck" ? '<div class="warnbox"><b>Stuck:</b> ' + esc(s.stuck_reason || "") + " · since " + esc(M.fmtDateTime(s.stuck_since)) + "</div>" : "") +
+      '<div class="fgrid"><div><label>Who works on it</label>' + (ownerEdit ? '<div class="chips" id="sm-ow">' + peopleNames().map(function (n) { return '<label><input type="checkbox" value="' + esc(n) + '"' + ((s.owners || []).indexOf(n) >= 0 ? " checked" : "") + ">" + esc(n) + "</label>"; }).join("") + "</div>" : "<div>" + esc((s.owners || []).join(", ") || "-") + "</div>") + "</div>" +
+      '<div><label>Plan</label>' + (ownerEdit ? '<div style="display:flex;gap:6px;align-items:center"><input type="date" id="sm-ps" value="' + esc(s.plan_start || "") + '"> → <input type="date" id="sm-pe" value="' + esc(s.plan_end || "") + '"></div>' : "<div>" + esc(M.fmtDate(s.plan_start)) + " → " + esc(M.fmtDate(s.plan_end)) + "</div>") +
+      '<div class="why">' + (s.started_at ? "Started " + esc(M.fmtDateTime(s.started_at)) : "Not started") + (s.done_at ? " · done " + esc(M.fmtDateTime(s.done_at)) + " by " + esc(s.done_by || "") : "") + "</div></div></div>" +
+      '<h3 style="margin:12px 0 4px">Hours: ' + hrs(work) + " h</h3>" + (by.length ? '<div class="why">' + by.map(function (x) { return esc(x.label) + " " + M.r2(x.value) + " h"; }).join(" · ") + "</div>" : "") +
+      '<div class="tl">' + (ups.length ? ups.slice(0, 30).map(function (u) { return '<div class="ev ' + esc(u.kind || "") + '"><div class="h">' + esc(M.fmtDate(u.u_date)) + " · <b>" + esc(u.person) + "</b>" + (M.num(u.hours) ? " · " + M.r2(u.hours) + " h" : "") + "</div><div>" + esc(u.note) + "</div></div>"; }).join("") : '<div class="why">Nothing written yet.</div>') + "</div>" +
+      '<div class="err" id="sm-err"></div><div class="foot">' + acts + mg + (canLog() && p.state === "Active" ? '<button class="btn" id="sm-log">✍ Write my work</button>' : "") + (ownerEdit ? '<button class="btn" id="sm-save">Save who / plan</button>' : "") +
+      '<span style="flex:1"></span><button class="btn" id="sm-p">Open project</button><button class="btn" id="sm-x">Close</button></div>', { wide: true, noFocus: true });
+    var go = function (a, x) { $("sm-err").textContent = ""; return rpc("pm_stage_act", { p_stage: s.id, p_action: a, p: x || {} }).then(done(p.project_code + " · " + s.name + ": saved.")).catch(function (e) { $("sm-err").textContent = M.msg(e); }); };
+    document.querySelectorAll("#mh-modalbox [data-a]").forEach(function (b) {
+      b.onclick = function () { var a = b.dataset.a; if (a === "stuck") return stuckModal(s); if (a === "done" && !window.confirm("Is the stage “" + s.name + "” finished?")) return; go(a); };
+    });
+    if ($("sm-save")) $("sm-save").onclick = function () {
+      var ow = Array.prototype.map.call(document.querySelectorAll("#sm-ow input:checked"), function (x) { return x.value; });
+      rpc("pm_stage_act", { p_stage: s.id, p_action: "owners", p: { owners: ow } }).then(function () { return rpc("pm_stage_act", { p_stage: s.id, p_action: "plan", p: { plan_start: $("sm-ps").value, plan_end: $("sm-pe").value } }); })
+        .then(done("Saved.")).catch(function (e) { $("sm-err").textContent = M.msg(e); });
+    };
+    if ($("sm-log")) $("sm-log").onclick = function () { logModal(p, s); };
+    $("sm-p").onclick = function () { projectModal(p); };
+    $("sm-x").onclick = M.closeModal;
+  }
+  function reasonPick(id, kind) { return sel(id, list(kind), "", "Choose a reason…") + '<input id="' + id + '-t" placeholder="or write it" style="margin-top:6px;width:100%">'; }
+  function readReason(id) { return ($(id + "-t").value.trim() ? ($(id).value ? $(id).value + " – " : "") + $(id + "-t").value.trim() : $(id).value); }
+  function stuckModal(s) {
+    var p = byId(s.project_id);
+    M.modalForm("<h2>! Stuck · " + esc(p.project_code) + " · " + esc(s.name) + '</h2><p class="hint">Why can it not move? This shows on the board so everybody sees it.</p>' + reasonPick("sk", "stuck"),
+      "Save – stuck", function () { var r = readReason("sk"); if (!r) throw new Error("Choose or write the reason."); return rpc("pm_stage_act", { p_stage: s.id, p_action: "stuck", p: { reason: r } }).then(done(p.project_code + ": stuck – " + r)); });
+  }
+
+  /* ---------- one project ---------- */
+  function projectModal(p) {
+    if (!p) return;
+    var ss = stOf(p), ups = pUps(p), work = ups.filter(function (u) { return u.kind === "work"; }), mg = canMgr();
+    var btn = function (id, l, cls) { return '<button class="btn ' + (cls || "") + '" id="' + id + '">' + l + "</button>"; };
+    M.openModal("<h2>" + esc(p.project_code) + " · " + esc(p.title) + "</h2>" +
+      '<div class="sub">' + custHtml(p) + " · owner <b>" + esc(p.engineer || "-") + "</b> · " + esc(p.state) + (p.state === "On hold" ? " – " + esc(p.hold_reason || "") : "") + "</div>" +
+      '<div class="pinfo">' + [["PO", (p.po_number || "-") + (p.po_date ? " · " + M.fmtDate(p.po_date) : "")], ["Committed", p.committed_days ? p.committed_days + " days" : "-"], ["Deadline", p.target_date ? M.fmtDate(p.target_date) : "-"],
+        ["Progress", (p.progress || 0) + "%"], ["Hours", hrs(work) + " h"], ["Template", (P.templates.filter(function (t) { return t.id === p.template_id; })[0] || {}).name || "-"]]
+        .concat(P.admin ? [["Value", money(p) || "-"]] : []).map(function (x) { return '<div><div class="why">' + esc(x[0]) + "</div><b>" + esc(x[1]) + "</b></div>"; }).join("") + "</div>" +
+      '<div class="wrap"><table class="t stt"><thead><tr><th>#</th><th>Stage</th><th>Who</th><th>Plan</th><th>Done</th><th class="num">Hours</th><th></th></tr></thead><tbody>' +
+      ss.map(function (s, i) { var h = hrs(sUps(s).filter(function (u) { return u.kind === "work"; })); return '<tr data-s="' + esc(s.id) + '"><td>' + (i + 1) + '</td><td><i class="d ' + dot(s) + '">' + ST_ICON[dot(s)] + "</i> <b>" + esc(s.name) + "</b>" + (s.status === "Stuck" ? '<div class="late">' + esc(s.stuck_reason || "") + "</div>" : "") + "</td><td>" + esc((s.owners || []).join(", ")) + "</td><td>" + esc(s.plan_end ? M.fmtDate(s.plan_end) : "-") + (sLate(s) ? ' <span class="late">late</span>' : "") + "</td><td>" + (s.done_at ? esc(M.fmtDate(String(s.done_at).slice(0, 10))) + (s.plan_end && String(s.done_at).slice(0, 10) > s.plan_end ? ' <span class="late">+' + Math.round((Date.parse(String(s.done_at).slice(0, 10)) - Date.parse(s.plan_end)) / 86400000) + "d</span>" : ' <span class="okc">on time</span>') : "") + '</td><td class="num">' + (h || "") + '</td><td><button class="btn sm" data-os="' + esc(s.id) + '">Open</button></td></tr>'; }).join("") +
+      (ss.length ? "" : '<tr><td colspan="7" class="empty">No stages yet.' + (mg ? " Choose a template below." : "") + "</td></tr>") + "</tbody></table></div>" +
+      '<h3 style="margin:14px 0 4px">History</h3><div class="tl">' + (ups.length ? ups.slice(0, 40).map(function (u) { var s = stById(u.stage_id); return '<div class="ev ' + esc(u.kind || "") + '"><div class="h">' + esc(M.fmtDate(u.u_date)) + " · <b>" + esc(u.person) + "</b>" + (s ? " · " + esc(s.name) : "") + (M.num(u.hours) ? " · " + M.r2(u.hours) + " h" : "") + "</div><div>" + esc(u.note) + "</div></div>"; }).join("") : '<div class="why">No history yet.</div>') + "</div>" +
+      '<div class="err" id="pm-err"></div><div class="foot">' + (mg ? btn("pm-ed", "✎ Edit details") + (p.state === "Active" ? btn("pm-hold", "⏸ Put on hold") + btn("pm-done", "✔ Completed / dispatched", "pri") : p.state === "On hold" ? btn("pm-res", "▶ Resume", "pri") : btn("pm-res", "▶ Make active again")) + (p.state !== "Cancelled" ? btn("pm-can", "Cancel project", "bad") : "") + btn("pm-tpl", "Stages from template") : "") +
+      (canLog() && p.state === "Active" ? btn("pm-log", "✍ Write my work") : "") + '<span style="flex:1"></span><button class="btn" id="pm-x">Close</button></div>', { wide: true, noFocus: true });
+    $("pm-x").onclick = M.closeModal;
+    document.querySelectorAll("#mh-modalbox [data-os]").forEach(function (b) { b.onclick = function () { stageModal(stById(b.dataset.os)); }; });
+    var st = function (s2, r) { return rpc("pm_project_state", { p_project: p.id, p_state: s2, p_reason: r || null }).then(done(p.project_code + ": " + s2 + ".")).catch(function (e) { $("pm-err").textContent = M.msg(e); }); };
+    if ($("pm-ed")) $("pm-ed").onclick = function () { projectForm(p); };
+    if ($("pm-hold")) $("pm-hold").onclick = function () { M.modalForm("<h2>⏸ On hold · " + esc(p.project_code) + '</h2><p class="hint">Why is the project on hold?</p>' + reasonPick("hr", "hold"), "Put on hold", function () { var r = readReason("hr"); if (!r) throw new Error("Choose or write the reason."); return rpc("pm_project_state", { p_project: p.id, p_state: "On hold", p_reason: r }).then(done(p.project_code + " on hold.")); }); };
+    if ($("pm-res")) $("pm-res").onclick = function () { st("Active"); };
+    if ($("pm-done")) $("pm-done").onclick = function () { if (window.confirm("Mark " + p.project_code + " as completed / dispatched?")) st("Completed"); };
+    if ($("pm-can")) $("pm-can").onclick = function () { var r = window.prompt("Why is " + p.project_code + " cancelled?"); if (r) st("Cancelled", r); };
+    if ($("pm-log")) $("pm-log").onclick = function () { logModal(p, cur(p)); };
+    if ($("pm-tpl")) $("pm-tpl").onclick = function () {
+      M.modalForm("<h2>Stages from a template · " + esc(p.project_code) + '</h2><p class="hint">Stages that are still waiting are replaced; stages already started or done stay.</p><label>Template</label>' + sel("pt-t", P.templates.filter(function (t) { return t.active; }).map(function (t) { return { v: t.id, l: t.name }; }), p.template_id) +
+        '<label style="margin-top:8px;display:block">Committed days (plan fits inside)</label><input id="pt-d" type="number" min="1" value="' + esc(p.committed_days || "") + '">', "Make stages",
+        function () { return rpc("pm_project_template", { p_project: p.id, p_template: $("pt-t").value, p_days: +$("pt-d").value || null }).then(done("Stages made.")); });
+    };
+  }
+
+  /* ---------- new / edit project (management) ---------- */
+  function projectForm(p) {
+    var r = p || {}, v = p ? P.values[p.id] || {} : {}, s = P.settings || {};
+    var next = s.project_prefix ? s.project_prefix + String(s.project_next).padStart(s.project_pad || 1, "0") : "";
+    var cust = P.customers.length ? P.customers.filter(function (c) { return c.status !== "Inactive" || c.id === r.customer_id; }).map(function (c) { return { v: c.id, l: c.prefix + (P.admin ? " – " + c.company_name : "") }; }) : [];
+    M.modalForm("<h2>" + (p ? "Edit " + esc(p.project_code) : "＋ New project") + "</h2>" + (p ? "" : '<div class="sub">Project code is given automatically: <b>' + esc(next) + "</b> (series in Templates & settings)</div>") +
+      '<div class="fgrid"><div class="full"><label for="pf-t">Project name <span class="req">*</span></label><input id="pf-t" value="' + esc(r.title || "") + '" placeholder="e.g. TC51 Toggle fixture"></div>' +
+      '<div><label for="pf-c">Customer</label>' + (cust.length ? sel("pf-c", cust, r.customer_id, "Select…") : '<input id="pf-c" value="' + esc(r.customer || "") + '" placeholder="prefix">') + "</div>" +
+      '<div><label for="pf-o">Owner (who takes care) <span class="req">*</span></label>' + sel("pf-o", peopleNames(), r.engineer || "", "Select…") + "</div>" +
+      '<div><label for="pf-pn">PO number</label><input id="pf-pn" value="' + esc(r.po_number || "") + '"></div><div><label for="pf-pd">PO date</label><input id="pf-pd" type="date" value="' + esc(r.po_date || today()) + '"></div>' +
+      '<div class="full"><label>Committed to the customer</label><div class="dchips">' + DAYS.map(function (d) { return '<button type="button" class="btn sm" data-d="' + d + '">' + d + " days</button>"; }).join("") +
+        '<input id="pf-d" type="number" min="1" style="width:90px" value="' + esc(r.committed_days || "") + '" placeholder="days"> <span id="pf-dl" class="why"></span></div></div>' +
+      '<div><label for="pf-tp">Stage template</label>' + sel("pf-tp", P.templates.filter(function (t) { return t.active; }).map(function (t) { return { v: t.id, l: t.name + (t.is_default ? " (default)" : "") }; }), r.template_id || (P.templates.filter(function (t) { return t.is_default; })[0] || {}).id) + "</div>" +
+      '<div><label for="pf-pr">Priority</label>' + sel("pf-pr", PRIO, r.priority || "Normal") + "</div>" +
+      (P.admin ? '<div><label for="pf-v">Order value (admin only)</label><div style="display:flex;gap:6px"><input id="pf-v" type="number" min="0" value="' + esc(v.po_value || "") + '">' + sel("pf-cu", ["INR", "USD"], v.po_currency || "INR") + "</div></div>" : "") +
+      '<div class="full"><label for="pf-n">Notes</label><input id="pf-n" value="' + esc(r.notes || "") + '"></div></div>',
+      p ? "Save" : "＋ Create project", function () {
+        var o = { id: p ? p.id : "", title: $("pf-t").value.trim(), engineer: $("pf-o").value, po_number: $("pf-pn").value.trim(), po_date: $("pf-pd").value, committed_days: $("pf-d").value, template_id: $("pf-tp").value, priority: $("pf-pr").value, notes: $("pf-n").value.trim() };
+        if (cust.length) o.customer_id = $("pf-c").value; else o.customer = $("pf-c").value.trim();
+        if (P.admin) { o.po_value = $("pf-v").value; o.po_currency = $("pf-cu").value; }
+        if (!o.title) throw new Error("Enter the project name."); if (!o.engineer) throw new Error("Choose the owner."); if (!o.committed_days) throw new Error("Choose the committed days (deadline).");
+        return rpc("pm_project_save", { p: o }).then(function (x) { M.closeModal(); M.toast((p ? "Saved " : "Created ") + x.project_code + "."); return A.show(A.cur, true); });
+      }, { wide: true });
+    var dl = function () { var d = +$("pf-d").value, pd = $("pf-pd").value || today(); $("pf-dl").textContent = d > 0 ? "→ deadline " + M.fmtDate(M.ymd(new Date(Date.parse(pd) + d * 86400000))) : ""; };
+    document.querySelectorAll(".dchips [data-d]").forEach(function (b) { b.onclick = function () { $("pf-d").value = b.dataset.d; dl(); }; });
+    $("pf-d").oninput = dl; $("pf-pd").onchange = dl; dl();
+  }
+
+  /* ======================= ✍ My work ======================= */
+  function logHtml(px) {
+    return '<div class="fgrid lgrid"><div><label for="' + px + 'p">Project</label><select id="' + px + 'p"></select></div><div><label for="' + px + 's">Stage</label><select id="' + px + 's"></select></div>' +
+      '<div class="full"><label>Hours</label><div class="hchips">' + [0.5, 1, 2, 3, 4, 6, 8].map(function (h) { return '<button type="button" class="btn sm" data-h="' + h + '">' + h + " h</button>"; }).join("") + '<input id="' + px + 'h" type="number" min="0" max="16" step="0.25" style="width:80px" placeholder="h"></div></div>' +
+      '<div class="full"><label for="' + px + 'n">What did you do? (one line)</label><input id="' + px + 'n" placeholder="e.g. 3D model of pin plate done, sent drawing for approval"></div>' +
+      '<div class="full lopts"><label><input type="checkbox" id="' + px + 'd"> ✔ This stage is finished</label><label><input type="checkbox" id="' + px + 'k"> ! I am stuck</label>' +
+      '<label class="why">Date <input type="date" id="' + px + 'u" value="' + today() + '" max="' + today() + '"></label></div>' +
+      '<div class="full hide" id="' + px + 'kr">' + reasonPick(px + "r", "stuck") + "</div></div>";
+  }
+  function wireLog(px, p0, s0) {
+    var mine = function (p) { return p.engineer === me() || stOf(p).some(function (s) { return open(s) && (s.owners || []).indexOf(me()) >= 0; }); };
+    var ps = P.projects.filter(active).sort(function (a, b) { return (mine(b) ? 1 : 0) - (mine(a) ? 1 : 0) || String(a.project_code).localeCompare(String(b.project_code), undefined, { numeric: true }); });
+    $(px + "p").innerHTML = '<option value="">Select…</option>' + ps.map(function (p) { return '<option value="' + esc(p.id) + '">' + esc(p.project_code + " · " + p.title) + (mine(p) ? " ★" : "") + "</option>"; }).join("");
+    var fillS = function (sid) {
+      var p = byId($(px + "p").value), ss = p ? stOf(p).filter(open) : [], c = p ? cur(p) : null;
+      $(px + "s").innerHTML = ss.length ? ss.map(function (s) { return '<option value="' + esc(s.id) + '">' + esc(s.name) + " · " + esc(s.status === "Pending" ? "waiting" : s.status.toLowerCase()) + ((s.owners || []).indexOf(me()) >= 0 ? " ★" : "") + "</option>"; }).join("") : '<option value="">No open stage</option>';
+      var pick = sid || (ss.filter(function (s) { return (s.owners || []).indexOf(me()) >= 0 && (s.status === "Working" || s.status === "Stuck"); })[0] || c || {}).id; if (pick) $(px + "s").value = pick;
+    };
+    $(px + "p").onchange = function () { fillS(); };
+    if (p0) { $(px + "p").value = p0.id; fillS(s0 && s0.id); }
+    document.querySelectorAll("[data-h]").forEach(function (b) { if (b.closest(".hchips") && b.closest(".hchips").contains($(px + "h"))) b.onclick = function () { $(px + "h").value = b.dataset.h; }; });
+    $(px + "k").onchange = function () { $(px + "kr").classList.toggle("hide", !this.checked); if (this.checked) $(px + "d").checked = false; };
+    $(px + "d").onchange = function () { if (this.checked) { $(px + "k").checked = false; $(px + "kr").classList.add("hide"); } };
+  }
+  function readLog(px) {
+    var o = { stage_id: $(px + "s").value, hours: $(px + "h").value, note: $(px + "n").value.trim(), done: $(px + "d").checked, u_date: $(px + "u").value };
+    if (!$(px + "p").value) throw new Error("Choose the project."); if (!o.stage_id) throw new Error("Choose the stage.");
+    if ($(px + "k").checked) { o.stuck = readReason(px + "r"); if (!o.stuck) throw new Error("Choose or write why you are stuck."); }
+    if (!(M.num(o.hours) > 0) && !o.done && !o.stuck) throw new Error("Write the hours you worked.");
+    if (!o.note) throw new Error("Write in one line what you did.");
+    return o;
+  }
+  function logModal(p, s) {
+    M.modalForm("<h2>✍ Write my work</h2>" + logHtml("lm-"), "Save", function () { return rpc("pm_log", { p: readLog("lm-") }).then(done("Saved – thank you.")); }, { wide: true });
+    wireLog("lm-", p, s);
+  }
+  // my numbers: stages done, on time, delay, hours (last N days)
+  function perf(name, days) {
+    var from = M.ymd(new Date(Date.now() - days * 86400000));
+    var dn = P.stages.filter(function (s) { return s.status === "Done" && s.done_by === name && String(s.done_at || "").slice(0, 10) >= from && s.done_by !== "start of PMS"; });
+    var ot = dn.filter(function (s) { return !s.plan_end || String(s.done_at).slice(0, 10) <= s.plan_end; });
+    var late = dn.filter(function (s) { return s.plan_end && String(s.done_at).slice(0, 10) > s.plan_end; });
+    var delay = late.length ? M.r2(late.reduce(function (a, s) { return a + (Date.parse(String(s.done_at).slice(0, 10)) - Date.parse(s.plan_end)) / 86400000; }, 0) / late.length) : 0;
+    var h = hrs(P.updates.filter(function (u) { return u.person === name && u.kind === "work" && u.u_date >= from; }));
+    var own = P.projects.filter(function (p) { return p.engineer === name; });
+    var del = own.filter(function (p) { return p.state === "Completed" && String(p.delivered_date || p.completed_at || "").slice(0, 10) >= from; });
+    var delOk = del.filter(function (p) { return !p.target_date || String(p.delivered_date || "").slice(0, 10) <= p.target_date; });
+    var openSt = P.stages.filter(function (s) { return nowSt(s) && (s.owners || []).indexOf(name) >= 0; });
+    return { name: name, done: dn.length, onTime: dn.length ? Math.round(ot.length * 100 / dn.length) : null, delay: delay, hours: h,
+      owned: own.filter(active).length, openSt: openSt.length, stuck: openSt.filter(function (s) { return s.status === "Stuck"; }).length, lateSt: openSt.filter(sLate).length,
+      delivered: del.length, delOnTime: del.length ? Math.round(delOk.length * 100 / del.length) : null };
+  }
+  function myWork(el) {
     return loadAll().then(function () {
-      var f = updateFields();
-      el.innerHTML = (canW("updates") ? '<div class="card"><h3>Add today\'s work</h3><p class="hint" style="margin-top:0">Each person fills what they did on which project and how many hours (design, assembly, machine, manufacturing…).</p>' + M.formHtml(f, {}, "du-") +
-        '<div class="err" id="du-err"></div><div class="foot"><button class="btn pri" id="du-go">Save update</button></div></div>' : "") + '<div class="gap" id="du-list"></div>';
-      if (canW("updates")) {
-        wireUpdate("du-", null);
-        $("du-go").onclick = function () {
-          var o; try { o = readUpdate(f, "du-"); } catch (e) { $("du-err").textContent = M.msg(e); return; }
-          var b = this; b.disabled = true; $("du-err").textContent = "";
-          M.insert("pm_updates", o).then(function () { M.toast("Update saved."); return updatesTab(el); }).catch(function (e) { $("du-err").textContent = M.msg(e); b.disabled = false; });
+      var nm = me(), mySt = P.stages.filter(function (s) { return (nowSt(s) || sLate(s) && byId(s.project_id) && active(byId(s.project_id))) && (s.owners || []).indexOf(nm) >= 0; })
+        .sort(function (a, b) { return (a.plan_end || "9").localeCompare(b.plan_end || "9"); });
+      var myP = P.projects.filter(function (p) { return live(p) && p.engineer === nm; });
+      el.innerHTML = '<div class="mgrid"><div>' +
+        (canLog() ? '<div class="card"><h3 style="margin-top:0">✍ What did you do today?</h3>' + logHtml("lg-") + '<div class="err" id="lg-err"></div><div class="foot"><button class="btn pri" id="lg-go">Save</button></div></div>' : "") +
+        '<div class="card gap"><h3 style="margin-top:0">My stages now (' + mySt.length + ")</h3>" + (mySt.length ? '<div class="mylist">' + mySt.map(function (s) {
+          var p = byId(s.project_id);
+          return '<div class="myrow" data-st="' + esc(s.id) + '"><i class="d ' + dot(s) + '">' + ST_ICON[dot(s)] + "</i><div><b>" + esc(p.project_code) + "</b> · " + esc(s.name) + '<div class="why">' + esc(p.title) + " · plan " + esc(s.plan_end ? M.fmtDate(s.plan_end) : "-") + (sLate(s) ? ' <span class="late">late</span>' : "") + (s.status === "Stuck" ? ' · <span class="late">stuck: ' + esc(s.stuck_reason || "") + "</span>" : "") + "</div></div></div>";
+        }).join("") + "</div>" : '<div class="why">No open stage with your name. 👍</div>') + "</div>" +
+        '<div class="card gap"><h3 style="margin-top:0">Projects I own (' + myP.length + ')</h3><div id="my-p"></div></div></div>' +
+        '<div><div class="card"><h3 style="margin-top:0">📈 My performance</h3><div class="why">Your own numbers – to see what is going well and what can be better. ' + sel("my-per", [{ v: 30, l: "Last 30 days" }, { v: 90, l: "Last 90 days" }, { v: 365, l: "Last year" }], 30) + '</div><div id="my-perf"></div></div>' +
+        '<div class="card gap"><h3 style="margin-top:0">👥 Team load</h3><div class="why">Running projects and open stages per person.</div><div id="my-team"></div></div>' +
+        '<div class="card gap"><h3 style="margin-top:0">My last entries</h3><div id="my-last"></div></div></div></div>';
+      if (canLog()) {
+        wireLog("lg-", null, null);
+        $("lg-go").onclick = function () {
+          var b = this, o; $("lg-err").textContent = "";
+          try { o = readLog("lg-"); } catch (e) { $("lg-err").textContent = M.msg(e); return; }
+          b.disabled = true; rpc("pm_log", { p: o }).then(function () { M.toast("Saved – thank you."); return A.show(A.cur, true); }).catch(function (e) { $("lg-err").textContent = M.msg(e); b.disabled = false; });
         };
       }
-      return M.crud($("du-list"), {
-        title: "All updates", itemName: "update", table: "pm_updates", exportName: "Project-updates",
-        load: function () { return loadAll().then(function () { return P.updates; }); },
-        canAdd: false, canEdit: false, canDelete: A.canDelete(),
-        search: function (u) { return [u.person, u.work_type, u.note, UCOLS[2].text(u)].join(" "); },
-        filters: [{ key: "person", label: "Person", options: function (r) { return M.uniq(r.map(function (u) { return u.person; })); } },
-          { key: "project_id", label: "Project", options: function () { return P.projects.map(function (p) { return { value: p.id, label: p.project_code }; }); } },
-          { key: "work_type", label: "Work type", options: function (r) { return M.uniq(r.map(function (u) { return u.work_type; })); } },
-          { key: "u_date", label: "Month", options: function (r) { return M.uniq(r.map(function (u) { return String(u.u_date).slice(0, 7); })).sort().reverse(); }, match: function (u, v) { return String(u.u_date).slice(0, 7) === v; } }],
-        columns: UCOLS,
-        summary: function (r) { return '<p class="summary"><b>' + r.length + "</b> entries · <b>" + hours(r) + "</b> hours</p>"; }
-      });
+      el.querySelectorAll(".myrow").forEach(function (r) { r.onclick = function () { stageModal(stById(r.dataset.st)); }; });
+      M.table($("my-p"), { rows: myP, empty: "You do not own a running project.", columns: [
+        { key: "project_code", label: "Project", fmt: function (p) { return '<span class="pc" data-p="' + esc(p.id) + '">' + esc(p.project_code) + "</span> " + prioTag(p) + '<div class="why">' + esc(p.title) + "</div>"; } },
+        { key: "cur", label: "Now at", fmt: function (p) { var c = cur(p); return c ? '<i class="d ' + dot(c) + '">' + ST_ICON[dot(c)] + "</i> " + esc(c.name) : "-"; } },
+        { key: "progress", label: "Progress", fmt: progBar }, { key: "target_date", label: "Deadline", fmt: dueHtml }] });
+      $("my-p").addEventListener("click", function (e) { var pc = e.target.closest("[data-p]"); if (pc) projectModal(byId(pc.dataset.p)); });
+      var drawPerf = function () {
+        var x = perf(nm, +$("my-per").value), team = peopleNames().map(function (n) { return perf(n, +$("my-per").value); }).filter(function (t) { return t.done || t.hours || t.owned; });
+        var avg = function (k) { var l = team.filter(function (t) { return t[k] != null; }); return l.length ? M.r2(l.reduce(function (a, t) { return a + t[k]; }, 0) / l.length) : null; };
+        M.counts("my-perf", [{ label: "Stages finished", value: x.done, cls: "g2", sub: "team avg " + (avg("done") == null ? "-" : avg("done")) }, { label: "On time", value: x.onTime == null ? "-" : x.onTime + "%", cls: "g1", sub: "team avg " + (avg("onTime") == null ? "-" : avg("onTime") + "%") },
+          { label: "Avg delay when late", value: x.delay ? x.delay + " d" : "0 d", cls: "g4" }, { label: "Hours written", value: x.hours + " h", cls: "g5", sub: "team avg " + (avg("hours") == null ? "-" : avg("hours") + " h") },
+          { label: "Projects delivered", value: x.delivered, cls: "g6", sub: x.delOnTime == null ? "" : x.delOnTime + "% on time" }, { label: "Stages in hand now", value: x.openSt, cls: "g3", sub: (x.lateSt ? x.lateSt + " late · " : "") + (x.stuck ? x.stuck + " stuck" : "") }]);
+      };
+      $("my-per").onchange = drawPerf; drawPerf();
+      var tl = peopleNames().map(function (n) { return perf(n, 30); }).filter(function (t) { return t.owned || t.openSt; });
+      M.table($("my-team"), { rows: tl, empty: "No running work.", columns: [{ key: "name", label: "Person", fmt: function (t) { return "<b>" + esc(t.name) + "</b>" + (t.name === nm ? " (you)" : ""); } },
+        { key: "owned", label: "Projects owned", num: true }, { key: "openSt", label: "Stages in hand", num: true }, { key: "lateSt", label: "Late", num: true, fmt: function (t) { return t.lateSt ? '<span class="late">' + t.lateSt + "</span>" : "0"; } }] });
+      var last = P.updates.filter(function (u) { return u.person === nm && u.kind === "work"; }).slice(0, 10);
+      M.table($("my-last"), { rows: last, empty: "Nothing written yet.", columns: [{ key: "u_date", label: "Date", fmt: function (u) { return esc(M.fmtDate(u.u_date)); } },
+        { key: "p", label: "Project · stage", fmt: function (u) { var p = byId(u.project_id), s = stById(u.stage_id); return esc((p ? p.project_code : "") + (s ? " · " + s.name : "")); } },
+        { key: "hours", label: "h", num: true }, { key: "note", label: "What" }] });
     });
   }
 
-  /* ---------- Team ---------- */
+  /* ======================= Dashboard ======================= */
+  function dash(el) {
+    return loadAll().then(function () {
+      var act = P.projects.filter(active), hold = P.projects.filter(function (p) { return p.state === "On hold"; }), late = act.filter(pLate);
+      var soon = act.filter(function (p) { var d = dLeft(p); return d != null && d >= 0 && d <= 7; });
+      var stuck = P.stages.filter(function (s) { var p = byId(s.project_id); return p && active(p) && s.status === "Stuck"; });
+      var m = today().slice(0, 7), doneM = P.projects.filter(function (p) { return p.state === "Completed" && String(p.delivered_date || "").slice(0, 7) === m; });
+      var okM = doneM.filter(function (p) { return !p.target_date || p.delivered_date <= p.target_date; });
+      var sum = function (l) { return l.reduce(function (a, p) { return a + val(p); }, 0); };
+      el.innerHTML = '<div id="d-k"></div><div class="grid">' +
+        '<div class="card"><h3>Running projects – where are they now?</h3><div id="d-stage"></div></div>' +
+        '<div class="card"><h3>Why things get stuck / late (last 90 days)</h3><div id="d-why"></div></div>' +
+        '<div class="card"><h3>On hold – reasons</h3><div id="d-hold"></div></div>' +
+        '<div class="card"><h3>Stages in hand now per person</h3><div id="d-load"></div></div>' +
+        '<div class="card"><h3>Hours this month per person</h3><div id="d-hrs"></div></div>' +
+        '<div class="card"><h3>Running projects per owner</h3><div id="d-own"></div></div></div>' +
+        '<div class="card gap"><h3>⏰ Late, stuck and due in 7 days</h3><div id="d-late"></div></div>';
+      M.counts("d-k", [{ label: "Running projects", value: act.length, cls: "g1", sub: P.admin ? lakh(sum(act)) : "" }, { label: "On hold", value: hold.length, cls: "g3", sub: P.admin ? lakh(sum(hold)) : "" },
+        { label: "Late", value: late.length, cls: "g4", sub: P.admin && late.length ? lakh(sum(late)) : "" }, { label: "Due in 7 days", value: soon.length, cls: "g2" },
+        { label: "Stuck stages", value: stuck.length, cls: "g4" }, { label: "Completed this month", value: doneM.length, cls: "g6", sub: doneM.length ? okM.length + " on time" : "" }]);
+      var plist = function (title, l) { listModal(title, l); };
+      var curName = function (p) { var c = cur(p); return c ? c.name : "(no stage)"; };
+      M.bars("d-stage", M.groupSum(act, curName), { onClick: function (l) { plist("Now at " + l, act.filter(function (p) { return curName(p) === l; })); } });
+      var from = M.ymd(new Date(Date.now() - 90 * 86400000)), why = P.updates.filter(function (u) { return u.kind === "stuck" && u.u_date >= from; });
+      M.pie("d-why", M.groupSum(why, function (u) { return String(u.note || "").split(" – ")[0]; }), { donut: true, centerLabel: "times" });
+      M.pie("d-hold", M.groupSum(hold, function (p) { return String(p.hold_reason || "").split(" – ")[0] || "-"; }), { donut: true, centerLabel: "on hold", onClick: function (l) { plist("On hold: " + l, hold.filter(function (p) { return String(p.hold_reason || "").split(" – ")[0] === l; })); } });
+      var openSt = P.stages.filter(nowSt), per = {};
+      openSt.forEach(function (s) { (s.owners || []).forEach(function (o) { per[o] = (per[o] || 0) + 1; }); });
+      M.bars("d-load", Object.keys(per).map(function (k) { return { label: k, value: per[k] }; }).sort(function (a, b) { return b.value - a.value; }));
+      var mu = P.updates.filter(function (u) { return u.kind === "work" && String(u.u_date).slice(0, 7) === m; });
+      M.bars("d-hrs", M.groupSum(mu, function (u) { return u.person; }, function (u) { return u.hours; }), { fmt: function (v) { return M.r2(v) + " h"; } });
+      M.bars("d-own", M.groupSum(act, function (p) { return p.engineer || "(none)"; }), { onClick: function (l) { plist("Owner: " + l, act.filter(function (p) { return (p.engineer || "(none)") === l; })); } });
+      var rows = act.filter(function (p) { var d = dLeft(p); return pLate(p) || stOf(p).some(function (s) { return s.status === "Stuck" || sLate(s); }) || (d != null && d <= 7); });
+      projTable($("d-late"), rows, "Nothing late, stuck or due this week. 👍");
+    });
+  }
+  function projTable(box, rows, empty) {
+    M.table(box, { rows: rows, empty: empty || "No projects.", columns: [
+      { key: "project_code", label: "Project", fmt: function (p) { return '<span class="pc" data-p="' + esc(p.id) + '">' + esc(p.project_code) + "</span> " + prioTag(p) + '<div class="why">' + esc(p.title) + "</div>"; } },
+      { key: "customer", label: "Customer", fmt: custHtml }, { key: "engineer", label: "Owner" },
+      { key: "cur", label: "Now at / problem", fmt: function (p) { var c = cur(p), sk = stOf(p).filter(function (s) { return s.status === "Stuck"; })[0]; return (c ? '<i class="d ' + dot(c) + '">' + ST_ICON[dot(c)] + "</i> " + esc(c.name) : "-") + (sk ? '<div class="late">! ' + esc(sk.name) + ": " + esc(sk.stuck_reason || "") + "</div>" : "") + (p.state === "On hold" ? '<div class="hold">⏸ ' + esc(p.hold_reason || "") + "</div>" : ""); }, sort: function (p) { var c = cur(p); return c ? c.seq : 99; } },
+      { key: "progress", label: "Progress", fmt: progBar, sort: function (p) { return p.progress || 0; } },
+      { key: "target_date", label: "Deadline", fmt: dueHtml, sort: function (p) { return p.target_date || "9999"; } }].concat(P.admin ? [{ key: "val", label: "Value", num: true, fmt: money, sort: val }] : []) });
+    box.addEventListener("click", function (e) { var pc = e.target.closest("[data-p]"); if (pc) projectModal(byId(pc.dataset.p)); });
+  }
+  function listModal(title, rows) {
+    M.openModal("<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + ' project(s)</div><div id="lm-t"></div><div class="foot"><button class="btn pri" id="lm-x">Close</button></div>', { wide: true, noFocus: true });
+    projTable($("lm-t"), rows); $("lm-x").onclick = M.closeModal;
+  }
+
+  /* ======================= Projects ======================= */
+  function projectsTab(el) {
+    return loadAll().then(function () {
+      el.innerHTML = '<div class="bhead"><h2 style="margin:0">Projects</h2>' + (canMgr() ? '<button class="btn pri" id="pj-new">＋ New project</button>' : "") + "</div>" +
+        '<div class="bar"><input id="pj-q" placeholder="🔍 Search…">' + sel("pj-s", [{ v: "live", l: "Running + on hold" }, { v: "Active", l: "Running" }, { v: "On hold", l: "On hold" }, { v: "Completed", l: "Completed" }, { v: "Cancelled", l: "Cancelled" }, { v: "*", l: "All" }], "live") +
+        sel("pj-o", M.uniq(P.projects.map(function (p) { return p.engineer; }).filter(Boolean)).sort(), "", "All owners") + '<span class="grow"></span><button class="btn sm" id="pj-x">⬇ Excel</button></div><div id="pj-t"></div>';
+      var rows = function () {
+        var q = $("pj-q").value.trim().toLowerCase(), s = $("pj-s").value, o = $("pj-o").value;
+        return P.projects.filter(function (p) { return (s === "*" || (s === "live" ? live(p) : p.state === s)) && (!o || p.engineer === o) && (!q || [p.project_code, p.title, p.customer, custName(p), p.engineer, p.po_number].join(" ").toLowerCase().indexOf(q) >= 0); });
+      };
+      var draw = function () { projTable($("pj-t"), rows()); };
+      $("pj-q").oninput = draw; $("pj-s").onchange = draw; $("pj-o").onchange = draw; draw();
+      if ($("pj-new")) $("pj-new").onclick = function () { projectForm(null); };
+      $("pj-x").onclick = function () {
+        M.exportExcel("Projects " + today(), [{ name: "Projects", header: ["Project", "Name", "Customer"].concat(P.admin ? ["Customer name"] : []).concat(["Owner", "State", "Hold reason", "Now at", "Progress %", "PO", "PO date", "Committed days", "Deadline", "Delivered", "Hours"]).concat(P.admin ? ["Value", "Currency"] : []),
+          rows: rows().map(function (p) { var c = cur(p), v = P.values[p.id] || {}; return [p.project_code, p.title, p.customer].concat(P.admin ? [custName(p)] : []).concat([p.engineer, p.state, p.hold_reason || "", c ? c.name : "", p.progress || 0, p.po_number, p.po_date || "", p.committed_days || "", p.target_date || "", p.delivered_date || "", hrs(pUps(p).filter(function (u) { return u.kind === "work"; }))]).concat(P.admin ? [M.num(v.po_value), v.po_currency || "INR"] : []); }) },
+          { name: "Stages", header: ["Project", "#", "Stage", "Who", "Status", "Plan start", "Plan end", "Started", "Done", "Done by", "Stuck reason", "Hours"],
+            rows: P.stages.filter(function (s) { return rows().indexOf(byId(s.project_id)) >= 0; }).map(function (s) { var p = byId(s.project_id); return [p.project_code, s.seq, s.name, (s.owners || []).join(", "), s.status, s.plan_start || "", s.plan_end || "", s.started_at ? M.fmtDateTime(s.started_at) : "", s.done_at ? M.fmtDateTime(s.done_at) : "", s.done_by || "", s.stuck_reason || "", hrs(sUps(s).filter(function (u) { return u.kind === "work"; }))]; }) }]);
+      };
+    });
+  }
+
+  /* ======================= 👥 Team ======================= */
   function teamTab(el) {
     return loadAll().then(function () {
-      var mu = monthUpdates();
-      var h = function (t) { return hours(mu.filter(function (u) { return u.person === t.name; })); };
-      var np = function (t) { return P.projects.filter(function (p) { return isLive(p) && (p.engineer === t.name || (p.team || []).indexOf(t.name) >= 0); }).length; };
-      return M.crud(el, {
-        title: "Team", itemName: "member", table: "pm_team", exportName: "Project-team",
-        load: function () { return M.all("pm_team", { order: "name" }).then(function (r) { P.team = r; return r; }); },
-        canAdd: canW("team"), canEdit: canW("team"), canDelete: false, addLabel: "+ Add member",
-        fields: function () { return [{ key: "name", label: "Name", required: true }, { key: "role", label: "Role", type: "select", options: function () { return list("role").map(function (x) { return x.name; }); }, blank: "Select…" }, { key: "active", label: "Active", type: "checkbox", "default": true }]; },
-        search: function (t) { return t.name + " " + t.role; },
-        filters: [{ key: "role", label: "Role", options: function () { return list("role").map(function (x) { return x.name; }); } }, { key: "active", label: "Status", options: [{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }], match: function (t, v) { return String(t.active) === v; } }],
-        columns: [{ key: "name", label: "Name", fmt: function (t) { return "<b>" + esc(t.name) + "</b>"; }, text: function (t) { return t.name; } }, { key: "role", label: "Role" },
-          { key: "live", label: "Live projects", num: true, fmt: np, text: np, sort: np }, { key: "hours", label: "Hours this month", num: true, fmt: h, text: h, sort: h },
-          { key: "active", label: "Status", fmt: function (t) { return t.active ? M.pill("Active", "ok") : M.pill("Inactive"); }, text: function (t) { return t.active ? "Active" : "Inactive"; } }],
-        summary: function (r) { return '<p class="summary"><b>' + r.filter(function (t) { return t.active; }).length + "</b> active member(s) · <b>" + hours(mu) + "</b> hours logged this month</p>"; }
-      });
+      el.innerHTML = '<div class="card"><h3 style="margin-top:0">👥 Team</h3><p class="hint">' + (P.admin ? "Work and performance per person – to see who needs help, who carries a lot, and where the process can be better." : "Running work per person.") + "</p>" +
+        (P.admin ? '<div class="bar">' + sel("tm-per", [{ v: 30, l: "Last 30 days" }, { v: 90, l: "Last 90 days" }, { v: 365, l: "Last year" }], 90) + "</div>" : "") + '<div id="tm-t"></div></div>';
+      var draw = function () {
+        var d = P.admin ? +$("tm-per").value : 30, rows = peopleNames().map(function (n) { return perf(n, d); }).filter(function (t) { return t.owned || t.openSt || t.done || t.hours; });
+        var cols = [{ key: "name", label: "Person", fmt: function (t) { return "<b>" + esc(t.name) + "</b>"; } }, { key: "owned", label: "Projects owned", num: true }, { key: "openSt", label: "Stages in hand", num: true },
+          { key: "lateSt", label: "Late now", num: true, fmt: function (t) { return t.lateSt ? '<span class="late">' + t.lateSt + "</span>" : "0"; } }, { key: "stuck", label: "Stuck now", num: true }];
+        if (P.admin) cols = cols.concat([{ key: "done", label: "Stages finished", num: true }, { key: "onTime", label: "On time", num: true, fmt: function (t) { return t.onTime == null ? "-" : t.onTime + "%"; }, sort: function (t) { return t.onTime == null ? -1 : t.onTime; } },
+          { key: "delay", label: "Avg delay", num: true, fmt: function (t) { return t.delay ? t.delay + " d" : "-"; } }, { key: "hours", label: "Hours written", num: true },
+          { key: "delivered", label: "Projects delivered", num: true, fmt: function (t) { return t.delivered + (t.delOnTime == null ? "" : ' <span class="why">' + t.delOnTime + "% on time</span>"); } }]);
+        M.table($("tm-t"), { rows: rows, columns: cols, empty: "No work yet." });
+      };
+      if ($("tm-per")) $("tm-per").onchange = draw; draw();
     });
   }
 
-  /* ---------- Reports ---------- */
+  /* ======================= Reports ======================= */
   function reports(el) {
     return loadAll().then(function () {
-      el.innerHTML = '<div class="card"><div class="bar"><label class="hint">From <input type="date" id="r-from"></label><label class="hint">To <input type="date" id="r-to"></label>' +
-        '<select id="r-by"><option value="project">Time per project</option><option value="person">Time per person</option><option value="engineer">Time per engineer\'s projects</option><option value="customer">Time per customer</option><option value="month">Time per month</option></select>' +
-        '<span class="grow"></span><span id="r-x"></span></div><div class="grid"><div id="r-chart"></div><div></div></div><div id="r-tbl" class="gap"></div></div>';
-      var cur = null;
+      el.innerHTML = '<div class="card"><div class="bar"><label class="why">From <input type="date" id="r-f"></label><label class="why">To <input type="date" id="r-t"></label>' +
+        sel("r-by", [{ v: "project", l: "Hours per project" }, { v: "person", l: "Hours per person" }, { v: "stage", l: "Hours per stage" }, { v: "month", l: "Hours per month" }, { v: "stuck", l: "Stuck reasons" }], "project") +
+        '<span class="grow"></span><button class="btn sm" id="r-x">⬇ Excel</button></div><div class="grid"><div id="r-c"></div><div id="r-tb"></div></div></div>';
+      var cur2 = [];
       var build = function () {
-        var f = $("r-from").value, t = $("r-to").value, by = $("r-by").value;
-        var rows = P.updates.filter(function (u) { return (!f || u.u_date >= f) && (!t || u.u_date <= t); });
-        var works = M.uniq(list("work").map(function (x) { return x.name; }).concat(rows.map(function (u) { return u.work_type; }))).filter(function (w) { return rows.some(function (u) { return u.work_type === w; }); });
-        var proj = function (u) { return P.projects.filter(function (p) { return p.id === u.project_id; })[0] || {}; };
-        var key = function (u) { var p = proj(u); return by === "project" ? (p.project_code || "?") + (p.customer ? " · " + p.customer : "") : by === "person" ? u.person : by === "engineer" ? p.engineer || "(not set)" : by === "customer" ? p.customer || "(not set)" : String(u.u_date).slice(0, 7); };
-        var g = {};
-        rows.forEach(function (u) { var k = key(u), x = g[k] || (g[k] = { k: k, tot: 0 }); x[u.work_type] = (x[u.work_type] || 0) + M.num(u.hours); x.tot += M.num(u.hours); });
-        var list2 = Object.keys(g).map(function (k) { return g[k]; }).sort(function (a, b) { return by === "month" ? a.k.localeCompare(b.k) : b.tot - a.tot; });
-        var header = [$("r-by").selectedOptions[0].text.replace("Time per ", "")].concat(works).concat(["Total hours"]);
-        var trows = list2.map(function (x) { return [x.k].concat(works.map(function (w) { return M.r2(x[w] || 0); })).concat([M.r2(x.tot)]); });
-        var tot = ["Total"].concat(works.map(function (w, i) { return M.r2(trows.reduce(function (s, r) { return s + r[i + 1]; }, 0)); })).concat([M.r2(trows.reduce(function (s, r) { return s + r[r.length - 1]; }, 0))]);
-        cur = { title: "Project time - " + $("r-by").selectedOptions[0].text.toLowerCase(), subtitle: (f || "start") + " to " + (t || "today") + " - " + rows.length + " update(s)", header: header, rows: trows.concat(trows.length ? [tot] : []), boldLast: true };
-        M.pie("r-chart", works.map(function (w) { return { label: w, value: M.r2(rows.filter(function (u) { return u.work_type === w; }).reduce(function (s, u) { return s + M.num(u.hours); }, 0)) }; }), { donut: true, centerLabel: "hours", fmt: function (v) { return M.r2(v) + " h"; } });
-        M.table($("r-tbl"), { columns: header.map(function (h, i) { return { key: "c" + i, label: h, num: i > 0, fmt: function (r) { return esc(r[i]); }, sort: function (r) { return r[i]; } }; }), rows: cur.rows, empty: "No updates in this period." });
+        var f = $("r-f").value, t = $("r-t").value, by = $("r-by").value;
+        var rows = P.updates.filter(function (u) { return (by === "stuck" ? u.kind === "stuck" : u.kind === "work") && (!f || u.u_date >= f) && (!t || u.u_date <= t); });
+        var key = function (u) { var p = byId(u.project_id), s = stById(u.stage_id); return by === "project" ? (p ? p.project_code : "?") : by === "person" ? u.person : by === "stage" ? (s ? s.name : u.work_type) : by === "month" ? String(u.u_date).slice(0, 7) : String(u.note || "").split(" – ")[0]; };
+        cur2 = M.groupSum(rows, key, by === "stuck" ? null : function (u) { return u.hours; });
+        if (by === "month") cur2.sort(function (a, b) { return a.label.localeCompare(b.label); });
+        M.bars("r-c", cur2, { fmt: function (v) { return by === "stuck" ? v + "×" : M.r2(v) + " h"; } });
+        M.table($("r-tb"), { rows: cur2, empty: "Nothing in this period.", columns: [{ key: "label", label: $("r-by").selectedOptions[0].text.replace(/^Hours per /, "") }, { key: "value", label: by === "stuck" ? "Times" : "Hours", num: true, fmt: function (x) { return M.r2(x.value); } }] });
       };
-      $("r-x").innerHTML = M.exportBar(function () {
-        var all = P.updates.filter(function (u) { var f = $("r-from").value, t = $("r-to").value; return (!f || u.u_date >= f) && (!t || u.u_date <= t); });
-        return Object.assign({}, cur, { sheets: [{ name: "Summary", header: cur.header, rows: cur.rows },
-          { name: "All updates", header: ["Date", "Person", "Project", "Customer", "Work type", "Hours", "Status change", "Progress", "Work done"],
-            rows: all.map(function (u) { var p = P.projects.filter(function (x) { return x.id === u.project_id; })[0] || {}; return [u.u_date, u.person, p.project_code || "", p.customer || "", u.work_type, M.num(u.hours), u.status || "", u.progress == null ? "" : u.progress, u.note]; }) },
-          { name: "Projects", header: ["Project", "Customer", "Title", "Engineer", "Team", "Status", "Priority", "Progress %", "Start", "Target", "Delivered", "PO", "Order value", "Currency", "Hours"],
-            rows: P.projects.map(function (p) { return [p.project_code, p.customer, p.title, p.engineer, (p.team || []).join(", "), p.status, p.priority, p.progress, p.start_date || "", p.target_date || "", p.delivered_date || "", p.po_number, M.num(p.po_value), p.po_currency || "INR", projHours(p)]; }) }] });
-      }, function () { return "Project-report-" + M.today(); });
-      ["r-from", "r-to", "r-by"].forEach(function (id) { $(id).onchange = build; });
-      build();
+      ["r-f", "r-t", "r-by"].forEach(function (id) { $(id).onchange = build; }); build();
+      $("r-x").onclick = function () {
+        M.exportExcel("PMS report " + today(), [{ name: "Summary", header: [$("r-by").selectedOptions[0].text, "Value"], rows: cur2.map(function (x) { return [x.label, M.r2(x.value)]; }) },
+          { name: "All entries", header: ["Date", "Person", "Project", "Stage", "Kind", "Hours", "Note"], rows: P.updates.map(function (u) { var p = byId(u.project_id), s = stById(u.stage_id); return [u.u_date, u.person, p ? p.project_code : "", s ? s.name : u.work_type, u.kind || "", M.num(u.hours), u.note]; }) }]);
+      };
     });
   }
 
-  /* ---------- Settings (admin) ---------- */
+  /* ======================= Templates & settings ======================= */
   function settings(el) {
     return loadAll().then(function () {
-      var s = P.settings || {}, admin = A.me.role === "admin";
-      var prev = function (pre, n, pad) { return esc(pre + String(n).padStart(+pad || 1, "0")); };
-      el.innerHTML = '<div class="card"><h3>Numbering series</h3><p class="hint" style="margin-top:0">Project codes are given when a PO is entered against a quotation in Sales CRM (or when a project is added here). Set the number the series should continue from.</p>' +
-        '<div class="fgrid"><div><label>Project code prefix</label><input id="s-pp" value="' + esc(s.project_prefix || "MH") + '"></div><div><label>Next project number</label><input type="number" min="1" id="s-pn" value="' + (s.project_next || 1) + '"></div><div><label>Digits</label><input type="number" min="1" max="8" id="s-pd" value="' + (s.project_pad || 4) + '"></div>' +
-        '<div><label>Quotation prefix</label><input id="s-qp" value="' + esc(s.quote_prefix || "QT-") + '"></div><div><label>Next quotation number</label><input type="number" min="1" id="s-qn" value="' + (s.quote_next || 1) + '"></div><div><label>Digits</label><input type="number" min="1" max="8" id="s-qd" value="' + (s.quote_pad || 4) + '"></div>' +
-        '<div><label>Quotation suffix <span class="hint">({FY} = financial year)</span></label><input id="s-qs" placeholder="e.g. /{FY}" value="' + esc(s.quote_suffix || "") + '"></div></div>' +
-        '<p>Next project code: <b id="s-pv">' + prev(s.project_prefix, s.project_next, s.project_pad) + '</b> · next quotation: <b id="s-qv">' + prev(s.quote_prefix, s.quote_next, s.quote_pad) + fy(s.quote_suffix) + "</b></p>" +
-        '<div class="err" id="s-err"></div>' + (admin ? '<div class="foot"><button class="btn pri" id="s-save">Save series</button></div>' : '<p class="hint">Only an admin can change the series.</p>') + "</div>" +
-        '<div class="grid gap"><div class="card"><h3>Project status steps</h3><div id="s-status"></div></div><div class="card"><h3>Work types (for daily updates)</h3><div id="s-work"></div></div><div class="card"><h3>Team roles</h3><div id="s-role"></div></div></div>';
-      var upd = function () { $("s-pv").textContent = $("s-pp").value + String($("s-pn").value).padStart(+$("s-pd").value || 1, "0"); $("s-qv").textContent = $("s-qp").value + String($("s-qn").value).padStart(+$("s-qd").value || 1, "0") + fy($("s-qs").value); };
-      ["s-pp", "s-pn", "s-pd", "s-qp", "s-qn", "s-qd", "s-qs"].forEach(function (id) { $(id).oninput = upd; if (!admin) $(id).disabled = true; });
+      var s = P.settings || {}, adm = P.admin || (A.canWrite() && A.hasTab("settings"));
+      el.innerHTML = '<div class="grid"><div class="card"><h3 style="margin-top:0">Stage templates</h3><p class="hint">Most projects have the same stages. Make a template once; a new project gets its stages from it (and the stages can still be changed per project).</p>' +
+        '<div class="bar">' + sel("tp-s", P.templates.map(function (t) { return { v: t.id, l: t.name + (t.is_default ? " (default)" : "") + (t.active ? "" : " – off") }; }), (P.templates[0] || {}).id) + (adm ? '<button class="btn sm" id="tp-new">＋ New template</button>' : "") + '</div><div id="tp-ed"></div></div>' +
+        '<div><div class="card"><h3 style="margin-top:0">Numbering series</h3><p class="hint">The next project gets this code (also from Sales CRM when a PO comes). The quotation series is used by Sales CRM.</p><div class="fgrid"><div><label>Prefix</label><input id="s-pp" value="' + esc(s.project_prefix || "MH") + '"></div><div><label>Next number</label><input type="number" min="1" id="s-pn" value="' + (s.project_next || 1) + '"></div><div><label>Digits</label><input type="number" min="1" max="8" id="s-pd" value="' + (s.project_pad || 4) + '"></div>' +
+        '<div><label>Quotation prefix</label><input id="s-qp" value="' + esc(s.quote_prefix || "QT-") + '"></div><div><label>Next quotation no.</label><input type="number" min="1" id="s-qn" value="' + (s.quote_next || 1) + '"></div><div><label>Digits</label><input type="number" min="1" max="8" id="s-qd" value="' + (s.quote_pad || 3) + '"></div>' +
+        '<div class="full"><label>Quotation suffix <span class="why">({FY} = financial year)</span></label><input id="s-qs" placeholder="e.g. /{FY}" value="' + esc(s.quote_suffix || "") + '"></div></div>' +
+        '<p>Next project code: <b id="s-pv"></b> · next quotation: <b id="s-qv"></b></p><div class="err" id="s-err"></div>' + (P.admin ? '<div class="foot"><button class="btn pri" id="s-save">Save series</button></div>' : '<p class="hint">Only the admin can change the series.</p>') + "</div>" +
+        '<div class="card gap"><h3 style="margin-top:0">Reasons</h3><div class="grid"><div><b>On hold</b><div id="s-hold"></div></div><div><b>Stuck</b><div id="s-stuck"></div></div></div></div>' +
+        '<div class="card gap"><h3 style="margin-top:0">Revision</h3><p>PMS <b>' + VERSION + '</b></p><button class="btn sm" id="s-ver">📄 Revision history</button></div></div></div>';
+      var pv = function () { $("s-pv").textContent = $("s-pp").value + String($("s-pn").value).padStart(+$("s-pd").value || 1, "0"); $("s-qv").textContent = $("s-qp").value + String($("s-qn").value).padStart(+$("s-qd").value || 1, "0") + fy($("s-qs").value); };
+      ["s-pp", "s-pn", "s-pd", "s-qp", "s-qn", "s-qd", "s-qs"].forEach(function (id) { $(id).oninput = pv; if (!P.admin) $(id).disabled = true; }); pv();
       if ($("s-save")) $("s-save").onclick = function () {
         var o = { project_prefix: $("s-pp").value.trim(), project_next: Math.max(1, Math.round(+$("s-pn").value)), project_pad: Math.min(8, Math.max(1, Math.round(+$("s-pd").value))),
           quote_prefix: $("s-qp").value.trim(), quote_next: Math.max(1, Math.round(+$("s-qn").value)), quote_pad: Math.min(8, Math.max(1, Math.round(+$("s-qd").value))), quote_suffix: $("s-qs").value.trim(), updated_by: A.me.email, updated_at: new Date().toISOString() };
-        if (!o.project_prefix) { $("s-err").textContent = "Enter the project prefix."; return; }
-        M.sb.from("pm_settings").update(o).eq("id", 1).select().then(function (r) {
-          if (r.error) throw r.error; if (!r.data || !r.data.length) throw new Error("Only an admin can change the series.");
-          M.toast("Series saved."); return settings(el);
-        }).catch(function (e) { $("s-err").textContent = M.msg(e); });
+        if (!o.project_prefix) { $("s-err").textContent = "Enter the prefix."; return; }
+        M.sb.from("pm_settings").update(o).eq("id", 1).select().then(function (r) { if (r.error) throw r.error; if (!r.data || !r.data.length) throw new Error("Only the admin can change the series."); M.toast("Series saved."); })
+          .catch(function (e) { $("s-err").textContent = M.msg(e); });
       };
-      var listEditor = function (kind, box) {
-        var items = list(kind, true);
-        $(box).innerHTML = '<div class="wrap"><table><tbody>' + items.map(function (x, i) {
-          return '<tr><td><input data-n="' + i + '" value="' + esc(x.name) + '" style="width:100%"' + (admin ? "" : " disabled") + '></td><td class="num"><input type="number" data-o="' + i + '" value="' + x.sort + '" style="width:60px" title="Order"' + (admin ? "" : " disabled") + "></td>" +
-            (kind === "status" ? '<td><label class="chk" title="Counts as finished"><input type="checkbox" data-c="' + i + '"' + (x.closed ? " checked" : "") + (admin ? "" : " disabled") + "> finished</label></td>" : "") +
-            '<td><label class="chk"><input type="checkbox" data-a="' + i + '"' + (x.active ? " checked" : "") + (admin ? "" : " disabled") + "> shown</label></td><td>" + (admin ? '<button class="btn sm" data-s="' + i + '">Save</button>' : "") + "</td></tr>";
-        }).join("") + "</tbody></table></div>" + (admin ? '<div class="bar"><input id="' + box + '-new" placeholder="New ' + kind + '" style="flex:1"><button class="btn sm pri" id="' + box + '-add">+ Add</button></div>' : "");
-        if (!admin) return;
-        $(box + "-add").onclick = function () { var n = $(box + "-new").value.trim(); if (!n) return; addList(kind, n).then(function () { listEditor(kind, box); }).catch(function (e) { M.toast(M.msg(e), true); }); };
-        $(box).querySelectorAll("button[data-s]").forEach(function (b) {
-          b.onclick = function () {
-            var i = +b.dataset.s, x = items[i], q = function (a) { return $(box).querySelector("[data-" + a + '="' + i + '"]'); };
-            var o = { name: q("n").value.trim(), sort: +q("o").value || 100, active: q("a").checked }; if (kind === "status") o.closed = q("c").checked;
-            M.update("pm_lists", x.id, o).then(function () { return loadAll(); }).then(function () { M.toast("Saved."); listEditor(kind, box); }).catch(function (e) { M.toast(M.msg(e), true); });
+      $("s-ver").onclick = versionModal;
+      var tplEd = function (t) {
+        var rows = t ? P.tstages.filter(function (x) { return x.template_id === t.id; }).sort(function (a, b) { return a.seq - b.seq; }).map(function (x) { return { name: x.name, days: x.days }; }) : [{ name: "", days: 1 }];
+        var draw = function () {
+          $("tp-ed").innerHTML = '<div class="fgrid"><div><label>Name</label><input id="tp-n" value="' + esc(t ? t.name : "") + '"' + (adm ? "" : " disabled") + '></div><div style="display:flex;gap:14px;align-items:end"><label><input type="checkbox" id="tp-def"' + (t && t.is_default ? " checked" : "") + (adm ? "" : " disabled") + "> default</label><label><input type=\"checkbox\" id=\"tp-act\"" + (!t || t.active ? " checked" : "") + (adm ? "" : " disabled") + "> in use</label></div></div>" +
+            '<table class="t tpt"><thead><tr><th>#</th><th>Stage</th><th>Days</th><th></th></tr></thead><tbody>' + rows.map(function (r, i) {
+              return "<tr><td>" + (i + 1) + '</td><td><input data-n="' + i + '" value="' + esc(r.name) + '"' + (adm ? "" : " disabled") + '></td><td><input type="number" min="0" step="0.5" data-d="' + i + '" value="' + esc(r.days) + '" style="width:80px"' + (adm ? "" : " disabled") + "></td><td>" +
+                (adm ? '<button class="btn xs" data-up="' + i + '">▲</button><button class="btn xs" data-dn="' + i + '">▼</button><button class="btn xs bad" data-rm="' + i + '">✕</button>' : "") + "</td></tr>";
+            }).join("") + '</tbody></table><p class="why">Total: <b>' + M.r2(rows.reduce(function (a, r) { return a + M.num(r.days); }, 0)) + " days</b>. When a project has committed days, the plan is fitted inside them.</p>" +
+            (adm ? '<div class="foot"><button class="btn sm" id="tp-add">＋ Stage</button><button class="btn pri" id="tp-save">Save template</button></div>' : "") + '<div class="err" id="tp-err"></div>';
+          var sync = function () { rows.forEach(function (r, i) { var n = $("tp-ed").querySelector('[data-n="' + i + '"]'), d = $("tp-ed").querySelector('[data-d="' + i + '"]'); if (n) r.name = n.value; if (d) r.days = d.value; }); };
+          if (!adm) return;
+          $("tp-add").onclick = function () { sync(); rows.push({ name: "", days: 1 }); draw(); };
+          $("tp-ed").querySelectorAll("[data-up],[data-dn],[data-rm]").forEach(function (b) {
+            b.onclick = function () { sync(); var i = +(b.dataset.up || b.dataset.dn || b.dataset.rm); if (b.dataset.rm != null) rows.splice(i, 1); else { var j = b.dataset.up != null ? i - 1 : i + 1; if (j < 0 || j >= rows.length) return; var x = rows[i]; rows[i] = rows[j]; rows[j] = x; } draw(); };
+          });
+          $("tp-save").onclick = function () {
+            sync(); $("tp-err").textContent = "";
+            rpc("pm_template_save", { p: { id: t ? t.id : "", name: $("tp-n").value.trim(), is_default: $("tp-def").checked, active: $("tp-act").checked, stages: rows } })
+              .then(function () { M.toast("Template saved."); return settings(el); }).catch(function (e) { $("tp-err").textContent = M.msg(e); });
           };
-        });
+        };
+        draw();
       };
-      listEditor("status", "s-status"); listEditor("work", "s-work"); listEditor("role", "s-role");
+      $("tp-s").onchange = function () { tplEd(P.templates.filter(function (t) { return t.id === $("tp-s").value; })[0]); };
+      if ($("tp-new")) $("tp-new").onclick = function () { tplEd(null); };
+      tplEd(P.templates[0]);
+      var listEd = function (kind, box) {
+        var items = P.lists.filter(function (x) { return x.kind === kind; });
+        $(box).innerHTML = items.map(function (x) { return '<div class="lrow"><span' + (x.active ? "" : ' class="why"') + ">" + esc(x.name) + "</span>" + (adm ? '<button class="btn xs" data-t="' + esc(x.id) + '">' + (x.active ? "hide" : "show") + "</button>" : "") + "</div>"; }).join("") +
+          (adm ? '<div style="display:flex;gap:6px;margin-top:6px"><input id="' + box + '-n" placeholder="New reason" style="flex:1"><button class="btn sm" id="' + box + '-a">＋</button></div>' : "");
+        if (!adm) return;
+        $(box + "-a").onclick = function () { var n = $(box + "-n").value.trim(); if (!n) return; M.insert("pm_lists", { kind: kind, name: n, sort: 50 }).then(function () { return loadAll(); }).then(function () { listEd(kind, box); }).catch(function (e) { M.toast(M.msg(e), true); }); };
+        $(box).querySelectorAll("[data-t]").forEach(function (b) { b.onclick = function () { var x = items.filter(function (i) { return i.id === b.dataset.t; })[0]; M.update("pm_lists", x.id, { active: !x.active }).then(function () { return loadAll(); }).then(function () { listEd(kind, box); }).catch(function (e) { M.toast(M.msg(e), true); }); }; });
+      };
+      listEd("hold", "s-hold"); listEd("stuck", "s-stuck");
     });
+  }
+  function versionModal() {
+    M.openModal("<h2>PMS – revisions</h2>" + CHANGELOG.map(function (c) { return "<h3>" + esc(c.v) + ' <span class="hint">' + esc(M.fmtDate(c.date)) + "</span></h3><ul>" + c.items.map(function (i) { return "<li>" + esc(i) + "</li>"; }).join("") + "</ul>"; }).join("") +
+      '<div class="foot"><button class="btn pri" id="vm-x">Close</button></div>', { wide: true, noFocus: true });
+    $("vm-x").onclick = M.closeModal;
   }
 
   A.start({
     module: "projects", title: "Project Management",
-    tabs: [{ key: "dash", label: "Dashboard", render: dash }, { key: "projects", label: "Projects", render: projectsTab }, { key: "board", label: "Status board", render: board },
-      { key: "updates", label: "Daily updates", render: updatesTab }, { key: "team", label: "Team", render: teamTab }, { key: "reports", label: "Reports", render: reports },
-      { key: "settings", label: "Settings", render: settings }]
+    tabs: [{ key: "board", label: "📋 Status board", render: board }, { key: "updates", label: "✍ My work", render: myWork }, { key: "dash", label: "Dashboard", render: dash },
+      { key: "projects", label: "Projects", render: projectsTab }, { key: "team", label: "👥 Team", render: teamTab }, { key: "reports", label: "Reports", render: reports },
+      { key: "settings", label: "Templates & settings", render: settings }]
   });
 })();

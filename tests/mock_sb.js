@@ -15,6 +15,12 @@
   if (!st.t.mail_accounts) { st.t.mail_accounts = window.__noacc ? [] : [{id:'acc1',label:'Sales',from_name:'Microhub',email:'sales@mh.in',is_default:true,active:true,removed:false,pass_set:true}]; save(); }
   if (!st.t.pm_settings) { st.t.pm_settings=[{id:1,project_prefix:'MH',project_next:1,project_pad:4,quote_prefix:'QT-',quote_next:1,quote_pad:4}]; st.t.pm_projects=[]; st.t.pm_updates=[]; st.t.pm_team=[]; st.t.crm_quotations=[];
     st.t.pm_lists=[]; [['status',['PO received','Design','Design approval','Procurement','Machining','Assembly','Wiring','Testing','Ready for dispatch','Dispatched','On hold','Cancelled']],['work',['Design','Assembly','Machine','Manufacturing','Wiring','Testing','Other']],['role',['Engineer','Designer','Assembly','Machinist']]].forEach(function(k){ k[1].forEach(function(n,i){ st.t.pm_lists.push({id:k[0]+i,kind:k[0],name:n,active:true,sort:i+1,closed:n==='Dispatched'||n==='Cancelled'}); }); }); save(); }
+  if (!st.t.pm_templates) { st.t.pm_templates=[{id:'tpl1',name:'Standard fixture',is_default:true,active:true,sort:10},{id:'tpl2',name:'Simple fixture',is_default:false,active:true,sort:20}];
+    st.t.pm_template_stages=[]; ['On-table trial','Customer approval','Design','Design approval','Procurement','Machining','Assembly','Testing','Dispatch'].forEach(function(n,i){ st.t.pm_template_stages.push({id:'ts'+i,template_id:'tpl1',seq:i+1,name:n,days:[2,2,4,2,5,4,3,2,1][i]}); });
+    ['Design','Machining','Assembly','Dispatch'].forEach(function(n,i){ st.t.pm_template_stages.push({id:'tt'+i,template_id:'tpl2',seq:i+1,name:n,days:[3,3,2,1][i]}); });
+    st.t.pm_stages=[]; st.t.pm_money=[];
+    ['Waiting for customer input','Payment pending'].forEach(function(n,i){ st.t.pm_lists.push({id:'h'+i,kind:'hold',name:n,active:true,sort:10}); });
+    ['Waiting for customer','Waiting for material','Design change'].forEach(function(n,i){ st.t.pm_lists.push({id:'k'+i,kind:'stuck',name:n,active:true,sort:10}); }); save(); }
   if (!st.t.mail_messages) { st.t.mail_messages=[]; st.t.mail_contacts=[]; st.t.mail_compose=[]; st.t.agent_actions=[]; save(); }
   if (!st.t.cnc_settings) { st.t.cnc_settings=[{id:1,prog_users:['programmer@x.com'],cut_users:['operator@x.com','programmer@x.com'],shift_hours:8,sheet_change_min:15,lookahead_days:10,base_min:5,min_per_dm2_mm:0.6}];
     st.t.cnc_machines=[{id:'mc1',name:'CNC-1',bed:'',loaded_sheet:'',active:true,sort:10},{id:'mc2',name:'CNC-2',bed:'',loaded_sheet:'',active:true,sort:20}];
@@ -126,6 +132,54 @@
     }
   };
 
+  function pmRpc(n,a){
+    var role=window.__role||'admin', who=window.__name||'Admin User', S=T('pm_stages'), PR=T('pm_projects'), U=T('pm_updates');
+    var adm=role==='admin'&&!window.__tabs, write=role==='admin'||role==='editor', mgr=write&&(!window.__tabs||window.__tabs.indexOf('projects')>=0);
+    var now=function(){ return new Date().toISOString(); }, td=function(){ return new Date().toISOString().slice(0,10); };
+    var addD=function(d,n){ var x=new Date(d+'T00:00:00Z'); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); };
+    var refresh=function(pid){ var p=PR.find(x=>x.id===pid), ss=S.filter(x=>x.project_id===pid).sort((a,b)=>a.seq-b.seq), tot=ss.filter(x=>x.status!=='Skipped').length, dn=ss.filter(x=>x.status==='Done').length;
+      var c=ss.find(x=>x.status==='Working'||x.status==='Stuck')||ss.find(x=>x.status==='Pending'); p.progress=tot?Math.round(dn*100/tot):p.progress;
+      p.status=p.state==='Completed'?'Dispatched':p.state==='Cancelled'?'Cancelled':p.state==='On hold'?'On hold':(c?c.name:(tot&&dn===tot?'Ready for dispatch':p.status)); };
+    var apply=function(pid,tid,days){ var p=PR.find(x=>x.id===pid); for(var i=S.length-1;i>=0;i--) if(S[i].project_id===pid&&S[i].status==='Pending') S.splice(i,1);
+      var ts=T('pm_template_stages').filter(x=>x.template_id===tid).sort((a,b)=>a.seq-b.seq), tot=ts.reduce((a,x)=>a+x.days,0), d0=p.po_date||td(), d=d0, cum=0;
+      ts.forEach(function(t){ cum+=t.days; var e=days&&tot?addD(d0,Math.ceil(cum*days/tot)):addD(d0,Math.ceil(cum)); S.push({id:uid(),project_id:pid,seq:t.seq,name:t.name,days:t.days,plan_start:d,plan_end:e,owners:p.engineer?[p.engineer]:[],status:'Pending',created_at:now()}); d=e; });
+      p.template_id=tid; if(days) p.committed_days=days; refresh(pid); };
+    var log=function(pid,sid,kind,h,note,d){ U.unshift({id:uid(),project_id:pid,stage_id:sid||null,person:who,person_email:window.__email||'a@x.com',work_type:'x',hours:h||0,note:note,kind:kind,u_date:d||td(),created_at:now()}); };
+    if(n==='pm_people') return {data:['Admin User','Parth','Meet','Yash'].map(x=>({name:x,email:x.toLowerCase()+'@x.com'})),error:null};
+    if(n==='pm_is_admin') return {data:adm,error:null};
+    if(n==='pm_values') return {data:adm?T('pm_money'):[],error:null};
+    if(n==='pm_project_save'){ var p=a.p; if(!mgr) throw 'You do not have the right to add or change projects.'; if(!p.title) throw 'Enter the project name.'; if(!p.engineer) throw 'Choose the project owner.';
+      var days=+p.committed_days||null, pod=p.po_date||td(), c=(T('customers')||[]).find(x=>x.id===p.customer_id), pr;
+      if(!p.id){ var cs=T('pm_settings')[0]; pr={id:uid(),project_code:cs.project_prefix+pad(cs.project_next++,cs.project_pad),title:p.title,customer_id:c?c.id:null,customer:c?c.prefix:(p.customer||''),po_number:p.po_number||'',po_date:pod,engineer:p.engineer,team:[p.engineer],priority:p.priority||'Normal',start_date:pod,target_date:days?addD(pod,days):null,committed_days:days,state:'Active',status:'PO received',progress:0,created_at:now()}; PR.push(pr); apply(pr.id,p.template_id||'tpl1',days); }
+      else { pr=PR.find(x=>x.id===p.id); Object.assign(pr,{title:p.title,engineer:p.engineer,po_number:p.po_number,po_date:pod,priority:p.priority,committed_days:days,target_date:days?addD(pod,days):pr.target_date}); if(c){pr.customer_id=c.id;pr.customer=c.prefix;} if(p.template_id&&p.template_id!==pr.template_id) apply(pr.id,p.template_id,days); }
+      if(adm&&('po_value' in p)){ var m=T('pm_money').find(x=>x.project_id===pr.id); if(!m){ m={project_id:pr.id}; T('pm_money').push(m); } m.po_value=+p.po_value||0; m.po_currency=p.po_currency||'INR'; }
+      log(pr.id,null,'event',0,p.id?'Project details changed':'Project created'); save(); return {data:{id:pr.id,project_code:pr.project_code},error:null}; }
+    if(n==='pm_project_state'){ if(!write) throw 'You do not have the right to change the project state.'; if(a.p_state==='On hold'&&!a.p_reason) throw 'Write why the project is on hold.';
+      var pr=PR.find(x=>x.id===a.p_project); pr.state=a.p_state; pr.hold_reason=a.p_state==='On hold'?a.p_reason:null; if(a.p_state==='Completed') pr.delivered_date=td(); log(pr.id,null,a.p_state==='On hold'?'hold':'event',0,a.p_state+(a.p_reason?' – '+a.p_reason:'')); refresh(pr.id); save(); return {data:null,error:null}; }
+    if(n==='pm_stage_act'){ var s=S.find(x=>x.id===a.p_stage), pr=PR.find(x=>x.id===s.project_id), x=a.p||{};
+      if(!(mgr||(write&&((s.owners||[]).indexOf(who)>=0||pr.engineer===who)))) throw 'Only the stage owner(s), the project owner or management can change this stage.';
+      if(pr.state!=='Active'&&['start','done','stuck'].indexOf(a.p_action)>=0) throw 'Project '+pr.project_code+' is '+pr.state.toLowerCase()+'. Resume it first.';
+      var ac=a.p_action;
+      if(ac==='start'){ s.status='Working'; s.started_at=s.started_at||now(); }
+      else if(ac==='done'){ s.status='Done'; s.started_at=s.started_at||now(); s.done_at=now(); s.done_by=who; s.stuck_reason=null; }
+      else if(ac==='stuck'){ if(!x.reason) throw 'Write why it is stuck.'; s.status='Stuck'; s.stuck_reason=x.reason; s.stuck_since=now(); log(pr.id,s.id,'stuck',0,x.reason); }
+      else if(ac==='unstuck'){ s.status='Working'; s.stuck_reason=null; }
+      else if(ac==='skip'){ if(!mgr) throw 'Only management can skip a stage.'; s.status='Skipped'; }
+      else if(ac==='reopen'){ if(!mgr) throw 'Only management can reopen a stage.'; s.status='Pending'; s.done_at=null; }
+      else if(ac==='owners'){ s.owners=(x.owners||[]).slice(); }
+      else if(ac==='plan'){ if(x.plan_end) s.plan_end=x.plan_end; if(x.plan_start) s.plan_start=x.plan_start; }
+      if(['start','done','unstuck','skip','reopen'].indexOf(ac)>=0) log(pr.id,s.id,'event',0,s.name+': '+ac);
+      refresh(pr.id); save(); return {data:null,error:null}; }
+    if(n==='pm_log'){ var p=a.p; if(!write) throw 'You do not have the right to add work.'; var s=S.find(x=>x.id===p.stage_id); if(!s) throw 'Choose the project and the stage.';
+      var h=+p.hours||0; if(h<0||h>16) throw 'Hours must be between 0 and 16.'; if(!h&&!p.done&&!p.stuck) throw 'Write the hours you worked.'; if(!p.note) throw 'Write in one line what you did.';
+      log(s.project_id,s.id,'work',h,p.note,p.u_date); if(s.status==='Pending'){ s.status='Working'; s.started_at=now(); } if((s.owners||[]).indexOf(who)<0) s.owners.push(who);
+      save(); if(p.stuck) return pmRpc('pm_stage_act',{p_stage:s.id,p_action:'stuck',p:{reason:p.stuck}}); if(p.done) return pmRpc('pm_stage_act',{p_stage:s.id,p_action:'done'}); refresh(s.project_id); save(); return {data:null,error:null}; }
+    if(n==='pm_template_save'){ var p=a.p; if(!adm) throw 'Only management can change templates.'; if(!p.name) throw 'Enter the template name.'; var st2=(p.stages||[]).filter(x=>String(x.name||'').trim()); if(!st2.length) throw 'Add at least one stage.';
+      var t=p.id?T('pm_templates').find(x=>x.id===p.id):null; if(!t){ t={id:uid(),name:p.name,active:true,sort:100,is_default:false}; T('pm_templates').push(t); } t.name=p.name; t.active=p.active!==false; if(p.is_default) T('pm_templates').forEach(x=>x.is_default=x.id===t.id);
+      var TS=T('pm_template_stages'); for(var i=TS.length-1;i>=0;i--) if(TS[i].template_id===t.id) TS.splice(i,1); st2.forEach(function(x,i){ TS.push({id:uid(),template_id:t.id,seq:i+1,name:x.name.trim(),days:+x.days||0}); }); save(); return {data:t.id,error:null}; }
+    if(n==='pm_project_template'){ apply(a.p_project,a.p_template,a.p_days); save(); return {data:null,error:null}; }
+    return null;
+  }
   function cncRpc(n,a){
     var role=window.__role||'admin', who=window.__name||'Admin User', J=T('cnc_jobs'), U=T('cnc_uploads');
     var need=function(rs){ if(role!=='admin' && rs.indexOf(role)<0) throw 'Your role ('+role+') cannot do this. Allowed: '+rs.join(', ')+'.'; };
@@ -248,6 +302,7 @@
   }
   function rpc(n,a){
     if(n.indexOf('cnc_')===0) return cncRpc(n,a);
+    if(n.indexOf('pm_')===0){ try { var rr=pmRpc(n,a); if(rr) return rr; } catch(e){ return err(typeof e==='string'?e:e.message); } }
     if(n==='inv_next_code'){ var pf=String(a.p_prefix||'').toUpperCase(), mx=0; T('inv_items').forEach(function(i){ var m=new RegExp('^'+pf+'-(\\d+)$').exec(i.code||''); if(m) mx=Math.max(mx,+m[1]); }); return {data:/^[A-Z0-9]{2,4}$/.test(pf)?pf+'-'+pad(mx+1,3):null,error:null}; }
     if(n==='my_access'){ if(window.__deny) return err('NOT_AUTHORISED:'+me()); return {data:{email:me(),name:window.__name||'Admin User',is_admin:(window.__role||'admin')==='admin'&&!window.__tabs,role:window.__role||'admin',tabs:window.__tabs||null,module:a.p_module},error:null}; }
     if(n==='hr_loan_summary') return {data:T('hr_loans').map(l=>{ var pm=T('hr_loan_payments').filter(x=>x.loan_id===l.id).reduce((s,x)=>s+ +x.amount,0); var pp=T('hr_payroll').filter(x=>x.status==='Final'&&x.loan_alloc&&x.loan_alloc[l.id]).reduce((s,x)=>s+ +x.loan_alloc[l.id],0); return {loan_id:l.id,paid_manual:pm,paid_payroll:pp,balance:+l.amount-pm-pp}; }),error:null};
