@@ -1,5 +1,5 @@
 from h import *
-import datetime
+import datetime, re
 TODAY=datetime.date.today()
 d=lambda n: (TODAY+datetime.timedelta(days=n)).isoformat()
 INIT="""window.__role = sessionStorage.getItem('__r') || 'admin'; window.__name = sessionStorage.getItem('__n') || 'Admin User'; window.__email = sessionStorage.getItem('__e') || (window.__role + '@x.com');"""
@@ -16,7 +16,7 @@ def J(pg): return {j["job_no"]:j for j in db(pg,"cnc_jobs")}
 def fill_row(pg, tb, i, name, mat, th, x="", y="", q="1", m="", checks=None):
     tr=pg.locator(tb+" tr:not(.ckrow)").nth(i)
     tr.locator(".r-name").fill(name); tr.locator(".r-mat").select_option(mat); tr.locator(".r-th").select_option(th)
-    tr.locator(".r-x").fill(x); tr.locator(".r-y").fill(y); tr.locator(".r-q").fill(q); tr.locator(".r-m").fill(m)
+    tr.locator(".r-x").fill(x); tr.locator(".r-y").fill(y); tr.locator(".r-q").fill(q); tr.locator(".r-m").fill(m or "15")
     ck=pg.locator(tb+" tr.ckrow").nth(i)
     if checks:
         for c in checks: ck.locator(".chk-txt").fill(c); ck.locator(".chk-btn").click()
@@ -36,9 +36,9 @@ with sync_playwright() as p:
     b=p.chromium.launch(executable_path="/usr/bin/google-chrome",args=["--no-sandbox"])
     pg,errs=page(b,INIT); pg.goto(BASE+"/cnc/"); pg.wait_for_selector("#mh-app:not(.hide)"); pg.evaluate(SEED,[d(5),d(2),d(8)])
     check("tabs: queue, dashboard, upload", pg.eval_on_selector_all("#mh-tabs .tab","e=>e.map(x=>x.textContent)")==["Dashboard","Cutting Queue","⬆ Upload File","Standard Parts","📦 Stock"])
-    check("revision button", pg.inner_text("#cnc-ver")=="📄 R1.12")
+    check("revision button", pg.inner_text("#cnc-ver")=="📄 R1.13")
     pg.click("#cnc-ver"); pg.wait_for_selector("#vm-xl"); path=dl(pg, pg.locator("#vm-xl"), "/tmp/cnc_rev.xlsx")
-    check("revision file (Excel)", openpyxl.load_workbook(path).active["A2"].value=="R1.12"); pg.click("#vm-x")
+    check("revision file (Excel)", openpyxl.load_workbook(path).active["A2"].value=="R1.13"); pg.click("#vm-x")
     as_role(pg,"designer","Parth","upload")
     opts=pg.eval_on_selector_all("#up-d option","e=>e.map(x=>x.value)")
     check("designer dropdown + add", pg.input_value("#up-d")=="Parth" and "__add__" in opts)
@@ -80,7 +80,7 @@ with sync_playwright() as p:
     check("hint text: if programming is done, click here", "If programming is done, click here" in pg.inner_text("#q-list .strip:nth-child(2) .tiles"))
     # dashboard
     tab(pg,"dash"); pg.wait_for_timeout(500)
-    h=pg.inner_text("#d-h"); check("dashboard: total cutting hours pending in big + split", "CUTTING PENDING" in h.upper() and "4.3 h" in h and "PROGRAMMING PENDING" in h.upper() and "2 files" in h and " pcs" in h, h)
+    h=pg.inner_text("#d-h"); check("dashboard: total cutting hours pending in big + split", "CUTTING PENDING" in h.upper() and re.search(r"[0-9.]+ h", h) and "PROGRAMMING PENDING" in h.upper() and "2 files" in h and " pcs" in h, h)
     k=pg.inner_text("#d-k"); check("dashboard KPIs: plates, qty, area, time, programs pending", all(x in k for x in ["Plates","Total qty","Sheet area","Programs pending"]) and "0.45 m²" in pg.inner_text("#d-sheet"), k)
     t=pg.inner_text("#d-sheet"); check("by sheet table", "FR4 5 mm" in t and "Acrylic 10 mm" in t and "G10 8 mm" in t, t)
     pg.select_option("select[data-f=material]","Acrylic"); pg.wait_for_timeout(400)

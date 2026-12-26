@@ -91,7 +91,7 @@
   .bigbtn { font-size:16px; padding:11px 22px; }
   .qhead { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
   .qlist { display:flex; flex-direction:column; gap:10px; }
-  .strip { display:grid; grid-template-columns:64px minmax(240px, 1fr) 110px 110px 120px 210px auto; gap:14px; align-items:center; background:var(--card); border:1px solid var(--line);
+  .strip { display:grid; grid-template-columns:64px minmax(220px, 1fr) 132px 104px 110px 116px 210px auto; gap:14px; align-items:center; background:var(--card); border:1px solid var(--line);
     border-left-width:5px; border-radius:16px; padding:14px 18px; box-shadow:0 1px 2px rgba(16,24,40,.04), 0 4px 14px rgba(16,24,40,.06); cursor:pointer; transition:box-shadow .15s; }
   .strip:hover { box-shadow:0 2px 4px rgba(16,24,40,.06), 0 10px 24px rgba(16,24,40,.09); }
   .strip.pr-Urgent { background:linear-gradient(90deg, var(--badbg), var(--card) 35%); }
@@ -236,6 +236,19 @@
   .cm-t{flex:1;font-size:14px;line-height:1.4}
   .rt td,.rt th{padding:8px 10px}
   .rt input{width:18px;height:18px}
+  /* R1.13 cutting time on the strip + arrange */
+  .strip .stime{background:#eef2ff;border:1px solid #c7d2fe !important;border-radius:12px;padding:8px 10px !important;text-align:center}
+  .strip .stime .lb{color:#3730a3}
+  .strip .stime .hv{font-size:26px;font-weight:900;color:#1e1b4b;line-height:1.1;letter-spacing:-.02em}
+  .strip .stime .eta{font-size:12px;font-weight:700;color:#334155;margin-top:2px}
+  .strip .stime.wl{background:#fef2f2;border-color:#fca5a5 !important}
+  .strip .stime.wl .hv{color:#991b1b}
+  .qarr{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px;padding:8px 10px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;font-size:13px}
+  .arrg{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .arrg table{width:100%;font-size:13px}
+  .arrg tr.rl td{background:#fef2f2;color:#991b1b}
+  @media (max-width:800px){.arrg{grid-template-columns:1fr}}
+  .rows-t .r-m{border-color:#a5b4fc;font-weight:700}
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 <script src="/shared/app.js"></script>

@@ -7,6 +7,11 @@
   var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [], old: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.13", date: "2026-12-26", items: [
+      "Cutting time (min) is compulsory for every plate when uploading / adding / editing plates (the suggested time is shown as a hint)",
+      "Queue: every strip shows its cutting time big and bold; click the strip to see the time of each plate",
+      "Queue: each strip shows when it starts and when it will be cut (by shift hours), and warns ⚠ when it will be late for its need-by date",
+      "Queue: ⇅ Arrange – shortest first, earliest need-by first, urgent first, or late first; see the new order with times before you apply it"] },
     { v: "R1.12", date: "2026-12-26", items: [
       "Rights: the admin decides who may mark ✔ Programming done and ✔ Cutting done (header → 👤 Rights, tick per person) – the role alone is not enough any more; the server checks it on every click",
       "Programming done now asks “Are you sure?” first (like Cutting done); only the admin can remove a programming mark",
@@ -396,13 +401,13 @@
     r = r || {};
     return '<tr><td class="no">' + (n || "") + '</td><td><input class="r-name" value="' + esc(r.part_name || "") + '" placeholder="e.g. Top plate (red)"></td><td><select class="r-mat">' + matOpts(r.material) + '</select></td><td><select class="r-th">' + thOpts(r.thickness) + "</select></td>" +
       '<td><input class="r-x" type="number" min="0" value="' + esc(r.size_x || "") + '" placeholder="X"></td><td><input class="r-y" type="number" min="0" value="' + esc(r.size_y || "") + '" placeholder="Y"></td>' +
-      '<td><input class="r-q" type="number" min="1" value="' + esc(r.qty || 1) + '"></td><td><input class="r-m" type="number" min="0" value="' + esc(r.est_min || "") + '" placeholder="auto"></td>' +
+      '<td><input class="r-q" type="number" min="1" value="' + esc(r.qty || 1) + '"></td><td><input class="r-m" type="number" min="1" value="' + esc(r.est_min || "") + '" placeholder="min *"></td>' +
       (r.noFile ? "" : '<td class="rf"><label class="rfile" title="Only if this plate is in another file"><input type="file" class="r-f hide"><span class="r-fl">same file</span></label></td>') +
       '<td class="x"><button type="button" class="btn sm r-del" title="Remove row">✕</button></td></tr>' +
       '<tr class="ckrow"><td></td><td colspan="' + (r.noFile ? 8 : 9) + '"><div class="ck-lb">☑ Check points for this plate <span class="req">*</span> <span class="why">(what the operator checks after cutting – write it or pick from the list, then ＋ Add; or tick “No check points”)</span></div>' + checksHtml() + "</td></tr>";
   }
   function plateRows(tb) { return Array.prototype.filter.call(tb.rows, function (tr) { return !tr.classList.contains("ckrow"); }); }
-  var ROWS_HEAD = '<thead><tr><th>#</th><th>Plate name (optional)</th><th>Material *</th><th>Thickness *</th><th>Size X (mm)</th><th>Size Y (mm)</th><th>Qty</th><th>Time (min)</th><th>Own file?</th><th></th></tr></thead>';
+  var ROWS_HEAD = '<thead><tr><th>#</th><th>Plate name (optional)</th><th>Material *</th><th>Thickness *</th><th>Size X (mm)</th><th>Size Y (mm)</th><th>Qty</th><th>Cutting time (min) *</th><th>Own file?</th><th></th></tr></thead>';
   var ROWS_HEAD_NF = ROWS_HEAD.replace("<th>Own file?</th>", "");
   function wireRows(tb, totId) {
     var renum = function () {
@@ -423,7 +428,7 @@
     var tot = 0, n = 0;
     plateRows(tb).forEach(function (tr) {
       var q = function (c) { return tr.querySelector(c).value; }, e = estimate(q(".r-x"), q(".r-y"), q(".r-th"), q(".r-q"));
-      tr.querySelector(".r-m").placeholder = e == null ? "auto" : "≈ " + e; tot += num(q(".r-m")) || num(e);
+      tr.querySelector(".r-m").placeholder = e == null ? "min *" : "≈ " + e + " ?"; tot += num(q(".r-m"));
       if (q(".r-mat") || q(".r-name")) n++;
     });
     if (totId && $(totId)) $(totId).textContent = n + " plate(s) · approx. " + hm(tot);
@@ -436,6 +441,7 @@
       if (!q(".r-name") && !q(".r-mat") && !q(".r-x") && !q(".r-m") && !(rf0 && rf0.files[0])) return;
       if (!q(".r-mat") || q(".r-mat") === "__add__") throw new Error("Choose the material for plate " + (i + 1) + ".");
       if (!q(".r-th") || q(".r-th") === "__add__") throw new Error("Choose the thickness for plate " + (i + 1) + ".");
+      if (!(num(q(".r-m")) > 0)) { tr.querySelector(".r-m").focus(); throw new Error("Write the cutting time (minutes) for plate " + (i + 1) + (q(".r-name") ? " (" + q(".r-name") + ")" : "") + " – it is compulsory."); }
       var rf = tr.querySelector(".r-f"), ckr = tr.nextElementSibling, ck = ckr && ckr.classList.contains("ckrow") ? readChecks(ckr.querySelector(".chk-ed")) : [];
       if (ck == null) throw new Error("Plate " + (i + 1) + (q(".r-name") ? " (" + q(".r-name") + ")" : "") + ": write the check points, or tick “No check points”.");
       rows.push({ _checks: ck, part_name: q(".r-name"), material: q(".r-mat"), thickness: q(".r-th"), size_x: q(".r-x"), size_y: q(".r-y"), qty: q(".r-q") || 1, est_min: q(".r-m"), _file: rf && rf.files[0] || null });
@@ -466,6 +472,7 @@
     M.modalForm("<h2>Edit plate · " + esc(j.job_no) + '</h2><div class="wrapx"><table class="rows-t">' + ROWS_HEAD_NF + '<tbody id="ap-rows">' + rowHtml(Object.assign({}, j, { noFile: true }), 1) + "</tbody></table></div>", "Save", function () {
       var tr = $("ap-rows").rows[0], q = function (c) { return tr.querySelector(c).value.trim(); }, ck = readChecks($("ap-rows").querySelector(".chk-ed"));
       if (ck == null) throw new Error("Write the check points, or tick “No check points”.");
+      if (!(num(q(".r-m")) > 0)) throw new Error("Write the cutting time (minutes) – it is compulsory.");
       return act(j, "edit", { part_name: q(".r-name"), material: q(".r-mat"), thickness: q(".r-th"), size_x: q(".r-x"), size_y: q(".r-y"), qty: q(".r-q"), est_min: q(".r-m") })
         .then(function () { return rpc("cnc_job_checks", { p_items: [{ id: j.id, checks: ck }] }); }).then(done("Saved."));
     }, { wide: true });
@@ -562,7 +569,7 @@
     return loadAll().then(function () {
       if (!canUpload()) { el.innerHTML = '<div class="card">Only designers, the programmer and the admin can upload files.</div>'; return; }
       el.innerHTML = '<div class="card upl"><h2 style="margin-top:0">⬆ Upload cutting file</h2>' +
-        '<p class="hint">Upload the DXF / DWG as it is (all sub-plates with their colours inside). Then write the plates in it: 1, 2, 3 … with material, thickness, approx. size and time. Size + qty give the time automatically if you leave it empty.</p>' +
+        '<p class="hint">Upload the DXF / DWG as it is (all sub-plates with their colours inside). Then write the plates in it: 1, 2, 3 … with material, thickness, approx. size and time. Write the cutting time of every plate (minutes) – it is compulsory; a suggestion from size + qty shows in the box.</p>' +
         '<div class="step"><span class="sn">1</span><div class="fgrid"><div class="pjcell"><label for="up-ps">Project code <span class="req">*</span></label>' + projPickHtml("up") + "</div>" +
         '<div><label for="up-d">Designer <span class="req">*</span></label><select id="up-d">' + designerOpts(A.me.name) + '</select></div><div><label for="up-n">Need by</label><input id="up-n" type="date"><div class="why" id="up-nh"></div></div><div><label for="up-pr">Priority</label><select id="up-pr">' + selOpts(PRIO, "Normal") + "</select></div></div></div>" +
         '<div class="step"><span class="sn">2</span><div style="flex:1"><label>File for these plates <span class="req">*</span> <span class="why">(one DXF / DWG with all plates – or choose a file on each plate below)</span></label><label class="dropzone" id="up-dz" for="up-f"><input type="file" id="up-f" class="hide"><span id="up-fl">Click to choose the DXF / DWG file – or drop it here</span></label></div></div>' +
@@ -628,9 +635,11 @@
       el.innerHTML = '<div class="qhead"><div><h2 style="margin:0">Cutting queue</h2><div class="hint">' + q.length + " file(s) · " + plates + " plate(s) · approx. " + hm(time) +  (function () { var pp = q.filter(function (x) { return !x.u.programmed_at; }).length; return pp ? ' · <span class="late">' + pp + " program(s) pending</span>" : " · all programs done ✔"; })() +
         "</div><div class=\"hint\">Cut from the top. Red = still to do, green = done. Click Programming / Cutting when it is done." + (canOrder() ? " Drag a strip (⠿) or use ▲ ▼ to change the order." : "") + "</div></div>" +
         (canUpload() ? '<button class="btn pri bigbtn" id="q-up">⬆ Upload File</button>' : "") + "</div>" +
-        '<div id="q-list" class="qlist">' + (q.length ? q.map(function (x, n) { return stripHtml(x.u, x.i, n + 1, n, q.length); }).join("") : '<div class="card nodata">Nothing to cut. ' + (canUpload() ? "Upload a file to add it here." : "") + "</div>") + "</div>" +
+        (canOrder() && q.length > 1 ? '<div class="qarr"><b>⇅ Arrange the queue:</b> <button class="btn sm" data-arr="short">⚡ Shortest first</button><button class="btn sm" data-arr="need">📅 Earliest need-by first</button><button class="btn sm" data-arr="urg">🔥 Urgent first, then need-by</button><button class="btn sm" data-arr="late">⚠ Late first</button><span class="why">You see the new order before it is saved.</span></div>' : "") +
+        '<div id="q-list" class="qlist">' + (q.length ? (function () { var cum = 0; return q.map(function (x, n) { var h = stripHtml(x.u, x.i, n + 1, n, q.length, cum); cum += x.i.time; return h; }).join(""); })() : '<div class="card nodata">Nothing to cut. ' + (canUpload() ? "Upload a file to add it here." : "") + "</div>") + "</div>" +
         (doneList.length ? '<h3 style="margin:22px 0 6px">Recently cut</h3><div class="qlist done">' + doneList.map(function (x) { return stripHtml(x.u, x.i, "✔", -1, 0); }).join("") + "</div>" : "");
       if ($("q-up")) $("q-up").onclick = function () { A.go("upload"); };
+      el.querySelectorAll("[data-arr]").forEach(function (bt) { bt.onclick = function (e) { e.stopPropagation(); arrangeModal(bt.dataset.arr, q); }; });
       var list = $("q-list");
       el.onclick = function (e) {
         var b = e.target.closest("button[data-q]"); if (b && !b.dataset.q) return;
@@ -656,8 +665,11 @@
       if (canOrder()) dragSort(list);
     });
   }
-  function stripHtml(u, i, no, idx, n) {
+  // date when a strip is cut if the machine works shift hours per day, Mon–Sat, from today
+  function etaDay(minFromNow) { var h = num(S().shift_hours) || 8; return workday(today(), Math.floor(num(minFromNow) / (h * 60))); }
+  function stripHtml(u, i, no, idx, n, cum) {
     var pr = u.priority || "Normal", c = i.cutting, isDone = i.status === "Done";
+    var eta = !isDone && cum != null ? etaDay(cum + i.time) : null, willLate = !!(eta && u.need_by && eta > u.need_by);
     var shs = Object.keys(i.sheets).map(function (k) { return "<span>" + esc(k) + (i.sheets[k] > 1 ? " ×" + i.sheets[k] : "") + "</span>"; }).join("");
     var ops = "";
     if (canUpload() && i.jobs.some(function (j) { return j.status === "Done"; })) ops = '<button class="btn" data-q="again" title="Reason + which plate + new file">🛠 Rework</button>';
@@ -670,9 +682,11 @@
     return '<div class="strip st-' + (i.late ? "Late" : i.status) + " pr-" + pr + '" data-id="' + esc(u.id) + '"' + (canOrder() && !isDone ? ' draggable="true"' : "") + ">" +
       '<div class="sl">' + (canOrder() && !isDone ? '<span class="grip" title="Drag to move">⠿</span>' : "") + '<span class="sno">' + no + "</span></div>" +
       '<div class="sm1"><div class="sp">' + esc(u.project_code) + (u.project_title ? ' <span class="stt">' + esc(u.project_title) + "</span>" : "") + "</div>" +
-        '<div class="ss"><b>' + (isDone ? i.jobs.length : i.open.length) + " plate" + ((isDone ? i.jobs.length : i.open.length) === 1 ? "" : "s") + "</b>" + (shs ? ' <span class="chips">' + shs + "</span>" : "") + (i.time ? ' <span class="why">~' + hm(i.time) + "</span>" : "") + "</div>" +
+        '<div class="ss"><b>' + (isDone ? i.jobs.length : i.open.length) + " plate" + ((isDone ? i.jobs.length : i.open.length) === 1 ? "" : "s") + "</b>" + (shs ? ' <span class="chips">' + shs + "</span>" : "") + "</div>" +
         '<div class="why">' + (dlJob ? "📄 " + esc(byId(dlJob).design_file || "") + ' <span class="rwtag">new file</span>' : u.file_name ? "📄 " + esc(u.file_name) + (u.version > 1 ? " (v" + esc(u.version) + ")" : "") : i.jobs.some(function (j) { return j.design_path; }) ? "📄 file per plate" : '<span class="late">no file</span>') + (u.notes ? " · " + esc(u.notes) : "") +
           (function () { var js2 = isDone ? i.jobs : i.open, n2 = js2.reduce(function (a, j) { return a + jobChecks(j).length; }, 0); return n2 ? ' · <span class="chkn">☑ ' + n2 + " check point" + (n2 === 1 ? "" : "s") + "</span>" : ""; })() + "</div>" + rwHtml + "</div>" +
+      '<div class="sf stime' + (willLate ? " wl" : "") + '"><div class="lb">Cutting time</div><div class="hv">' + (isDone ? hm(i.jobs.reduce(function (a, j) { return a + (num(j.actual_min) || mins(j)); }, 0)) : hm(i.time)) + "</div>" +
+        (eta ? '<div class="why">' + (cum ? "starts after " + hm(cum) : "next to cut") + '</div><div class="eta">≈ cut by ' + esc(M.fmtDate(eta)) + (willLate ? ' <b class="late">⚠ late</b>' : "") + "</div>" : "") + "</div>" +
       '<div class="sf"><div class="lb">Designer</div><div>' + esc(u.uploaded_by || "-") + "</div></div>" +
       '<div class="sf"><div class="lb">Need by</div><div class="' + (i.late ? "late" : "") + '">' + (u.need_by ? esc(M.fmtDate(u.need_by)) + (i.late ? " ⚠" : "") : "-") +
         (canNeed(u) && !isDone ? ' <button class="btn xs needbtn" data-q="need" title="Change the need-by date">✎</button>' : "") + "</div></div>" +
@@ -702,6 +716,26 @@
     if (i.status === "Done") return '<div class="lb">Program</div><div class="why">not marked</div>';
     var h = (Date.now() - Date.parse(u.created_at)) / 3600000;
     return '<div class="lb">Program</div><div class="pg-wait' + (h > 4 ? " late" : "") + '">⏳ Pending</div><div class="why">waiting ' + ago(u.created_at) + "</div>";
+  }
+  // ⇅ suggested order: preview with start / cut-by / late, then save
+  function arrangeModal(kind, q) {
+    var PR = { Urgent: 0, High: 1, Normal: 2 }, nb = function (x) { return x.u.need_by || "9999-12-31"; };
+    var cut = q.filter(function (x) { return x.i.status === "Cutting"; }), rest = q.filter(function (x) { return x.i.status !== "Cutting"; });
+    var late0 = function (x) { var c = 0; for (var k = 0; k < q.indexOf(x); k++) c += q[k].i.time; return x.u.need_by && etaDay(c + x.i.time) > x.u.need_by ? 0 : 1; };
+    var cmp = { short: function (a, b) { return a.i.time - b.i.time || nb(a).localeCompare(nb(b)); },
+      need: function (a, b) { return nb(a).localeCompare(nb(b)) || a.i.time - b.i.time; },
+      urg: function (a, b) { return (PR[a.u.priority] || 2) - (PR[b.u.priority] || 2) || nb(a).localeCompare(nb(b)) || a.i.time - b.i.time; },
+      late: function (a, b) { return late0(a) - late0(b) || nb(a).localeCompare(nb(b)) || a.i.time - b.i.time; } }[kind];
+    var title = { short: "⚡ Shortest first", need: "📅 Earliest need-by first", urg: "🔥 Urgent first, then need-by", late: "⚠ Late first" }[kind];
+    var nw = cut.concat(rest.slice().sort(cmp)), row = function (list) {
+      var c = 0, lateN = 0;
+      var h = list.map(function (x, n) { var e = etaDay(c + x.i.time), l = x.u.need_by && e > x.u.need_by; if (l) lateN++; var r = "<tr" + (l ? ' class="rl"' : "") + "><td>" + (n + 1) + "</td><td><b>" + esc(x.u.project_code) + '</b> <span class="why">' + esc(x.u.upload_no) + "</span></td><td><b>" + hm(x.i.time) + "</b></td><td>" + (x.u.priority !== "Normal" ? esc(x.u.priority) : "") + "</td><td>" + (x.u.need_by ? esc(M.fmtDate(x.u.need_by)) : "-") + "</td><td>" + esc(M.fmtDate(e)) + (l ? " ⚠" : "") + "</td></tr>"; c += x.i.time; return r; }).join("");
+      return { h: h, late: lateN };
+    };
+    var a = row(q), b = row(nw), head = "<thead><tr><th>#</th><th>File</th><th>Time</th><th>Priority</th><th>Need by</th><th>≈ Cut by</th></tr></thead>";
+    M.modalForm("<h2>⇅ " + title + '</h2><p class="hint">Files that are cutting now stay on top. Cut by = with ' + (num(S().shift_hours) || 8) + " h per day, Mon–Sat.</p>" +
+      '<div class="arrg"><div><h3>Now <span class="why">' + a.late + " late</span></h3><table class='tbl'>" + head + "<tbody>" + a.h + '</tbody></table></div><div><h3>New order <span class="why">' + b.late + " late</span></h3><table class='tbl'>" + head + "<tbody>" + b.h + "</tbody></table></div></div>",
+      "✔ Apply this order", function () { return rpc("cnc_queue_order", { p_ids: nw.map(function (x) { return x.u.id; }) }).then(done("Queue arranged: " + title + ".")); }, { wide: true });
   }
   function progDoneModal(u, i) {
     M.modalForm("<h2>✔ Programming done? · " + esc(u.project_code) + '</h2><p class="hint">' + esc(u.upload_no) + (u.file_name ? " · " + esc(u.file_name) : "") + "</p>" +
