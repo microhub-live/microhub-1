@@ -669,7 +669,7 @@
   // revised quotation for the same inquiry: everything copied, new number, Draft
   function copyQuote(l, q) {
     var o = {};
-    ["lead_id", "model", "fixture_type", "cavities", "pcb_length", "pcb_width", "pcb_thickness", "max_comp_height", "test_points", "tp_top", "tp_bottom", "tp_side", "tp_na", "wiring", "high_amp", "high_amp_pins",
+    ["lead_id", "model", "fixture_type", "cavities", "pcb_length", "pcb_width", "pcb_thickness", "max_comp_height", "uuts", "test_points", "tp_top", "tp_bottom", "tp_side", "tp_na", "wiring", "high_amp", "high_amp_pins",
       "mech_lines", "elec_lines", "mech_addons", "elec_addons", "notes", "lines", "currency", "line_mode", "single_title", "single_hsn", "single_unit", "single_qty", "single_rate", "payment_terms", "tc", "tc_close", "delivery_weeks", "transport_mode", "transport_incl", "discount_type", "discount_value", "discount_show"].forEach(function (k) { if (q[k] !== undefined) o[k] = q[k]; });
     o.copied_from = q.quote_no;
     M.sb.from("crm_quotations").insert(o).select("id").single().then(function (r) {
@@ -741,6 +741,9 @@
     // older lines kept a short description only: it becomes the product name
     var lines = (q.lines || []).map(function (x) { var o = Object.assign({}, x); if (o.title == null) { o.title = o.description || ""; o.description = o.code ? codeInfo(o.code).desc : ""; } if (!o.unit) o.unit = "NOS"; return o; });
     var pins = (q.high_amp_pins || []).map(function (x) { return Object.assign({}, x); });
+    // UUTs: one or more boards / products in the same fixture
+    var uuts = uutsOf(q).map(function (u) { return Object.assign({}, u); });
+    if (!uuts.length) uuts.push({ name: "", length: "", width: "", thickness: "" });
     var EMPTY = function () { return { code: "", title: "", description: "", hsn: "", unit: "NOS", qty: 1, cost: "" }; };
     if (!lines.length) lines.push(EMPTY());
     var cust = custById(l.customer_id);
@@ -757,12 +760,13 @@
       '<div class="qmode"><span>Quotation lines:</span><label><input type="radio" name="q-mode" value="multi"' + (mode === "multi" ? " checked" : "") + '> <b>Multi-line</b> – every code has its own qty and rate</label>' +
         '<label><input type="radio" name="q-mode" value="single"' + (mode === "single" ? " checked" : "") + '> <b>Single-line</b> – one qty × one unit cost for the whole quotation</label></div>' +
       '<div class="qcur"><label for="q-currency">Quotation currency</label><select id="q-currency"><option value="INR">INR – Indian rupees (₹)</option><option value="USD">USD – US dollars ($)</option></select><span class="hint">All costs and totals are in this currency.</span></div>' +
-      '<h3>1. Fixture</h3><div class="fgrid">' + sel("fixture_type", "Fixture type") + sel("model", "Model number") + sel("cavities", "Cavities") + "</div>" +
+      '<h3>1. UUT details <span class="hint">(Unit Under Test – PCB, product or box; add a UUT when two or more boards go in the same fixture)</span></h3><div id="q-uuts"></div>' +
+        (ro ? "" : '<button type="button" class="btn sm" id="q-uut-add">＋ Add UUT</button>') +
+        '<div class="hint" style="margin-top:6px">You can write words too (e.g. "180 approx", "As per sample"). "mm" is added in the quotation only when the value is a plain number.</div>' +
+      '<h3>2. Fixture</h3><div class="fgrid">' + sel("fixture_type", "Fixture type") + sel("model", "Model number") + sel("cavities", "Cavities") + "</div>" +
         '<div class="mguide" id="q-mg"></div>' +
-      '<h3>2. UUT details <span class="hint">(Unit Under Test – PCB, product or box)</span></h3><div class="fgrid">' + txt("pcb_length", "UUT length", q.pcb_length, "mm", "e.g. 180") + txt("pcb_width", "UUT width", q.pcb_width, "mm", "e.g. 120") + txt("pcb_thickness", "UUT thickness", q.pcb_thickness, "mm", "e.g. 1.6 or 1.6 to 2.0") +
-        txt("max_comp_height", "Max. component height", q.max_comp_height, "mm", "e.g. 25") + txt("test_points", "Total test points", q.test_points, "", "e.g. 56") + "</div>" +
-        '<div class="hint" style="margin-top:-4px">You can write words too (e.g. "180 approx", "As per sample"). "mm" is added in the quotation only when the value is a plain number.</div>' +
-      '<h3>3. Test point location</h3><div class="tpbox">' + tp("top", "Top") + "<br>" + tp("bottom", "Bottom") + "<br>" + tp("side", "Side access") + "<br>" +
+      '<h3>3. Test point details</h3><div class="fgrid" style="max-width:300px">' + txt("test_points", "Total test points", q.test_points, "", "e.g. 56") + "</div>" +
+        '<div class="tpbox">' + tp("top", "Top") + "<br>" + tp("bottom", "Bottom") + "<br>" + tp("side", "Side access") + "<br>" +
         '<label class="chk"><input type="checkbox" id="q-tp-na"' + (q.tp_na ? " checked" : "") + '> <b>NA</b> – not applicable (no test points, e.g. the UUT is a product / box)</label></div>' +
       '<h3>4. Wiring</h3><div class="fgrid"><div><label for="q-wiring">Wiring <span class="req">*</span></label><select id="q-wiring"></select><div class="hint" id="q-wire-hint"></div></div></div>' +
       '<h3>5. High ampere pogo pins</h3><div class="fgrid"><div><label for="q-high_amp">High ampere pins?</label><select id="q-high_amp"><option value="no">No</option><option value="yes">Yes</option></select></div></div>' +
@@ -806,10 +810,27 @@
       if (![].some.call(m.options, function (o) { return o.value === name; })) { var o = document.createElement("option"); o.value = o.textContent = name; m.insertBefore(o, m.options[1] || null); }
       m.value = name;
     };
+    var drawUuts = function () {
+      var many = uuts.length > 1;
+      $("q-uuts").innerHTML = uuts.map(function (u, i) {
+        var f = function (k, label, unit, ph, w) { return '<div' + (w ? ' class="' + w + '"' : "") + '><label>' + esc(label) + (unit ? ' <span class="hint">(' + unit + ")</span>" : "") + (k === "name" || k === "length" || k === "width" ? ' <span class="req">*</span>' : "") + '</label><input type="text" data-u="' + i + '" data-k="' + k + '" value="' + esc(u[k] == null ? "" : u[k]) + '" placeholder="' + esc(ph) + '"></div>'; };
+        return '<div class="quut">' + (many ? '<div class="quut-h"><b>UUT ' + (i + 1) + "</b>" + (ro || i === 0 ? "" : '<button type="button" class="btn xs" data-urm="' + i + '" title="Remove this UUT">✕</button>') + "</div>" : "") +
+          '<div class="fgrid">' + f("name", "UUT name", "", "e.g. Main control PCB") + f("length", "UUT length", "mm", "e.g. 180") + f("width", "UUT width", "mm", "e.g. 120") + f("thickness", "UUT thickness", "mm", "e.g. 1.6 or 1.6 to 2.0") + "</div></div>";
+      }).join("");
+      if (ro) $("q-uuts").querySelectorAll("input").forEach(function (x) { x.disabled = true; });
+    };
+    drawUuts();
+    $("q-uuts").addEventListener("input", function (e) { var x = e.target.closest("[data-u]"); if (!x) return; uuts[+x.dataset.u][x.dataset.k] = x.value; if (x.dataset.k !== "name") pickModel(); });
+    $("q-uuts").addEventListener("click", function (e) { var b = e.target.closest("[data-urm]"); if (!b) return; uuts.splice(+b.dataset.urm, 1); drawUuts(); pickModel(); });
+    if ($("q-uut-add")) $("q-uut-add").onclick = function () { uuts.push({ name: "", length: "", width: "", thickness: "" }); drawUuts(); var ins = $("q-uuts").querySelectorAll('[data-k="name"]'); ins[ins.length - 1].focus(); };
+    var cleanUuts = function () { return uuts.map(function (u) { var t = function (k) { var x = String(u[k] == null ? "" : u[k]).trim(); return x === "" ? null : x; }; return { name: t("name") || "", length: t("length"), width: t("width"), thickness: t("thickness") }; })
+      .filter(function (u, i) { return i === 0 || u.name || u.length || u.width || u.thickness; }); };
     var pickModel = function () {
       if (ro) return;
-      var t = $("q-fixture_type").value, n = function (id) { return leadNum($("q-" + id).value) || 0; };
-      var r = suggestModel(t, n("pcb_length"), n("pcb_width"), n("max_comp_height"));
+      // the model guide uses the biggest UUT (length x width)
+      var big = uuts.map(function (u) { return { L: leadNum(u.length) || 0, W: leadNum(u.width) || 0 }; }).sort(function (a, b) { return b.L * b.W - a.L * a.W; })[0] || { L: 0, W: 0 };
+      var t = $("q-fixture_type").value;
+      var r = suggestModel(t, big.L, big.W, 0);
       var box = $("q-mg");
       if (!r) { box.innerHTML = t && t !== ADD ? "" : '<span class="hint">Choose the fixture type – Toggle and PSM models are picked automatically from the UUT size.</span>'; return; }
       if (r.need || r.none) { box.innerHTML = '<span class="' + (r.none ? "mg-warn" : "hint") + '">' + esc(r.need || r.none) + '</span> <a href="#" id="q-gd">Model guide</a>'; }
@@ -821,7 +842,6 @@
       }
       if ($("q-gd")) $("q-gd").onclick = function (e) { e.preventDefault(); var snap = readLoose(); guideModal(function () { quoteForm(l, Object.assign({}, q, snap)); }); };
     };
-    ["pcb_length", "pcb_width", "max_comp_height"].forEach(function (k) { $("q-" + k).addEventListener("input", pickModel); });
     $("q-fixture_type").addEventListener("change", pickModel);
     $("q-model").addEventListener("change", pickModel);
     if (q.model) autoModel = null;
@@ -1023,7 +1043,7 @@
       var v = function (id) { var x = $("q-" + id).value; return x === "" ? null : +x; };
       var tv = function (id) { var x = $("q-" + id).value.trim(); return x === "" ? null : x; };
       return { model: $("q-model").value !== ADD ? $("q-model").value : q.model, fixture_type: $("q-fixture_type").value, cavities: $("q-cavities").value,
-        pcb_length: tv("pcb_length"), pcb_width: tv("pcb_width"), pcb_thickness: tv("pcb_thickness"), max_comp_height: tv("max_comp_height"), test_points: tv("test_points"),
+        uuts: cleanUuts(), test_points: tv("test_points"),
         wiring: $("q-wiring").value, currency: cur, mech_lines: mech, elec_lines: elec, mech_addons: "", elec_addons: "", notes: $("q-notes").value, lines: lines, high_amp: $("q-high_amp").value === "yes", high_amp_pins: pins,
         line_mode: mode, single_title: single.title, single_hsn: single.hsn, single_unit: single.unit, single_qty: single.qty, single_rate: single.rate, payment_terms: $("q-terms").value,
         discount_type: $("q-dtype").value, discount_value: M.num($("q-dval").value), discount_show: $("q-dshow").checked,
@@ -1037,7 +1057,7 @@
       var v = function (id) { var x = $("q-" + id).value; return x === "" ? null : +x; };
       var tv = function (id) { var x = $("q-" + id).value.trim(); return x === "" ? null : x; };
       var o = { lead_id: l.id, model: $("q-model").value, fixture_type: $("q-fixture_type").value, cavities: $("q-cavities").value,
-        pcb_length: tv("pcb_length"), pcb_width: tv("pcb_width"), pcb_thickness: tv("pcb_thickness"), max_comp_height: tv("max_comp_height"), test_points: tv("test_points"),
+        uuts: cleanUuts(), test_points: tv("test_points"),
         tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null, tp_na: $("q-tp-na").checked,
         wiring: $("q-wiring").value, high_amp: $("q-high_amp").value === "yes",
         high_amp_pins: $("q-high_amp").value === "yes" ? pins.filter(function (p) { return p.amps || p.qty || p.type; }).map(function (p) { return { amps: M.num(p.amps), qty: M.num(p.qty), type: p.type || "" }; }) : [],
@@ -1056,7 +1076,13 @@
       if (o.discount_type === "pct" && o.discount_value > 100) throw new Error("Discount cannot be more than 100%.");
       if (o.discount_type === "amt" && o.discount_value > (mode === "single" ? singleTotal() : total())) throw new Error("Discount cannot be more than the quotation amount.");
       if (!o.fixture_type || o.fixture_type === ADD) throw new Error("Choose the fixture type.");
-      if (!o.pcb_length || !o.pcb_width) throw new Error("Enter the UUT length and width.");
+      o.uuts.forEach(function (u, i) {
+        var w = o.uuts.length > 1 ? "UUT " + (i + 1) : "the UUT";
+        if (!u.name) throw new Error("Enter the name of " + w + ".");
+        if (!u.length || !u.width) throw new Error("Enter the length and width of " + w + ".");
+      });
+      // UUT 1 also in the old single fields (lists, the agent, older screens); max. component height is no longer asked
+      o.pcb_length = o.uuts[0].length; o.pcb_width = o.uuts[0].width; o.pcb_thickness = o.uuts[0].thickness; o.max_comp_height = null;
       ["model", "cavities"].forEach(function (k) { if (!o[k] || o[k] === ADD) throw new Error("Choose the " + { model: "model number", cavities: "cavities" }[k] + "."); });
       if (!o.tp_na && o.tp_top == null && o.tp_bottom == null && o.tp_side == null) throw new Error("Tick where the test points are (top / bottom / side) or NA.");
       if (!o.wiring || o.wiring === ADD) throw new Error("Choose the wiring.");
@@ -1126,14 +1152,27 @@
   function leadNum(v) { var m = String(v == null ? "" : v).match(/-?\d+(\.\d+)?/); return m ? +m[0] : null; }
   // discount: percent or direct value off the codes total
   function discAmt(sub, type, val) { sub = M.num(sub); val = M.num(val); if (!(val > 0)) return 0; return M.r2(type === "amt" ? Math.min(val, sub) : sub * Math.min(val, 100) / 100); }
+  // UUTs of a quotation; older quotations kept one UUT in pcb_length / pcb_width / pcb_thickness
+  function uutsOf(q) {
+    if (Array.isArray(q.uuts) && q.uuts.length) return q.uuts;
+    return q.pcb_length != null || q.pcb_width != null ? [{ name: "", length: q.pcb_length, width: q.pcb_width, thickness: q.pcb_thickness }] : [];
+  }
+  // "180 x 120 x 1.6 mm" for plain numbers, words printed as written
+  function uutSize(u) {
+    var has = function (v) { return v != null && String(v).trim() !== ""; };
+    var p = [u.length, u.width].concat(has(u.thickness) ? [u.thickness] : []).filter(has);
+    if (!p.length) return null;
+    return p.every(isNum) ? p.map(function (x) { return String(x).trim(); }).join(" x ") + " mm" : p.map(mm).join(" x ");
+  }
   function fixtureBullets(q) {
     var loc = [["Top", q.tp_top], ["Bottom", q.tp_bottom], ["Side", q.tp_side]].filter(function (x) { return x[1] != null; });
     var locTxt = loc.length === 1 ? loc[0][0] : loc.map(function (x) { return x[0] + (x[1] ? " (" + x[1] + ")" : ""); }).join(", ");
-    return [["Model number", q.model], ["Type", q.fixture_type], ["Cavities", q.cavities],
-      ["UUT size (L x W)", q.pcb_length && q.pcb_width ? (isNum(q.pcb_length) && isNum(q.pcb_width) ? q.pcb_length + " x " + q.pcb_width + " mm" : mm(q.pcb_length) + " x " + mm(q.pcb_width)) : null], ["UUT thickness", q.pcb_thickness != null && q.pcb_thickness !== "" ? mm(q.pcb_thickness) : null],
+    var us = uutsOf(q), many = us.length > 1;
+    var uRows = us.map(function (u, i) { return [many ? "UUT " + (i + 1) + (u.name ? " – " + u.name : "") : "UUT size (L x W x T)", uutSize(u)]; });
+    return [["UUT name", us.map(function (u) { return u.name; }).filter(Boolean).join(", ") || null], ["Cavities", q.cavities]].concat(uRows).concat([
+      ["Model number", q.model], ["Type", q.fixture_type],
       ["Total test points", q.test_points != null ? q.test_points : null], ["Test point location", q.tp_na ? "NA" : locTxt || null], ["Wiring", q.wiring || null],
-      ["High ampere pogo pins", q.high_amp ? "Yes – " + (q.high_amp_pins || []).map(function (p) { return p.qty + " pins x " + p.amps + " A" + (p.type ? " (" + p.type + ")" : ""); }).join("; ") : "No"],
-      ["Max. component height", q.max_comp_height != null && q.max_comp_height !== "" ? mm(q.max_comp_height) : "NA"]]
+      ["High ampere pogo pins", q.high_amp ? "Yes – " + (q.high_amp_pins || []).map(function (p) { return p.qty + " pins x " + p.amps + " A" + (p.type ? " (" + p.type + ")" : ""); }).join("; ") : "No"]])
       .filter(function (x) { return x[1] != null && x[1] !== ""; }).map(function (x) { return x[0] + " : " + x[1]; });
   }
   function descPoints(t) {
@@ -1713,6 +1752,12 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R10.3", date: "2026-12-28", items: [
+      "Quotation starts with UUT details: UUT name, length, width, thickness – ＋ Add UUT for two or more boards in the same fixture",
+      "Then 2. Fixture (type, model, cavities) and 3. Test point details (total test points, top / bottom / side / NA)",
+      "Max. component height removed from the quotation",
+      "Printed quotation: UUT name, cavities, then each UUT's size, then model, type, test points",
+      "Model guide uses the biggest UUT"] },
     { v: "R10.2", date: "2026-12-25", items: [
       "Contact number and email are optional in a new lead (checked only when filled)",
       "Customer Master filled from the client list (Excel): 260 customers added with their own prefix, GST, PAN, address, state / city"] },
