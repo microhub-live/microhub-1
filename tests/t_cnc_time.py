@@ -24,6 +24,8 @@ with sync_playwright() as p:
     st=pg.locator("#q-list .strip")
     check("strip 1 shows big cutting time 50 min, next to cut", "50 min" in st.nth(0).locator(".stime .hv").inner_text() and "next to cut" in st.nth(0).inner_text())
     check("strip 2 starts after 50 min", "starts after 50 min" in st.nth(1).inner_text())
+    up0=st.nth(0).locator(".upat")
+    check("designer name + upload date/time under it", up0.count()==1 and "📤" in up0.inner_text() and "Parth" in st.nth(0).locator(".sf:has(.upat)").inner_text(), st.nth(0).locator(".sf:has(.upat)").inner_text() if up0.count() else "")
     check("strip 3: 9 h total, starts after 1.2 h, ⚠ late vs need-by tomorrow", st.nth(2).locator(".stime .hv").inner_text()=="9 h" and "starts after 1.2 h" in st.nth(2).inner_text() and "late" in st.nth(2).locator(".stime").inner_text().lower(), st.nth(2).locator(".stime").inner_text())
     st.nth(2).locator(".sm1").click(); pg.wait_for_timeout(200)
     check("click strip → time of each plate", "5 h" in st.nth(2).locator(".plates").inner_text() and "4 h" in st.nth(2).locator(".plates").inner_text())

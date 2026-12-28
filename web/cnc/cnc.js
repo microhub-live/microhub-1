@@ -7,6 +7,8 @@
   var C = { sheets: [], jobs: [], uploads: [], machines: [], lists: [], std: [], settings: {}, projects: [], events: [], old: [] };
   // revision file of the CNC Cutting Queue – the version that went live on 24 Dec 2026 is R1.0; every later change gets a new revision here
   var CHANGELOG = [
+    { v: "R1.17", date: "2026-12-28", items: [
+      "Cutting Queue: under the designer name, small – the date and time the file was uploaded and saved in the queue (📤)"] },
     { v: "R1.16", date: "2026-12-26", items: [
       "Project codes come only from the master (Project Management) – choose them from the list; new project codes are added by management in Project Management, not in CNC",
       "＋ Cutting code: for extra-ordinary cutting that needs no project code – CUT-0001 … is given automatically (name + date only)"] },
@@ -696,7 +698,8 @@
           (function () { var js2 = isDone ? i.jobs : i.open, n2 = js2.reduce(function (a, j) { return a + jobChecks(j).length; }, 0); return n2 ? ' · <span class="chkn">☑ ' + n2 + " check point" + (n2 === 1 ? "" : "s") + "</span>" : ""; })() + "</div>" + rwHtml + "</div>" +
       '<div class="sf stime' + (willLate ? " wl" : "") + '"><div class="lb">Cutting time</div><div class="hv">' + (isDone ? hm(i.jobs.reduce(function (a, j) { return a + (num(j.actual_min) || mins(j)); }, 0)) : hm(i.time)) + "</div>" +
         (eta ? '<div class="why">' + (cum ? "starts after " + hm(cum) : "next to cut") + '</div><div class="eta">≈ cut by ' + esc(M.fmtDate(eta)) + (willLate ? ' <b class="late">⚠ late</b>' : "") + "</div>" : "") + "</div>" +
-      '<div class="sf"><div class="lb">Designer</div><div>' + esc(u.uploaded_by || "-") + "</div></div>" +
+      '<div class="sf"><div class="lb">Designer</div><div>' + esc(u.uploaded_by || "-") + "</div>" +
+        (u.created_at ? '<div class="upat" title="Uploaded and saved in the queue">📤 ' + esc(M.fmtDateTime(u.created_at)) + "</div>" : "") + "</div>" +
       '<div class="sf"><div class="lb">Need by</div><div class="' + (i.late ? "late" : "") + '">' + (u.need_by ? esc(M.fmtDate(u.need_by)) + (i.late ? " ⚠" : "") : "-") +
         (canNeed(u) && !isDone ? ' <button class="btn xs needbtn" data-q="need" title="Change the need-by date">✎</button>' : "") + "</div></div>" +
       '<div class="sf"><div class="lb">Priority</div>' + (canOrder() && !isDone ? '<select data-prio class="prio-' + pr + '">' + PRIO.map(function (p) { return "<option" + (p === pr ? " selected" : "") + ">" + p + "</option>"; }).join("") + "</select>" : '<div class="prio-' + pr + '">' + esc(pr) + "</div>") + "</div>" +
