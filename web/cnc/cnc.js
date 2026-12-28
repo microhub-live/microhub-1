@@ -560,7 +560,7 @@
       '<div class="err" id="np-err"></div><div class="foot"><button type="button" class="btn" id="np-x">Cancel</button><button type="button" class="btn pri" id="np-ok">＋ Add cutting code</button></div></div>';
     document.body.appendChild(box);
     var close = function () { box.remove(); };
-    $("np-x").onclick = close; box.onclick = function (e) { if (e.target === box) close(); };
+    $("np-x").onclick = close;
     $("np-t").focus();
     $("np-ok").onclick = function () {
       var b = this; $("np-err").textContent = ""; b.disabled = true;

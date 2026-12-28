@@ -467,8 +467,8 @@ function renderMods() {
 /* ---------- modal helpers ---------- */
 function openModal(html) { $("modalbox").innerHTML = html; $("modal").classList.remove("hide"); }
 function closeModal() { $("modal").classList.add("hide"); $("modalbox").innerHTML = ""; }
-$("modal").onclick = function (e) { if (e.target === $("modal")) closeModal(); };
-document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeModal(); });
+// a click outside a window never closes it; Esc only for windows without boxes to fill in
+document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("modalbox").querySelector("input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled])")) closeModal(); });
 function footer(label) {
   return '<div class="err" id="merr" role="alert"></div><div class="foot"><button class="btn" id="mcancel">Cancel</button><button class="btn pri" id="mok">' + label + "</button></div>";
 }

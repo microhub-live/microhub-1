@@ -133,6 +133,14 @@
     var box = $("mh-modalbox");
     box.className = "modal" + (opts && opts.wide ? " wide" : "");
     box.innerHTML = html;
+    // ✕ at the top: works like the window's own Back / Cancel / Close button (so a form can save a draft first)
+    var x = document.createElement("button"); x.type = "button"; x.className = "mh-x"; x.title = "Close"; x.textContent = "✕";
+    x.onclick = function () {
+      var sels = ["[data-back]", "#mh-cancel", "button[id$='-back']", "button[id$='-close']", "button[id$='-cancel']", "button[id$='-x']"], b = null;
+      for (var i = 0; i < sels.length && !b; i++) b = box.querySelector(sels[i]);
+      if (b) b.click(); else closeModal();
+    };
+    box.insertBefore(x, box.firstChild);
     $("mh-modal").classList.remove("hide");
     var f = box.querySelector("input:not([type=hidden]):not([disabled]), select, textarea");
     if (f && !(opts && opts.noFocus)) setTimeout(function () { try { f.focus(); } catch (e) {} }, 30);
@@ -736,8 +744,12 @@
         '<div class="r"><span class="who" id="mh-who"></span><button class="btn sm" id="mh-refresh">↻ Refresh</button><button class="btn sm" id="mh-out">Sign out</button></div></header>' +
         '<main class="app' + (cfg.wide ? " wide" : "") + '"><nav class="tabs" id="mh-tabs"></nav><div id="mh-sections"></div></main></div>' +
         '<div id="mh-modal" class="modal-bg hide"><div class="modal" id="mh-modalbox"></div></div><div id="toast"></div>';
-      $("mh-modal").onclick = function (e) { if (e.target === $("mh-modal")) closeModal(); };
-      document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("mh-modal").classList.contains("hide")) closeModal(); });
+      // a click outside a window never closes it (no lost work); Esc closes only windows without boxes to fill in
+      document.addEventListener("keydown", function (e) {
+        if (e.key !== "Escape" || $("mh-modal").classList.contains("hide")) return;
+        if ($("mh-modalbox").querySelector("input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled])")) return;
+        closeModal();
+      });
       $("mh-out").onclick = function () { try { localStorage.removeItem("mh_viewas"); } catch (e) {} sb.auth.signOut().then(function () { location.replace("/"); }); };
       $("mh-refresh").onclick = function () { App.show(App.cur, true); };
       sb.auth.onAuthStateChange(function (ev) { if (ev === "SIGNED_OUT") location.replace("/"); });

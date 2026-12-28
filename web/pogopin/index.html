@@ -1132,8 +1132,8 @@ function pinModal(p, pre, after) {
   // after a successful add, the list is reloaded by act(); run "after" once the data is back
   if (after) { var orig = after; after = function (o) { load(true).then(function () { orig(o); }); }; }
 }
-$("modal").onclick = function (e) { if (e.target === $("modal")) closeModal(); };
-document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !document.querySelector(".mhinv-bg")) closeModal(); });
+// a click outside a window never closes it (no lost work)
+document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !document.querySelector(".mhinv-bg") && !$("modalbox").querySelector("input:not([type=hidden]):not([disabled]), textarea:not([disabled]), select:not([disabled])")) closeModal(); });
 
 // issue
 $("is-go").onclick = function () {

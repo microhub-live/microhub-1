@@ -55,8 +55,9 @@
       '<div style="text-align:right;margin-top:14px"><button class="btn" data-x="1">Close</button></div></div>';
     document.body.appendChild(bg);
     var close = function () { bg.remove(); document.removeEventListener("keydown", key); };
-    var key = function (e) { if (e.key === "Escape") close(); };
-    bg.addEventListener("click", function (e) { if (e.target === bg || e.target.closest("[data-x]")) close(); });
+    var key = function (e) { if (e.key === "Escape" && !bg.querySelector("input:not([type=hidden]):not([disabled]), textarea, select")) close(); };
+    // only the Close button closes it – a click outside does not
+    bg.addEventListener("click", function (e) { if (e.target.closest("[data-x]")) close(); });
     document.addEventListener("keydown", key);
     return bg;
   }

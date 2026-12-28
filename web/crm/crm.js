@@ -733,6 +733,10 @@
       draw();
     });
   }
+  function hasAddons(q) {
+    var has = function (a) { return (a || []).some(function (x) { return String(x.description || "").trim() || M.num(x.cost); }); };
+    return has(q.mech_lines) || has(q.elec_lines) || !!String(q.mech_addons || "").trim() || !!String(q.elec_addons || "").trim();
+  }
   function quoteForm(l, q) {
     if (guide === null) { loadGuide().then(function () { quoteForm(l, q); }); return; }
     q = q || {};
@@ -755,7 +759,8 @@
     var tp = function (k, label) {
       var v = q["tp_" + k]; return '<label class="chk" style="margin-right:14px"><input type="checkbox" id="q-has-' + k + '"' + (v != null ? " checked" : "") + "> " + label + '</label><input type="number" min="0" id="q-tp-' + k + '" placeholder="no. of points" style="width:130px;' + (v != null ? "" : "display:none") + '" value="' + (v == null ? "" : v) + '">';
     };
-    M.openModal("<h2>" + (q.id ? "Quotation " + esc(q.quote_no) : "New quotation") + " · " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " · " + esc(l.contact_name || "") + " · " + esc(l.country || "") + " · engineer " + esc(l.handled_by || "-") + (q.status ? " · " + q.status : "") + "</div>" +
+    M.openModal((ro ? "" : '<button type="button" class="btn sm qtopback" id="q-back-top" title="Back to the quotation list – what you filled in is kept as a draft">← Back <span class="hint">(keeps a draft)</span></button>') +
+      "<h2>" + (q.id ? "Quotation " + esc(q.quote_no) : "New quotation") + " · " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " · " + esc(l.contact_name || "") + " · " + esc(l.country || "") + " · engineer " + esc(l.handled_by || "-") + (q.status ? " · " + q.status : "") + "</div>" +
       '<div class="qform">' +
       '<div class="qmode"><span>Quotation lines:</span><label><input type="radio" name="q-mode" value="multi"' + (mode === "multi" ? " checked" : "") + '> <b>Multi-line</b> – every code has its own qty and rate</label>' +
         '<label><input type="radio" name="q-mode" value="single"' + (mode === "single" ? " checked" : "") + '> <b>Single-line</b> – one qty × one unit cost for the whole quotation</label></div>' +
@@ -771,9 +776,11 @@
       '<h3>4. Wiring</h3><div class="fgrid"><div><label for="q-wiring">Wiring <span class="req">*</span></label><select id="q-wiring"></select><div class="hint" id="q-wire-hint"></div></div></div>' +
       '<h3>5. High ampere pogo pins</h3><div class="fgrid"><div><label for="q-high_amp">High ampere pins?</label><select id="q-high_amp"><option value="no">No</option><option value="yes">Yes</option></select></div></div>' +
         '<div id="q-pins"></div>' +
-      '<div class="qinternal"><b>Internal only:</b> mechanical and electrical add-ons are for our own costing – they are not printed on the quotation and not in the quotation total.</div>' +
-      '<h3>6. Mechanical add-ons <span class="hint">(internal)</span></h3><div id="q-mech"></div>' +
-      '<h3>7. Electrical add-ons <span class="hint">(internal)</span></h3><div id="q-elec"></div>' +
+      // optional, internal costing: closed unless it already has something, so the form goes straight on to the Microhub codes
+      '<details class="qaddon" id="q-addons"' + (hasAddons(q) ? " open" : "") + '><summary><span class="qa-t">6–7. Mechanical &amp; electrical add-ons</span> <span class="qa-tag">optional · internal costing</span>' +
+        '<span class="qa-h">Open only when needed – not printed on the quotation, not in its total</span></summary>' +
+        '<h3>6. Mechanical add-ons</h3><div id="q-mech"></div>' +
+        '<h3>7. Electrical add-ons</h3><div id="q-elec"></div></details>' +
       '<h3>8. Microhub codes' + '<span id="q-h8"></span></h3><div id="q-lines"></div>' +
       '<div id="q-single"></div>' +
       '<div class="qdisc"><div class="qdisc-h"><b>Discount</b> <span class="hint">(when the customer asks – percent or direct value)</span></div>' +
@@ -791,7 +798,7 @@
         (ro ? "" : '<span class="tcbtns"><button type="button" class="btn sm" id="tc-reset" title="Take the default set again">↺ Default set</button>' + (canEditPeople() ? '<button type="button" class="btn sm" id="tc-savedef" title="New quotations start with this set">Save as default set</button>' : "") + "</span>") +
         '</div><div id="tc-rows"></div>' + (ro ? "" : '<button type="button" class="btn sm" id="tc-add">＋ Add a term</button>') + '<div id="tc-close" class="tcclose"></div></div>' +
       '<div class="fgrid"><div class="full"><label for="q-notes">Notes for the quotation person</label><textarea id="q-notes" rows="2">' + esc(q.notes || "") + "</textarea></div></div>" +
-      '</div><div class="err" id="q-err"></div><div class="foot"><button class="btn" id="q-back">← Back</button>' + (q.id ? '<button class="btn" id="q-pdf">PDF</button>' : "") +
+      '</div><div class="err" id="q-err"></div><div class="foot"><button class="btn" id="q-back" data-back="1" title="Back to the quotation list – what you filled in is kept as a draft">← Back</button>' + (q.id ? '<button class="btn" id="q-pdf">PDF</button>' : "") +
       (ro ? "" : '<button class="btn" id="q-save">Save draft</button><button class="btn pri" id="q-sent">Save &amp; mark sent</button>') + "</div>", { wide: true });
     wireList("q-", "model", "model", q.model || null, null);
     wireList("q-", "fixture_type", "fixture_type", q.fixture_type || null, null);
@@ -840,7 +847,7 @@
         box.innerHTML = '✔ Suggested model <b>' + esc(g.model) + "</b> – UUT up to " + esc(g.max_d) + " x " + esc(g.max_e) + " mm" + (g.max_h != null && g.max_h !== "" ? ", component height up to " + esc(g.max_h) + " mm" : "") +
           (g.dims ? " · " + esc(g.dims) : "") + ($("q-model").value !== g.model ? ' <span class="mg-warn">(you chose ' + esc($("q-model").value) + ")</span>" : "") + ' · <a href="#" id="q-gd">Model guide</a>';
       }
-      if ($("q-gd")) $("q-gd").onclick = function (e) { e.preventDefault(); var snap = readLoose(); guideModal(function () { quoteForm(l, Object.assign({}, q, snap)); }); };
+      if ($("q-gd")) $("q-gd").onclick = function (e) { e.preventDefault(); var snap = readLoose(); guideModal(function () { quoteForm(l, Object.assign({}, q, snap, { __dirty: true })); }); };
     };
     $("q-fixture_type").addEventListener("change", pickModel);
     $("q-model").addEventListener("change", pickModel);
@@ -980,7 +987,7 @@
         }
         var d = e.target.closest("button[data-ldel]"); if (d) { lines.splice(+d.dataset.ldel, 1); if (!lines.length) lines.push(EMPTY()); drawLines(); drawSum(); }
         if (e.target.id === "q-line-add") { lines.push(EMPTY()); drawLines(); }
-        if (e.target.id === "q-codemaster") { var snap = readLoose(); codeMasterModal(function () { quoteForm(l, Object.assign({}, q, snap)); }, (lines.filter(function (x) { return x.code; })[0] || {}).code); }
+        if (e.target.id === "q-codemaster") { var snap = readLoose(); codeMasterModal(function () { quoteForm(l, Object.assign({}, q, snap, { __dirty: true })); }, (lines.filter(function (x) { return x.code; })[0] || {}).code); }
       };
     };
     var drawAll = function () { drawLines(); addonTable("q-mech", mech, "Mechanical"); addonTable("q-elec", elec, "Electrical"); drawSingle(); drawSum(); };
@@ -1051,7 +1058,38 @@
         tp_top: $("q-has-top").checked ? v("tp-top") || 0 : null, tp_bottom: $("q-has-bottom").checked ? v("tp-bottom") || 0 : null, tp_side: $("q-has-side").checked ? v("tp-side") || 0 : null, tp_na: $("q-tp-na").checked };
     };
     if (ro) document.querySelectorAll(".qform input, .qform select, .qform textarea").forEach(function (x) { x.disabled = true; });
-    $("q-back").onclick = function () { quoteList(l); };
+    // ← Back / ✕: whatever was filled in is kept as a draft first – nothing is lost by leaving the form
+    var dirty = !!q.__dirty, box = $("mh-modalbox");
+    var mark = function () { dirty = true; };
+    box.addEventListener("input", mark); box.addEventListener("change", mark);
+    box.addEventListener("click", function (e) { var b = e.target.closest(".qform button"); if (b && !b.closest("#q-addons summary")) mark(); });
+    var unload = function (e) { if (dirty && !ro) { e.preventDefault(); e.returnValue = ""; } };
+    window.addEventListener("beforeunload", unload);
+    var leave = function () { window.removeEventListener("beforeunload", unload); quoteList(l); };
+    var autoDraft = function () {
+      var o = readLoose(); o.lead_id = l.id;
+      ["model", "fixture_type", "cavities", "wiring"].forEach(function (k) { if (!o[k] || o[k] === ADD) o[k] = ""; });
+      if (o.transport_mode === ADD) o.transport_mode = null;
+      o.mech_lines = cleanAddons(mech); o.elec_lines = cleanAddons(elec);
+      o.lines = lines.filter(function (x) { return x.code || M.num(x.cost); }).map(function (x) { var c = Object.assign({}, x); if (c.code === ADD) c.code = ""; return c; });
+      o.tc = tcRead(); o.notes = String(o.notes || "");
+      if (o.uuts[0]) { o.pcb_length = o.uuts[0].length; o.pcb_width = o.uuts[0].width; o.pcb_thickness = o.uuts[0].thickness; }
+      var bad = o.discount_value < 0 || (o.discount_type === "pct" && o.discount_value > 100) || (o.discount_type === "amt" && o.discount_value > (mode === "single" ? singleTotal() : total()));
+      if (bad) o.discount_value = 0;
+      return q.id ? M.update("crm_quotations", q.id, o).then(function () { return q.quote_no; })
+        : M.sb.from("crm_quotations").insert(o).select("id, quote_no").single().then(function (r) { if (r.error) throw r.error; return r.data.quote_no; });
+    };
+    if ($("q-back-top")) $("q-back-top").onclick = function () { $("q-back").click(); };
+    $("q-back").onclick = function () {
+      if (ro || !dirty) return leave();
+      var b = this; b.disabled = true; $("q-err").textContent = "";
+      autoDraft().then(function (no) { M.toast((q.id && q.status && q.status !== "Draft" ? "Changes saved" : "Saved as draft") + (no ? " – " + no : "") + ". Open it again from the list to finish."); leave(); })
+        .catch(function (e) {
+          b.disabled = false;
+          $("q-err").innerHTML = "Could not keep it as a draft: " + esc(M.msg(e)) + ' <button class="btn sm" id="q-leave">Leave without saving</button>';
+          $("q-leave").onclick = leave;
+        });
+    };
     if ($("q-pdf")) $("q-pdf").onclick = function () { quotePdf(l, q); };
     var read = function () {
       var v = function (id) { var x = $("q-" + id).value; return x === "" ? null : +x; };
@@ -1107,7 +1145,7 @@
           .then(function (id) {
             if (!q.id && status) return M.update("crm_quotations", id, { status: status });
           })
-          .then(function () { M.toast(status === "Sent" ? "Quotation saved and marked sent." : "Quotation saved."); quoteList(l); })
+          .then(function () { M.toast(status === "Sent" ? "Quotation saved and marked sent." : "Quotation saved."); window.removeEventListener("beforeunload", unload); quoteList(l); })
           .catch(function (e) { $("q-err").textContent = M.msg(e); b.disabled = false; });
       };
     };
@@ -1751,6 +1789,11 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R10.4", date: "2026-12-28", items: [
+      "Quotation: mechanical & electrical add-ons in their own green box, closed – open only when needed; the form goes straight on to the Microhub codes",
+      "Quotation: a click outside no longer closes it; ← Back (top and bottom) or ✕ keeps what you filled in as a draft",
+      "Closing or reloading the page with unsaved quotation work asks first",
+      "Whole portal: a click outside a window never closes it; Esc closes only windows without boxes to fill in"] },
     { v: "R10.3", date: "2026-12-28", items: [
       "Quotation starts with UUT details: UUT name, length, width, thickness – ＋ Add UUT for two or more boards in the same fixture",
       "Then 2. Fixture (type, model, cavities) and 3. Test point details (total test points, top / bottom / side / NA)",

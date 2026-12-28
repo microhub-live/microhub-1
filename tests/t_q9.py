@@ -92,6 +92,7 @@ with sync_playwright() as p:
     check("single-line: no qty/rate per code, single price box", pg.locator("#q-lines input[data-k=cost]").count()==0 and pg.locator("#q-s-rate").count()==1)
     pg.select_option("#q-fixture_type","Toggle"); pg.select_option("#q-cavities","Single cavity"); pg.fill("#q-uuts [data-u='0'][data-k='name']","Main PCB"); pg.fill("#q-uuts [data-u='0'][data-k='length']","180"); pg.fill("#q-uuts [data-u='0'][data-k='width']","120"); pg.check("#q-has-top"); pg.select_option("#q-wiring","Wired")
     pg.select_option("#q-code-0","MH1792"); pg.click("#q-line-add"); pg.select_option("#q-code-1","MH8791"); pg.wait_for_timeout(150)
+    if not pg.evaluate("document.getElementById('q-addons').open"): pg.click("#q-addons summary")
     pg.fill("#q-mech input[data-k=description] >> nth=0","Acrylic safety cover")
     check("single item name from the first code", pg.input_value("#q-s-title")=="PCBA Tester with Single Side Test Points" and pg.input_value("#q-s-hsn")=="84663020")
     fillwk(pg); fillwk(pg); pg.click("#q-save"); pg.wait_for_timeout(200); check("single: unit cost compulsory", "unit cost" in pg.inner_text("#q-err").lower(), pg.inner_text("#q-err"))
