@@ -21,22 +21,27 @@
   .pc { font-weight:800; color:var(--brand, #4f46e5); cursor:pointer; }
   .pc:hover { text-decoration:underline; }
   /* status board */
-  .bwrap { overflow:auto; border:1px solid var(--line); border-radius:14px; background:var(--card); max-height:calc(100vh - 230px); min-height:360px; }
+  /* no scroll bars on a normal screen: the page scrolls and the header row sticks to the top; a phone scrolls sideways */
+  .bwrap { border:1px solid var(--line); border-radius:14px; background:var(--card); }
+  @media (max-width:900px) { .bwrap { overflow-x:auto; } }
   table.bt { border-collapse:separate; border-spacing:0; width:100%; font-size:13px; }
-  table.bt th { position:sticky; top:0; background:#f8fafc; z-index:2; padding:8px 6px; border-bottom:1px solid var(--line); text-align:left; font-size:11px; color:#475569; white-space:nowrap; }
+  table.bt th { position:sticky; top:var(--pmhead, 62px); background:#f8fafc; z-index:2; padding:8px 6px; border-bottom:1px solid var(--line); text-align:left; font-size:11px; color:#475569; white-space:nowrap; vertical-align:bottom; }
   /* stage names written in full, across, wrapped on two or three lines */
-  table.bt th.stc { text-align:center; vertical-align:bottom; padding:8px 4px; min-width:78px; max-width:110px; white-space:normal; cursor:pointer; line-height:1.2; }
-  table.bt th.stc span { display:block; font-weight:700; color:#334155; font-size:11.5px; word-break:normal; overflow-wrap:anywhere; }
-  table.bt th.stc em { display:inline-block; margin-top:4px; font-style:normal; font-size:10px; font-weight:800; background:#dbeafe; color:#1d4ed8; border-radius:999px; padding:0 6px; }
+  /* stage names written upwards on one line, every stage fits across the screen */
+  table.bt th.stc { text-align:center; vertical-align:bottom; padding:10px 2px 6px; min-width:40px; cursor:pointer; }
+  table.bt th.stc span { display:inline-block; writing-mode:vertical-rl; transform:rotate(180deg); white-space:nowrap; font-weight:700; color:#334155; font-size:12px; line-height:1.1; }
+  table.bt th.stc em { display:block; margin:5px auto 0; width:max-content; font-style:normal; font-size:10px; font-weight:800; background:#dbeafe; color:#1d4ed8; border-radius:999px; padding:0 6px; }
   table.bt th.stc:hover { background:#eef2ff; } table.bt th.stc.on { background:#e0e7ff; box-shadow:inset 0 -3px 0 #4f46e5; }
   table.bt td { padding:9px 6px; border-bottom:1px solid #f1f5f9; vertical-align:middle; }
   /* first column: code + customer prefix only – the name comes on hover */
-  table.bt .sc { position:sticky; left:0; background:var(--card); z-index:1; min-width:118px; width:1%; white-space:nowrap; box-shadow:1px 0 0 var(--line); }
+  table.bt .sc { position:sticky; left:0; background:var(--card); z-index:1; width:1%; white-space:nowrap; box-shadow:1px 0 0 var(--line); }
+  table.bt td.sc .cpx { display:inline-block; margin-top:3px; } table.bt td.sc .sub { display:block; line-height:1; }
   table.bt .sc .pc { font-weight:800; font-size:13.5px; }
   table.bt th.sc { z-index:3; background:#f8fafc; }
-  table.bt .ow { white-space:nowrap; font-size:12px; } table.bt .dl { white-space:nowrap; font-size:12px; }
+  table.bt .ow, table.bt .dl { white-space:nowrap; font-size:12px; width:1%; padding-right:14px; }
+  table.bt .pg, table.bt th.num { width:1%; }
   table.bt .dl .why, table.bt .dl .late, table.bt .dl .soon { font-size:11px; }
-  table.bt td.dc { text-align:center; padding:6px 3px; }
+  table.bt td.dc { text-align:center; padding:6px 2px; }
   table.bt td.pg, table.bt th.pg { width:56px; min-width:56px; text-align:center; font-size:11px; color:#475569; }
   .pmini { width:44px; height:5px; background:#eef2f7; border-radius:4px; overflow:hidden; margin:0 auto 2px; } .pmini div { height:100%; background:linear-gradient(90deg,#4f46e5,#06b6d4); }
   table.bt tr.rl td { background:#fff7f7; } table.bt tr.rl td.sc { background:#fff7f7; }
@@ -48,7 +53,7 @@
   /* ⛶ full screen board for team discussion */
   body.pm-big .app-head, body.pm-big #mh-tabs { display:none; }
   body.pm-big main.app { max-width:none; }
-  body.pm-big .bwrap { max-height:calc(100vh - 170px); }
+  body.pm-big table.bt th { top:0; }
   body.pm-big table.bt { font-size:14px; } body.pm-big .d { width:30px; height:30px; font-size:14px; } body.pm-big table.bt th.stc span { font-size:12.5px; }
   .nd { color:#cbd5e1; }
   .d { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:50%; font-style:normal; font-size:12px; font-weight:900; cursor:pointer; vertical-align:middle; border:2px solid transparent; }

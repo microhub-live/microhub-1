@@ -2,8 +2,12 @@
    one status board with dots, a very simple daily input, and each person's own performance. Values and customer names: admin only. */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var VERSION = "R2.3";
+  var VERSION = "R2.4";
   var CHANGELOG = [
+    { v: "R2.4", date: "2026-12-28", items: [
+      "Status board: stage names written upwards again, each on one line – all stages fit across the screen",
+      "Project column narrower: customer prefix under the project code",
+      "No scroll bars on the board – the page scrolls and the stage names stay on top"] },
     { v: "R2.3", date: "2026-12-28", items: [
       "Status board is wider and taller: first column shows only the project code and customer prefix – hover it for name, customer, owner, PO, deadline and stage in hand",
       "Stage names are written in full across the top; bigger dots; progress is a small % column",
@@ -151,6 +155,7 @@
         '<div class="bar"><span id="b-col" class="bcol"></span><span class="legend"><i class="d done">✔</i> done <i class="d work">●</i> working <i class="d stuck">!</i> stuck <i class="d late">⏰</i> late <i class="d wait"></i> waiting <i class="d skip">–</i> skipped <span class="nd">·</span> not in plan</span></div>' +
         '<div id="b-k"></div><div class="bwrap' + (BF.big ? " big" : "") + '" id="b-t"></div>';
       document.body.classList.toggle("pm-big", BF.big);
+      var ah = document.querySelector(".app-head"); if (ah) document.documentElement.style.setProperty("--pmhead", ah.offsetHeight + "px");
       var draw = function () {
         BF.q = $("b-q").value.trim().toLowerCase(); BF.owner = $("b-ow").value; BF.state = $("b-st").value; BF.only = $("b-only").value;
         BF.cust = $("b-cu").value; BF.now = $("b-now").value; BF.prio = $("b-pr").value; BF.tpl = $("b-tp") ? $("b-tp").value : ""; BF.due = $("b-due").value;
@@ -190,7 +195,7 @@
           rows.map(function (p) {
             var ss = stOf(p);
             return '<tr class="' + (p.state === "On hold" ? "rh" : pLate(p) ? "rl" : "") + '"><td class="sc"><span class="pc" data-p="' + esc(p.id) + '" data-pt="' + esc(p.id) + '">' + esc(p.project_code) + "</span>" +
-              (p.customer ? ' <span class="cpx">' + esc(p.customer) + "</span>" : "") + " " + prioTag(p) + "</td>" +
+              ((p.customer || prioTag(p)) ? '<span class="sub">' + (p.customer ? '<span class="cpx">' + esc(p.customer) + "</span> " : "") + prioTag(p) + "</span>" : "") + "</td>" +
               '<td class="ow">' + esc(p.engineer || "-") + '</td><td class="dl">' + dueHtml(p) + "</td>" +
               cl.map(function (col) { var s = ss.filter(function (x) { return x.name === col.n; })[0]; return '<td class="dc">' + (s ? '<i class="d ' + dot(s) + '" data-st="' + esc(s.id) + '">' + ST_ICON[dot(s)] + "</i>" : '<span class="nd">·</span>') + "</td>"; }).join("") +
               '<td class="pg" title="' + (p.progress || 0) + '% done"><div class="pmini"><div style="width:' + (p.progress || 0) + '%"></div></div><span>' + (p.progress || 0) + "%</span></td>" + (P.money ? '<td class="num">' + esc(money(p)) + "</td>" : "") + "</tr>";
