@@ -56,7 +56,7 @@ with sync_playwright() as p:
     # PDF
     path=dl(pg, pg.locator("#ql-t button[data-act=pdf]").first, "q_multi.pdf"); t=pdftext(path)
     for want in ["QUOTATION","Original","Quot. No.","SQ/561/26-27","Date","GSTIN No.","24AOMPC4147E1ZA","M/s :","Silicon Brains Technologies Private Limited","Opposite To Bisleri Factory","Bengaluru - 562110","GSTIN : URP",
-                 "Product Name","HSN/SAC","MH1792: PCBA Tester with Single Side Test Points","84663020","67200.00","Model number : TC71-S-2116","Type : Toggle","UUT name : Main PCB","UUT size (L x W x T) : 180 x 120","Test point location : Bottom","Wiring : No wiring",
+                 "Product Name","HSN/SAC","MH1792: PCBA Tester with Single Side Test Points","84663020","67200.00","Model number : TC71-S-2116","Type of fixture : Toggle","UUT 1 - Main PCB : 180 x 120","Test point location : Bottom","Wiring : No wiring",
                  "Labour and assembly charges","MH8791: Pogo Pin and Receptacles (Ingun : Make)","90319000","61.00","210.00","12810.00","Qty : 56 + 5 Spare = 61","Payments Terms : 50% Advance & 50% Before Delivery. GST 18% Extra on Quoted Amount.",
                  "Sub Total","80010.00","Bill Amount :","Eighty Thousand Ten Only","Total","80,010.00","K1/518/3, Makarpura, GIDC, Vadodara - 390010, Gujarat, India","info@microhubtech.com","www.microhubtech.com"]:
         if want not in t: check("PDF has: "+want, False)

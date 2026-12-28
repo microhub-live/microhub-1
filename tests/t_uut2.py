@@ -31,9 +31,9 @@ with sync_playwright() as p:
     with pg.expect_download() as d: pg.locator("#ql-t tbody tr button[data-act=pdf]").first.click()
     d.value.save_as("q_uut2.pdf")
     t=subprocess.run(["pdftotext","-layout","q_uut2.pdf","-"],capture_output=True,text=True).stdout
-    order=["UUT name : Main PCB, Display PCB","Cavities : Single cavity","UUT 1 - Main PCB : 180 x 120 x 1.6 mm","UUT 2 - Display PCB : 200 x 150 mm","Model number :","Type : Toggle","Total test points : 120","Test point location : Top (80), Bottom (40)"]
+    order=["UUT 1 - Main PCB : 180 x 120 x 1.6 mm","UUT 2 - Display PCB : 200 x 150 mm","Cavities : Single cavity","Type of fixture : Toggle","Model number :","Total test points : 120","Test point location : Top (80), Bottom (40)"]
     pos=[t.find(x) for x in order]
-    check("PDF: UUT name, cavities, UUT 1, UUT 2, model, type, test points – in this order", all(x>=0 for x in pos) and pos==sorted(pos), list(zip(order,pos)))
+    check("PDF: UUT 1, UUT 2, cavities, type of fixture, model, test points – in this order, no separate UUT name line", "UUT name" not in t and all(x>=0 for x in pos) and pos==sorted(pos), list(zip(order,pos)))
     check("PDF: no component height", "component height" not in t.lower())
     # reopen keeps both UUTs
     pg.locator("#ql-t tbody tr button[data-act=open], #ql-t tbody tr button[data-act=view]").first.click(); pg.wait_for_timeout(400)

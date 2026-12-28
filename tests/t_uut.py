@@ -27,7 +27,7 @@ with sync_playwright() as p:
     with pg.expect_download() as d: pg.locator("#ql-t tbody tr button[data-act=pdf]").first.click()
     d.value.save_as("q_uut.pdf")
     t=subprocess.run(["pdftotext","-layout","q_uut.pdf","-"],capture_output=True,text=True).stdout
-    check("PDF prints UUT size / thickness, test point NA, new wiring", "UUT name : Main PCB" in t and "UUT size (L x W x T) : 180 approx x 120 mm x 1.6 to 2.0 mm" in t and "component height" not in t and "Total test points : Approx 60" in t and "Test point location : NA" in t and "Wiring : Wired with D-sub connector" in t and "PCB size" not in t, t[:1400])
+    check("PDF prints UUT size / thickness, test point NA, new wiring", "UUT name" not in t and "UUT 1 - Main PCB : 180 approx x 120 mm x 1.6 to 2.0 mm" in t and "component height" not in t and "Total test points : Approx 60" in t and "Test point location : NA" in t and "Wiring : Wired with D-sub connector" in t and "PCB size" not in t, t[:1400])
     # reopen: NA stays ticked
     pg.locator("#ql-t tbody tr button[data-act=edit]").first.click() if pg.locator("#ql-t tbody tr button[data-act=edit]").count() else None
     check("no JS errors", not errs, errs)

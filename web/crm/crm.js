@@ -1167,10 +1167,9 @@
   function fixtureBullets(q) {
     var loc = [["Top", q.tp_top], ["Bottom", q.tp_bottom], ["Side", q.tp_side]].filter(function (x) { return x[1] != null; });
     var locTxt = loc.length === 1 ? loc[0][0] : loc.map(function (x) { return x[0] + (x[1] ? " (" + x[1] + ")" : ""); }).join(", ");
-    var us = uutsOf(q), many = us.length > 1;
-    var uRows = us.map(function (u, i) { return [many ? "UUT " + (i + 1) + (u.name ? " – " + u.name : "") : "UUT size (L x W x T)", uutSize(u)]; });
-    return [["UUT name", us.map(function (u) { return u.name; }).filter(Boolean).join(", ") || null], ["Cavities", q.cavities]].concat(uRows).concat([
-      ["Model number", q.model], ["Type", q.fixture_type],
+    // UUT 1 – name : L x W x T, UUT 2 …, then cavities, type of fixture, model number
+    var uRows = uutsOf(q).map(function (u, i) { return ["UUT " + (i + 1) + (u.name ? " – " + u.name : ""), uutSize(u)]; });
+    return uRows.concat([["Cavities", q.cavities], ["Type of fixture", q.fixture_type], ["Model number", q.model],
       ["Total test points", q.test_points != null ? q.test_points : null], ["Test point location", q.tp_na ? "NA" : locTxt || null], ["Wiring", q.wiring || null],
       ["High ampere pogo pins", q.high_amp ? "Yes – " + (q.high_amp_pins || []).map(function (p) { return p.qty + " pins x " + p.amps + " A" + (p.type ? " (" + p.type + ")" : ""); }).join("; ") : "No"]])
       .filter(function (x) { return x[1] != null && x[1] !== ""; }).map(function (x) { return x[0] + " : " + x[1]; });
@@ -1757,7 +1756,8 @@
       "Then 2. Fixture (type, model, cavities) and 3. Test point details (total test points, top / bottom / side / NA)",
       "Max. component height removed from the quotation",
       "Printed quotation: UUT name, cavities, then each UUT's size, then model, type, test points",
-      "Model guide uses the biggest UUT"] },
+      "Model guide uses the biggest UUT",
+      "Printed order: UUT 1 – name : L x W x T, UUT 2 …, Cavities, Type of fixture, Model number, then test points, wiring, high ampere pins"] },
     { v: "R10.2", date: "2026-12-25", items: [
       "Contact number and email are optional in a new lead (checked only when filled)",
       "Customer Master filled from the client list (Excel): 260 customers added with their own prefix, GST, PAN, address, state / city"] },
