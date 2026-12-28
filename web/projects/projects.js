@@ -2,8 +2,11 @@
    one status board with dots, a very simple daily input, and each person's own performance. Values and customer names: admin only. */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var VERSION = "R3.0";
+  var VERSION = "R3.1";
   var CHANGELOG = [
+    { v: "R3.1", date: "2026-12-28", items: [
+      "Status board cleaner: under a dot only the hours, small (16h, 1:30, 4/16h) – who, dates and reasons are in the hover card",
+      "👤 Person filter: only the projects where that person still has work – with stages to do, hours still to do and late count; other people's stages are faded"] },
     { v: "R3.0", date: "2026-12-28", items: [
       "Everything planned in hours (and minutes): template stages, project stages, add stage – write 6h, 1h 30m, 1:30 or 45m",
       "Status board: under every dot – hours (written / planned), who does it, and the complete-by date (red when late, ✔ date when done)",
@@ -99,6 +102,8 @@
     if (/^\d+(\.\d+)?$/.test(v)) return +v;
     return NaN;
   }
+  // short form for under a dot: 16h, 1:30, 45m
+  function fmtHs(h) { h = M.num(h); if (!(h > 0)) return "0"; var t = Math.round(h * 60), hh = Math.floor(t / 60), mm = t % 60; return !mm ? hh + "h" : !hh ? mm + "m" : hh + ":" + (mm < 10 ? "0" : "") + mm; }
   function planH(s) { return s.plan_hours != null ? M.num(s.plan_hours) : M.num(s.days) * 8; }
   function loggedH(s) { return hrs(sUps(s).filter(function (u) { return u.kind === "work"; })); }
   function firstName(n) { return String(n || "").split(/\s+/)[0]; }
@@ -149,14 +154,12 @@
   }
 
   /* ======================= 📋 Status board ======================= */
-  var BF = { q: "", owner: "", state: "Active", only: "", cust: "", prio: "", tpl: "", now: "", due: "", col: "", big: false };
+  var BF = { q: "", owner: "", state: "Active", only: "", cust: "", prio: "", tpl: "", now: "", due: "", col: "", big: false, person: "" };
   // one cell of the board: dot + planned hours, who, complete-by date
   function cellHtml(s) {
-    var d = dot(s), lg = loggedH(s), ph = planH(s), late = sLate(s);
-    var hTxt = (s.status === "Working" || s.status === "Stuck" || s.status === "Done") && lg ? fmtH(lg) + "/" + fmtH(ph) : fmtH(ph);
-    var dt = s.status === "Done" ? '<span class="ok">✔ ' + esc(shortD(String(s.done_at || "").slice(0, 10))) + "</span>" : s.status === "Skipped" ? "skipped" : '<span' + (late ? ' class="lt"' : "") + ">" + esc(shortD(s.plan_end)) + "</span>";
-    return '<i class="d ' + d + '" data-st="' + esc(s.id) + '">' + ST_ICON[d] + "</i>" +
-      '<div class="dm" data-st="' + esc(s.id) + '"><b' + (lg > ph && ph ? ' class="lt"' : "") + ">" + esc(hTxt) + "</b><span>" + esc((s.owners || []).map(firstName).join(", ") || "–") + "</span>" + dt + (s.delay_reason ? ' <span title="Why late: ' + esc(s.delay_reason) + '">💬</span>' : "") + "</div>";
+    var d = dot(s), lg = loggedH(s), ph = planH(s), mine = !BF.person || (s.owners || []).indexOf(BF.person) >= 0;
+    var hTxt = (s.status === "Working" || s.status === "Stuck" || s.status === "Done") && lg ? fmtHs(lg).replace(/h$/, "") + "/" + fmtHs(ph) : fmtHs(ph);
+    return '<div class="cw' + (mine ? "" : " dim") + '"><i class="d ' + d + '" data-st="' + esc(s.id) + '">' + ST_ICON[d] + "</i>" + (s.status === "Skipped" ? "" : '<div class="dm' + (lg > ph && ph ? " lt" : "") + '" data-st="' + esc(s.id) + '">' + esc(hTxt) + "</div>") + "</div>";
   }
   // admin: delete a stage name from every project and template
   function purgeModal(name, after, tplId) {
@@ -193,24 +196,26 @@
       el.innerHTML = '<div class="bhead"><div><h2 style="margin:0">Status board</h2><div class="why">Hover a project code for its name and details, a dot for who / hours / dates. Click a stage name to see only projects at that stage.</div></div>' +
         '<div style="display:flex;gap:6px"><button class="btn" id="b-big" title="Bigger board for team discussion">' + (BF.big ? "⤡ Normal view" : "⛶ Full screen") + "</button>" + (canMgr() ? '<button class="btn pri" id="b-new">＋ New project</button>' : "") + "</div></div>" +
         '<div class="bar bfl"><input id="b-q" placeholder="🔍 Code, name, customer, PO…" value="' + esc(BF.q) + '">' +
-        sel("b-cu", custs, BF.cust, "All customers") + sel("b-ow", owners, BF.owner, "All owners") +
+        sel("b-cu", custs, BF.cust, "All customers") + sel("b-pe", peopleNames(), BF.person, "👤 Anyone's work") + sel("b-ow", owners, BF.owner, "All project owners") +
         sel("b-st", [{ v: "Active", l: "Running" }, { v: "On hold", l: "On hold" }, { v: "live", l: "Running + on hold" }, { v: "Completed", l: "Completed" }, { v: "Cancelled", l: "Cancelled" }, { v: "*", l: "All" }], BF.state) +
         sel("b-now", nowNames, BF.now, "Any stage in hand") + sel("b-pr", ["Urgent", "High", "Normal"], BF.prio, "Any priority") +
         (tpls.length > 1 ? sel("b-tp", tpls, BF.tpl, "All templates") : "") +
         sel("b-due", [{ v: "late", l: "⏰ Deadline passed" }, { v: "7", l: "Due in 7 days" }, { v: "30", l: "Due in 30 days" }, { v: "none", l: "No deadline" }], BF.due, "Any deadline") +
         sel("b-only", [{ v: "late", l: "⏰ Late (project or stage)" }, { v: "stuck", l: "! Stuck only" }, { v: "mine", l: "👤 Mine" }], BF.only, "All projects") +
         '<button class="btn sm" id="b-clr">✕ Clear filters</button></div>' +
-        '<div class="bar"><span id="b-col" class="bcol"></span><span class="legend"><i class="d done">✔</i> done <i class="d work">●</i> working <i class="d stuck">!</i> stuck <i class="d late">⏰</i> late <i class="d wait"></i> waiting <i class="d skip">–</i> skipped <span class="nd lg">N/A</span> not in plan · under a dot: hours written / planned, who, complete-by date · 💬 reason for delay</span></div>' +
+        '<div class="bar"><span id="b-col" class="bcol"></span><span class="legend"><i class="d done">✔</i> done <i class="d work">●</i> working <i class="d stuck">!</i> stuck <i class="d late">⏰</i> late <i class="d wait"></i> waiting <i class="d skip">–</i> skipped <span class="nd lg">N/A</span> not in plan · number under a dot = hours (written / planned) · hover a dot for who, dates and reasons</span></div>' +
         '<div id="b-k"></div><div class="bwrap' + (BF.big ? " big" : "") + '" id="b-t"></div>';
       document.body.classList.toggle("pm-big", BF.big);
       var ah = document.querySelector(".app-head"); if (ah) document.documentElement.style.setProperty("--pmhead", ah.offsetHeight + "px");
       var draw = function () {
         BF.q = $("b-q").value.trim().toLowerCase(); BF.owner = $("b-ow").value; BF.state = $("b-st").value; BF.only = $("b-only").value;
-        BF.cust = $("b-cu").value; BF.now = $("b-now").value; BF.prio = $("b-pr").value; BF.tpl = $("b-tp") ? $("b-tp").value : ""; BF.due = $("b-due").value;
+        BF.cust = $("b-cu").value; BF.person = $("b-pe").value; BF.now = $("b-now").value; BF.prio = $("b-pr").value; BF.tpl = $("b-tp") ? $("b-tp").value : ""; BF.due = $("b-due").value;
         var rows = P.projects.filter(function (p) {
           if (BF.state === "live" ? !live(p) : BF.state !== "*" && p.state !== BF.state) return false;
           if (BF.owner && p.engineer !== BF.owner) return false;
           if (BF.cust && p.customer !== BF.cust) return false;
+          // person: projects where this person still has a stage to do
+          if (BF.person && !stOf(p).some(function (x) { return open(x) && (x.owners || []).indexOf(BF.person) >= 0; })) return false;
           if (BF.prio && (p.priority || "Normal") !== BF.prio) return false;
           if (BF.tpl && p.template_id !== BF.tpl) return false;
           if (BF.now) { var c = cur(p); if (!c || c.name !== BF.now) return false; }
@@ -221,7 +226,13 @@
           if (BF.only === "mine" && p.engineer !== me() && !stOf(p).some(function (s) { return (s.owners || []).indexOf(me()) >= 0; })) return false;
           return !BF.q || [p.project_code, p.title, p.customer, custName(p), p.engineer, p.po_number].join(" ").toLowerCase().indexOf(BF.q) >= 0;
         }).sort(function (a, b) { return (a.target_date || "9999").localeCompare(b.target_date || "9999") || String(a.project_code).localeCompare(String(b.project_code), undefined, { numeric: true }); });
-        $("b-col").innerHTML = BF.col ? 'Showing projects at stage <b>' + esc(BF.col) + '</b> <button class="btn xs" id="b-colx">✕</button>' : "";
+        var pinfo = "";
+        if (BF.person) {
+          var mineSt = []; rows.forEach(function (p) { stOf(p).forEach(function (x) { if (open(x) && (x.owners || []).indexOf(BF.person) >= 0) mineSt.push(x); }); });
+          var left = mineSt.reduce(function (a, x) { return a + Math.max(planH(x) - loggedH(x), 0); }, 0);
+          pinfo = '<span class="pinf">👤 <b>' + esc(BF.person) + "</b>: " + mineSt.length + " stage(s) to do in " + rows.length + " project(s) · <b>" + esc(fmtH(left)) + "</b> still to do" + (mineSt.filter(sLate).length ? ' · <span class="late">' + mineSt.filter(sLate).length + " late</span>" : "") + " – other people's stages are faded</span> ";
+        }
+        $("b-col").innerHTML = pinfo + (BF.col ? 'Showing projects at stage <b>' + esc(BF.col) + '</b> <button class="btn xs" id="b-colx">✕</button>' : "");
         if ($("b-colx")) $("b-colx").onclick = function () { BF.col = ""; draw(); };
         // stage columns: every stage name in the shown projects and their templates, in the default template order
         var cols = {}, addCol = function (n, seq) { var c = cols[n] || (cols[n] = { n: n, sum: 0, k: 0 }); c.sum += seq; c.k++; };
@@ -251,8 +262,8 @@
           }).join("") + "</tbody></table>";
       };
       $("b-q").oninput = draw;
-      ["b-ow", "b-st", "b-only", "b-cu", "b-now", "b-pr", "b-tp", "b-due"].forEach(function (id) { if ($(id)) $(id).onchange = draw; });
-      $("b-clr").onclick = function () { BF = { q: "", owner: "", state: "Active", only: "", cust: "", prio: "", tpl: "", now: "", due: "", col: "", big: BF.big }; board(el); };
+      ["b-ow", "b-st", "b-only", "b-cu", "b-pe", "b-now", "b-pr", "b-tp", "b-due"].forEach(function (id) { if ($(id)) $(id).onchange = draw; });
+      $("b-clr").onclick = function () { BF = { q: "", owner: "", state: "Active", only: "", cust: "", prio: "", tpl: "", now: "", due: "", col: "", big: BF.big, person: "" }; board(el); };
       $("b-big").onclick = function () { BF.big = !BF.big; board(el); };
       if (!window.__pmEsc) { window.__pmEsc = 1; document.addEventListener("keydown", function (e) { if (e.key === "Escape" && BF.big && !document.querySelector("#mh-modal:not(.hide)")) { var bb = $("b-big"); if (bb) bb.click(); else { BF.big = false; document.body.classList.remove("pm-big"); } } }); }
       if ($("b-new")) $("b-new").onclick = function () { projectForm(null); };

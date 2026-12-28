@@ -19,7 +19,7 @@ with sync_playwright() as p:
     st=sorted(db(pg,"pm_stages"), key=lambda x:x["seq"])
     check("project stages carry planned hours", st[0]["plan_hours"]==1.5 and st[2]["plan_hours"]==12, [x.get("plan_hours") for x in st[:3]])
     cell=pg.inner_text("#b-t tbody tr td.dc >> nth=0")
-    check("board cell: hours, who, complete-by date", "1h 30m" in cell and "Parth" in cell and any(m in cell for m in ["Jan","Feb","Dec"]), cell)
+    check("board cell: only the hours, short", cell.strip()=="1:30", cell)
     # not in plan: add a stage to another project only
     pg.click("#b-new"); pg.wait_for_selector("#pf-t"); pg.fill("#pf-t","Load box"); pg.select_option("#pf-c","cu1"); pg.select_option("#pf-o","Meet"); pg.click(".dchips [data-d='15']"); pg.select_option("#pf-tp","tpl2"); pg.click("#mh-ok"); pg.wait_for_timeout(700)
     na=pg.locator("#b-t .nd")
@@ -30,7 +30,7 @@ with sync_playwright() as p:
     s0=sorted([x for x in db(pg,"pm_stages") if x["project_id"]==db(pg,"pm_projects")[0]["id"]], key=lambda x:x["seq"])[0]
     check("stage plan hours saved 2.25", s0["plan_hours"]==2.25 and s0["plan_end"]=="2020-01-05", (s0.get("plan_hours"), s0.get("plan_end")))
     cell=pg.inner_text("#b-t tbody tr:has-text('MH0001') td.dc >> nth=0")
-    check("late cell: date in red", pg.locator("#b-t tbody tr:has-text('MH0001') td.dc >> nth=0").locator(".lt").count()>=1, cell)
+    check("late cell: late dot", pg.locator("#b-t tbody tr:has-text('MH0001') td.dc >> nth=0").locator(".d.late").count()==1, cell)
     pg.locator("#b-t tbody tr:has-text('MH0001') .d").first.click(); pg.wait_for_selector("[data-a=delay]")
     check("late stage: Why late? button and note", "Please write why" in pg.inner_text("#mh-modalbox"))
     pg.click("[data-a=start]"); pg.wait_for_timeout(500)
@@ -40,10 +40,14 @@ with sync_playwright() as p:
     pg.fill("#dl-t","Customer drawing came late"); pg.click("#mh-ok"); pg.wait_for_timeout(600)
     s0=[x for x in db(pg,"pm_stages") if x["id"]==s0["id"]][0]
     check("done with delay reason saved", s0["status"]=="Done" and s0.get("delay_reason")=="Customer drawing came late", (s0["status"], s0.get("delay_reason")))
-    check("board shows 💬 for the reason", "💬" in pg.inner_text("#b-t tbody tr:has-text('MH0001') td.dc >> nth=0"))
     pg.hover("#b-t tbody tr:has-text('MH0001') .d >> nth=0"); pg.wait_for_timeout(150)
     tip=pg.inner_text("#pm-tip"); check("hover card: planned, complete by, why late", "Planned" in tip and "Complete by" in tip and "Customer drawing came late" in tip, tip)
     pg.mouse.move(5,5)
+    # person filter
+    pg.select_option("#b-pe","Meet"); pg.wait_for_timeout(300)
+    check("person filter: only projects with Meet's open work", pg.locator("#b-t tbody tr").count()==1 and "MH0002" in pg.inner_text("#b-t tbody"), pg.inner_text("#b-t tbody")[:100])
+    check("person summary: stages and hours still to do", "Meet" in pg.inner_text("#b-col") and "still to do" in pg.inner_text("#b-col"), pg.inner_text("#b-col"))
+    pg.select_option("#b-pe",""); pg.wait_for_timeout(200)
     # add stage in hours
     pg.click("#b-t .pc:has-text('MH0001')"); pg.wait_for_selector("#pm-add"); pg.click("#pm-add"); pg.wait_for_selector("#as-n")
     pg.fill("#as-n","Second trial"); pg.fill("#as-d","3h 30m"); pg.click("#mh-ok"); pg.wait_for_timeout(700)
