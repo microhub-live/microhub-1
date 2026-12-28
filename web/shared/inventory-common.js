@@ -96,7 +96,7 @@
   function invStatus(i) { return n(i.qty) <= 0 ? "Out" : (n(i.min_qty) > 0 && n(i.qty) <= n(i.min_qty) ? "Low" : "OK"); }
 
   // master Excel: everything in Pogo Pin Stock and General Inventory that this user can read
-  function masterExcel(sb, who) {
+  function masterExcel(sb, who, noMoney) {
     sb = sb || g.__mhSb;
     return ensureLib().then(function (MH) {
       return Promise.all([
@@ -122,6 +122,9 @@
           { name: "Elec & Mech movements", header: ["Date", "Code", "Product", "Part number", "Entry", "Qty (+/-)", "Unit", "Balance after", "Reference", "Project", "Source", "Source ref", "Done by", "Notes"],
             rows: mv.slice().reverse().map(function (m) { var it = m.item || {}; return [dt(m.ts), it.code || "", it.name || "(deleted)", it.part_no || "", m.type === "in" ? "IN" : "OUT", (m.type === "in" ? 1 : -1) * n(m.qty), it.unit || "", m.balance_after == null ? "" : n(m.balance_after), m.reference || "", m.project_code || "", m.source || "", m.source_ref || "", m.by_name || "", m.notes || ""]; }) },
           { name: "Inventory lists", header: ["List", "Name", "Active"], rows: il.map(function (x) { return [x.kind, x.name, x.active ? "Yes" : "No"]; }) }];
+        // values hidden for this user: drop the rate / stock value columns
+        if (noMoney) sheets.forEach(function (sh) { var ix = []; sh.header.forEach(function (h, i) { if (h === "Rate" || h === "Stock value") ix.push(i); });
+          if (ix.length) { sh.header = sh.header.filter(function (h, i) { return ix.indexOf(i) < 0; }); sh.rows = sh.rows.map(function (r) { return r.filter(function (x, i) { return ix.indexOf(i) < 0; }); }); } });
         var d = new Date(), ymd = d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2);
         MH.saveBlob(MH.xlsxBlob(sheets), "Microhub-Inventory-master-" + ymd + ".xlsx");
         return { pins: pins.length, items: items.length, notes: notes };

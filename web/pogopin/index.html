@@ -8,6 +8,7 @@
 <script src="/shared/app.js"></script>
 <script src="/shared/inventory-common.js"></script>
 <style>
+  body.nov .mv { display:none !important; }
   :root {
     --bg:#f3f5fb; --card:#fff; --ink:#1b2236; --mute:#667085; --line:#e4e8f0; --head:#f8f9fc;
     --brand:#4f46e5; --ok:#12a150; --warn:#e08a00; --bad:#e53935;
@@ -217,7 +218,7 @@
         <div class="count c3 clk" data-st="low"><div class="n" id="c-low">0</div><div class="l">Low</div></div>
         <div class="count c4 clk" data-st="out"><div class="n" id="c-out">0</div><div class="l">Out</div></div>
         <div class="count c5 clk" data-st="qty"><div class="n" id="c-qty">0</div><div class="l">Pins in stock (pcs)</div></div>
-        <div class="count c6 clk" data-st="val"><div class="n" id="c-val">0</div><div class="l">Stock value</div></div>
+        <div class="count c6 clk mv" data-st="val"><div class="n" id="c-val">0</div><div class="l">Stock value</div></div>
       </div>
       <div class="pies">
         <div class="card"><h3>Pin types by status</h3><div class="pie-wrap" id="pie-status"></div></div>
@@ -226,7 +227,7 @@
         <div class="card"><h3>Stock quantity by type</h3><div class="pie-wrap" id="pie-type"></div></div>
         <div class="card"><h3>Stock quantity by tip style</h3><div class="pie-wrap" id="pie-tip"></div></div>
         <div class="card"><h3>Stock quantity by current rating</h3><div id="bar-amp"></div></div>
-        <div class="card"><h3>Stock value by group</h3><div class="pie-wrap" id="pie-val"></div></div>
+        <div class="card mv"><h3>Stock value by group</h3><div class="pie-wrap" id="pie-val"></div></div>
         <div class="card"><h3>Pins issued by project (top 8)</h3><div class="pie-wrap" id="pie-proj"></div></div>
         <div class="card"><h3>Last 30 days: in / issued / removed (pcs)</h3><div id="bar-30"></div></div>
         <div class="card"><h3>Most issued pins (last 30 days)</h3><div id="bar-top"></div></div>
@@ -257,7 +258,7 @@
         <table>
           <thead><tr>
             <th>Pitch / group</th><th>Type</th><th>Make / brand</th><th>Part</th>
-            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Specification</th><th>Location</th><th class="num">Rate</th><th class="num">Value</th><th>Vendor</th><th></th>
+            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Specification</th><th>Location</th><th class="num mv">Rate</th><th class="num mv">Value</th><th>Vendor</th><th></th>
           </tr></thead>
           <tbody id="pins"></tbody>
         </table>
@@ -275,7 +276,7 @@
         <table>
           <thead><tr>
             <th>Pitch / group</th><th>Type</th><th>Make / brand</th><th>Part</th>
-            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Specification</th><th>Location</th><th class="num">Rate</th><th class="num">Value</th><th>Vendor</th><th class="num">Order qty</th>
+            <th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Specification</th><th>Location</th><th class="num mv">Rate</th><th class="num mv">Value</th><th>Vendor</th><th class="num">Order qty</th>
           </tr></thead>
           <tbody id="orders"></tbody>
         </table>
@@ -350,7 +351,7 @@
             <div><label>Opening qty</label><input id="ni-qty" type="number" min="0" step="1" value="0"></div>
             <div><label>Min (reorder level)</label><input id="ni-min" type="number" min="0" step="1" value="0"></div>
             <div><label>Max</label><input id="ni-max" type="number" min="0" step="1" value="0"></div>
-            <div><label>Rate (₹ per pc)</label><input id="ni-rate" type="number" min="0" step="any"></div>
+            <div class="mv"><label>Rate (₹ per pc)</label><input id="ni-rate" type="number" min="0" step="any"></div>
             <div><label>Location / rack</label><input id="ni-loc" list="dl-loc"></div>
             <div><label>Vendor</label><input id="ni-vendor" list="dl-vendor"></div>
             <div class="span2"><label>Remarks</label><input id="ni-rem"></div>
@@ -499,6 +500,10 @@ function fmtDate(ts) {
          d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 function ymd(ts) { var d = new Date(ts); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
+var SV = true;
+// leave the Rate / Value columns out of a sheet when values are hidden
+function stripMoney(header, rows) { if (SV) return { header: header, rows: rows }; var ix = []; header.forEach(function (h, i) { if (h === "Rate" || h === "Value") ix.push(i); });
+  var f = function (r) { return r.filter(function (x, i) { return ix.indexOf(i) < 0; }); }; return { header: f(header), rows: rows.map(f) }; }
 function money(n) { return "₹" + (Number(n) || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 }); }
 function can(roles) { return S.me && roles.indexOf(S.me.role) >= 0; }
 function status(p) {
@@ -553,6 +558,9 @@ async function getMe() {
   if (r.error) throw r.error;
   var acc = await sb.rpc("my_access", { p_module: "pogopin" });
   r.data.tabs = acc.data ? acc.data.tabs : null;
+  // 💰 values / cost ticked for this user in Administration (admins always)
+  SV = !!(acc.data && (acc.data.values === true || acc.data.is_admin === true));
+  document.body.classList.toggle("nov", !SV);
   return r.data;
 }
 async function loadLists() {
@@ -788,14 +796,14 @@ function dashLogs(days) {
 function drillPins(title, rows) {
   rows = rows.slice().sort(sortPins);
   var tq = rows.reduce(function (s, p) { return s + p.qty; }, 0), tv = rows.reduce(function (s, p) { return s + value(p); }, 0);
-  $("modalbox").innerHTML = "<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + " pin type(s) · " + tq.toLocaleString() + " pcs" + (tv ? " · " + money(tv) : "") + "</div>" +
-    '<div class="dtbl wrap"><table><thead><tr><th>Pitch / group</th><th>Type</th><th>Make / brand</th><th>Part</th><th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Specification</th><th>Location</th><th class="num">Value</th></tr></thead><tbody>' +
-    (rows.length ? rows.map(function (p) { var s = status(p); return "<tr><td>" + esc(p.group) + "</td><td>" + esc(p.type) + "</td><td>" + esc(p.brand) + "</td><td>" + esc(p.part) + '</td><td class="num"><b>' + p.qty.toLocaleString() + '</b></td><td class="num">' + p.min + '</td><td class="num">' + p.max + '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + '</span></td><td class="spec">' + esc(specText(p)) + "</td><td>" + esc(p.location) + '</td><td class="num">' + (p.rate ? money(value(p)) : "") + "</td></tr>"; }).join("")
+  $("modalbox").innerHTML = "<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + " pin type(s) · " + tq.toLocaleString() + " pcs" + (tv && SV ? " · " + money(tv) : "") + "</div>" +
+    '<div class="dtbl wrap"><table><thead><tr><th>Pitch / group</th><th>Type</th><th>Make / brand</th><th>Part</th><th class="num">Qty</th><th class="num">Min</th><th class="num">Max</th><th>Status</th><th>Specification</th><th>Location</th><th class="num mv">Value</th></tr></thead><tbody>' +
+    (rows.length ? rows.map(function (p) { var s = status(p); return "<tr><td>" + esc(p.group) + "</td><td>" + esc(p.type) + "</td><td>" + esc(p.brand) + "</td><td>" + esc(p.part) + '</td><td class="num"><b>' + p.qty.toLocaleString() + '</b></td><td class="num">' + p.min + '</td><td class="num">' + p.max + '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + '</span></td><td class="spec">' + esc(specText(p)) + "</td><td>" + esc(p.location) + '</td><td class="num mv">' + (p.rate ? money(value(p)) : "") + "</td></tr>"; }).join("")
       : '<tr><td colspan="11" class="empty">Nothing here.</td></tr>') + "</tbody></table></div>" +
     '<div class="foot"><button class="btn" id="d-xlsx">⬇ Excel</button><button class="btn pri" id="d-close">Close</button></div>';
   $("modal").classList.remove("hide");
   $("d-close").onclick = closeModal;
-  $("d-xlsx").onclick = function () { MH.exportExcel(title, [{ name: "Pins", header: ["Group", "Type", "Brand", "Part", "Qty", "Min", "Max", "Status", "Location", "Rate", "Value", "Vendor"], rows: rows.map(function (p) { return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], p.location, p.rate, value(p), p.vendor]; }) }]); };
+  $("d-xlsx").onclick = function () { var sx = stripMoney(["Group", "Type", "Brand", "Part", "Qty", "Min", "Max", "Status", "Location", "Rate", "Value", "Vendor"], rows.map(function (p) { return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], p.location, p.rate, value(p), p.vendor]; })); MH.exportExcel(title, [{ name: "Pins", header: sx.header, rows: sx.rows }]); };
 }
 function drillLogs(title, rows) {
   var names = { issue: "Issued", "in": "Stock in", rm: "Removed" };
@@ -855,8 +863,8 @@ function pinRowHtml(p, extra) {
   var s = status(p);
   return "<td>" + esc(p.group) + "</td><td>" + esc(p.type) + "</td><td>" + esc(p.brand) + "</td><td>" + esc(p.part) + (p.remarks ? '<div class="hint" style="margin:0">' + esc(p.remarks) + "</div>" : "") +
     '</td><td class="num"><b>' + p.qty.toLocaleString() + '</b></td><td class="num">' + p.min + '</td><td class="num">' + p.max +
-    '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + '</span></td><td class="spec">' + esc(specText(p)) + "</td><td>" + esc(p.location) + '</td><td class="num">' + (p.rate ? money(p.rate) : "") +
-    '</td><td class="num">' + (p.rate ? money(value(p)) : "") + "</td><td>" + esc(p.vendor) + "</td>" + extra;
+    '</td><td><span class="st ' + s + '">' + STATUS_LABEL[s] + '</span></td><td class="spec">' + esc(specText(p)) + "</td><td>" + esc(p.location) + '</td><td class="num mv">' + (p.rate ? money(p.rate) : "") +
+    '</td><td class="num mv">' + (p.rate ? money(value(p)) : "") + "</td><td>" + esc(p.vendor) + "</td>" + extra;
 }
 
 function stockRows() {
@@ -886,7 +894,7 @@ function stockRows() {
 function renderPins() {
   var rows = stockRows(), mover = can(["admin", "storekeeper"]);
   $("stock-sum").innerHTML = "<b>" + rows.length + "</b> of " + S.pins.length + " pin type(s) · <b>" + rows.reduce(function (s, p) { return s + p.qty; }, 0).toLocaleString() + "</b> pcs" +
-    (rows.some(function (p) { return p.rate; }) ? " · stock value <b>" + money(rows.reduce(function (s, p) { return s + value(p); }, 0)) + "</b>" : "");
+    (SV && rows.some(function (p) { return p.rate; }) ? " · stock value <b>" + money(rows.reduce(function (s, p) { return s + value(p); }, 0)) + "</b>" : "");
   if (!rows.length) { $("pins").innerHTML = '<tr><td colspan="14" class="empty">No items match.</td></tr>'; return; }
   $("pins").innerHTML = rows.map(function (p) {
     return "<tr>" + pinRowHtml(p, '<td class="act">' + (mover ? '<button class="btn sm" data-id="' + esc(p.id) + '">+ Stock</button> ' : "") +
@@ -901,7 +909,7 @@ function orderRows() {
 }
 function renderOrder() {
   var rows = orderRows(), units = rows.reduce(function (s, r) { return s + r.order; }, 0), cost = rows.reduce(function (s, r) { return s + r.order * (r.p.rate || 0); }, 0);
-  $("order-sum").innerHTML = "<b>" + rows.length + "</b> item(s) low or out &middot; <b>" + units.toLocaleString() + "</b> pcs to order" + (cost ? " &middot; approx. <b>" + money(cost) + "</b>" : "");
+  $("order-sum").innerHTML = "<b>" + rows.length + "</b> item(s) low or out &middot; <b>" + units.toLocaleString() + "</b> pcs to order" + (cost && SV ? " &middot; approx. <b>" + money(cost) + "</b>" : "");
   if (!rows.length) { $("orders").innerHTML = '<tr><td colspan="14" class="empty">Nothing to order. All pins are available.</td></tr>'; return; }
   $("orders").innerHTML = rows.map(function (r) {
     return "<tr>" + pinRowHtml(r.p, '<td class="num"><b>' + r.order.toLocaleString() + "</b></td>") + "</tr>";
@@ -1038,17 +1046,18 @@ $("ver").textContent = window.MHInv ? MHInv.VERSION : "R1.0";
 $("ver").onclick = function () { if (window.MHInv) MHInv.versionModal(); };
 $("master").onclick = function () {
   var b = this; b.disabled = true; toast("Preparing the master Excel…");
-  MHInv.masterExcel(sb, S.me && S.me.name).then(function (r) { toast("Master Excel downloaded: " + r.pins + " pins, " + r.items + " general items."); })
+  MHInv.masterExcel(sb, S.me && S.me.name, !SV).then(function (r) { toast("Master Excel downloaded: " + r.pins + " pins, " + r.items + " general items."); })
     .catch(function (e) { toast(msg(e), true); }).then(function () { b.disabled = false; });
 };
 
 var PIN_HEAD = ["Pitch / group", "Type", "Make / brand", "Part", "Qty", "Min", "Max", "Status", "Location", "Rate", "Value", "Vendor", "Remarks"].concat(SPEC.map(function (f) { return f.l; }));
 function pinCells(p) { return [p.group, p.type, p.brand, p.part, p.qty, p.min, p.max, STATUS_LABEL[status(p)], p.location, p.rate, value(p), p.vendor, p.remarks].concat(SPEC.map(function (f) { return p[f.k] == null ? "" : p[f.k]; })); }
-$("stock-xlsx").onclick = function () { var rows = stockRows(); MH.exportExcel("pogo-pin-stock-" + stamp(), [{ name: "Stock", header: PIN_HEAD, rows: rows.map(pinCells) }]); };
+$("stock-xlsx").onclick = function () { var rows = stockRows(), sx = stripMoney(PIN_HEAD, rows.map(pinCells)); MH.exportExcel("pogo-pin-stock-" + stamp(), [{ name: "Stock", header: sx.header, rows: sx.rows }]); };
 $("order-csv").onclick = function () {
   var rows = orderRows();
   if (!rows.length) { toast("Nothing to order."); return; }
-  download("order-list-" + stamp() + ".csv", [PIN_HEAD.concat(["Order qty"])].concat(rows.map(function (r) { return pinCells(r.p).concat([r.order]); })));
+  var sx = stripMoney(PIN_HEAD.concat(["Order qty"]), rows.map(function (r) { return pinCells(r.p).concat([r.order]); }));
+  download("order-list-" + stamp() + ".csv", [sx.header].concat(sx.rows));
 };
 var LOG_HEAD = ["Date", "Entry", "Project / reason", "Pin", "Qty", "Issued to / supplier / remarks", "Issued by", "Reference"];
 function logCells(l) { var names = { issue: "Issued", "in": "Stock in", rm: "Removed" }; return [fmtDate(l.ts), names[l.type] || l.type, l.project, l.label, (l.type === "in" ? 1 : -1) * l.qty, l.to, l.byName, l.ref]; }
@@ -1101,7 +1110,7 @@ function pinModal(p, pre, after) {
     '<label>Make / brand</label><select id="e-brand"></select><label>Part number</label><input id="e-part" value="' + esc(p.part) + '">' +
     '<div class="row">' + (isNew ? '<div><label>Opening qty</label><input id="e-qty" type="number" min="0" step="1" value="0"></div>' : "") +
     '<div><label>Min</label><input id="e-min" type="number" min="0" value="' + p.min + '"></div><div><label>Max</label><input id="e-max" type="number" min="0" value="' + p.max + '"></div></div>' +
-    '<div class="row"><div><label>Location / rack</label><input id="e-loc" list="dl-loc" value="' + esc(p.location) + '"></div><div><label>Rate (₹ per pc)</label><input id="e-rate" type="number" min="0" step="any" value="' + (p.rate || "") + '"></div></div>' +
+    '<div class="row"><div><label>Location / rack</label><input id="e-loc" list="dl-loc" value="' + esc(p.location) + '"></div><div class="mv"><label>Rate (₹ per pc)</label><input id="e-rate" type="number" min="0" step="any" value="' + (p.rate || "") + '"></div></div>' +
     '<label>Vendor</label><input id="e-vendor" list="dl-vendor" value="' + esc(p.vendor) + '"><label>Remarks</label><input id="e-rem" value="' + esc(p.remarks) + '">' +
     '<div class="specbox"><b>Specification</b>' + specHtml("e", p) + "</div>" +
     '<div class="err" id="e-err"></div><div class="foot"><button class="btn" id="e-cancel">Cancel</button><button class="btn pri" id="e-ok">' + (isNew ? "Add pin" : "Save") + "</button></div>";

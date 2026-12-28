@@ -117,6 +117,10 @@
   .tabpick { display:flex; flex-wrap:wrap; gap:4px 12px; padding:0 0 8px 26px; font-size:12px; }
   .tabpick label { display:flex; align-items:center; gap:4px; }
   .tabpick .tp-all { font-weight:600; }
+  .valpick { padding:0 0 8px 26px; font-size:12.5px; } .valpick label { display:flex; align-items:center; gap:6px; font-weight:600; }
+  .chip.nov { opacity:.75; } .vtab td.vc, .vtab th.vc { text-align:center; }
+  .vbtn { border:1px solid var(--line); border-radius:8px; padding:2px 10px; font-weight:700; cursor:pointer; background:var(--card); }
+  .vbtn.on { background:#e7f8ee; color:#0f7a3d; border-color:#9fdcb7; } .vbtn.off { background:#fdecec; color:#b42318; border-color:#f3b4ae; }
   .pw { display:flex; gap:6px; } .pw input { flex:1; }
   .icard { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:16px 18px; margin-bottom:16px; max-width:900px; }
   .icard h3 { margin:0; } .icard textarea, .modal textarea { width:100%; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--ink); }
@@ -189,6 +193,7 @@
   <main>
     <div class="tabs">
       <button class="tab on" data-tab="users">Users &amp; access</button>
+      <button class="tab" data-tab="values">💰 Values</button>
       <button class="tab" data-tab="modules">Systems</button>
       <button class="tab" data-tab="integrations">Integrations</button>
     </div>
@@ -198,6 +203,15 @@
       <div class="wrap"><table>
         <thead><tr><th>Name</th><th>Email</th><th>Access</th><th>Status</th><th></th></tr></thead>
         <tbody id="users"></tbody>
+      </table></div>
+    </section>
+
+    <section id="tab-values" class="hide">
+      <div class="bar"><h3>💰 Who sees values and costs</h3></div>
+      <p class="hint" style="margin-top:0">Order values, prices, rates, stock value, PR value and money totals. <b>✔</b> = sees values · <b>✕</b> = values hidden · <b>–</b> = no access to that system. Click ✔ / ✕ to change it. Administrators always see everything.</p>
+      <div class="wrap"><table class="vtab">
+        <thead id="vals-h"></thead>
+        <tbody id="vals"></tbody>
       </table></div>
     </section>
 
@@ -390,14 +404,39 @@ $("to-home").onclick = function () { show("home"); };
 document.querySelectorAll(".tab").forEach(function (t) {
   t.onclick = function () {
     document.querySelectorAll(".tab").forEach(function (x) { x.classList.toggle("on", x === t); });
-    ["users", "modules", "integrations"].forEach(function (k) { $("tab-" + k).classList.toggle("hide", t.dataset.tab !== k); });
+    ["users", "values", "modules", "integrations"].forEach(function (k) { $("tab-" + k).classList.toggle("hide", t.dataset.tab !== k); });
     if (t.dataset.tab === "integrations") loadIntegrations();
   };
 });
 function loadAdmin() {
-  return rpc("admin_overview").then(function (d) { A = d; renderUsers(); renderMods(); })
+  return rpc("admin_overview").then(function (d) { A = d; renderUsers(); renderMods(); renderValues(); })
     .catch(function (e) { toast(msg(e), true); });
 }
+function modHasValues(slug) { var m = A.modules.filter(function (x) { return x.slug === slug; })[0]; return !!(m && m.has_values); }
+// default for a newly ticked system: PMS / CRM values only for their admins, others yes
+function valuesDefault(slug, role) { return slug === "projects" || slug === "crm" ? role === "admin" : true; }
+function renderValues() {
+  var mods = A.modules.filter(function (m) { return m.has_values; });
+  $("vals-h").innerHTML = "<tr><th>User</th>" + mods.map(function (m) { return '<th class="vc">' + esc(m.name) + "</th>"; }).join("") + "</tr>";
+  $("vals").innerHTML = A.users.filter(function (u) { return u.active; }).map(function (u) {
+    var i = A.users.indexOf(u);
+    return "<tr><td><b>" + esc(u.name || u.email) + '</b><div class="hint">' + esc(u.email) + "</div></td>" + mods.map(function (m) {
+      if (u.is_admin) return '<td class="vc"><span class="hint">admin – ✔</span></td>';
+      var v = u.modules[m.slug]; if (v == null) return '<td class="vc"><span class="hint">–</span></td>';
+      var on = !!accessOf(v).values;
+      return '<td class="vc"><button class="vbtn ' + (on ? "on" : "off") + '" data-vu="' + i + '" data-vm="' + esc(m.slug) + '" title="' + (on ? "Sees values – click to hide" : "Values hidden – click to show") + '">' + (on ? "✔" : "✕") + "</button></td>";
+    }).join("") + "</tr>";
+  }).join("");
+}
+$("vals").onclick = function (e) {
+  var b = e.target.closest("[data-vu]"); if (!b) return;
+  var u = A.users[+b.dataset.vu], mods = {};
+  Object.keys(u.modules).forEach(function (k) { var a = accessOf(u.modules[k]); mods[k] = { role: a.role, tabs: a.tabs, values: k === b.dataset.vm ? !a.values : !!a.values }; });
+  b.disabled = true;
+  rpc("admin_set_access", { p_email: u.email, p_name: u.name || "", p_is_admin: u.is_admin, p_active: u.active, p_modules: mods })
+    .then(function () { toast((mods[b.dataset.vm].values ? "Values shown to " : "Values hidden from ") + (u.name || u.email) + " in " + modName(b.dataset.vm) + "."); return loadAdmin(); })
+    .catch(function (e2) { b.disabled = false; toast(msg(e2), true); });
+};
 function modName(slug) { var m = A.modules.filter(function (x) { return x.slug === slug; })[0]; return m ? m.name : slug; }
 
 function renderUsers() {
@@ -406,7 +445,9 @@ function renderUsers() {
     var access = u.is_admin ? '<span class="badge">Administrator</span> <span class="hint">all systems</span>' :
       (Object.keys(u.modules).map(function (s) {
         var a = accessOf(u.modules[s]);
-        return '<span class="chip">' + esc(modName(s)) + " &middot; " + esc(a.role) + (a.tabs ? " &middot; " + a.tabs.length + " tab" + (a.tabs.length > 1 ? "s" : "") : "") + "</span>";
+        var hv = modHasValues(s);
+        return '<span class="chip' + (hv && !a.values ? " nov" : "") + '">' + esc(modName(s)) + " &middot; " + esc(a.role) + (a.tabs ? " &middot; " + a.tabs.length + " tab" + (a.tabs.length > 1 ? "s" : "") : "") +
+          (hv ? (a.values ? ' &middot; <span title="Sees values / cost">💰</span>' : ' &middot; <span title="Values hidden">no ₹</span>') : "") + "</span>";
       }).join("") || '<span class="hint">No systems</span>');
     return "<tr><td>" + esc(u.name || "") + "</td><td>" + esc(u.email) + "</td><td>" + access + "</td><td>" +
       (u.active ? '<span class="st-on">Active</span>' : '<span class="st-off">Disabled</span>') + '</td><td class="act">' +
@@ -450,15 +491,17 @@ function pwField() {
 function wireGen() { $("u-gen").onclick = function () { $("u-pass").value = genPassword(); }; }
 
 // access value is "role" (all tabs) or {role, tabs}
-function accessOf(v) { return typeof v === "string" ? { role: v, tabs: null } : { role: v.role, tabs: v.tabs || null }; }
+function accessOf(v) { return typeof v === "string" ? { role: v, tabs: null, values: null } : { role: v.role, tabs: v.tabs || null, values: v.values == null ? null : !!v.values }; }
 function moduleRows(sel) {
   return A.modules.map(function (m) {
-    var on = sel && Object.prototype.hasOwnProperty.call(sel, m.slug), a = on ? accessOf(sel[m.slug]) : { role: null, tabs: null };
+    var on = sel && Object.prototype.hasOwnProperty.call(sel, m.slug), a = on ? accessOf(sel[m.slug]) : { role: null, tabs: null, values: null };
+    var vOn = a.values == null ? valuesDefault(m.slug, a.role || m.roles[0]) : a.values;
     var tabs = m.tabs || [];
     return '<div class="modblock" data-block="' + esc(m.slug) + '"><div class="modrow"><label><input type="checkbox" data-m="' + esc(m.slug) + '"' + (on ? " checked" : "") + "> " + esc(m.name) + (m.active ? "" : ' <span class="hint">(hidden)</span>') + "</label>" +
       '<select data-r="' + esc(m.slug) + '">' + m.roles.map(function (r) { return "<option" + (a.role === r ? " selected" : "") + ">" + esc(r) + "</option>"; }).join("") + "</select></div>" +
       (tabs.length ? '<div class="tabpick" data-tp="' + esc(m.slug) + '"><label class="tp-all"><input type="checkbox" data-all="' + esc(m.slug) + '"' + (a.tabs ? "" : " checked") + "> All tabs</label>" +
-        tabs.map(function (t) { return '<label class="tp"><input type="checkbox" data-t="' + esc(m.slug) + '" value="' + esc(t.key) + '"' + (!a.tabs || a.tabs.indexOf(t.key) >= 0 ? " checked" : "") + "> " + esc(t.label) + "</label>"; }).join("") + "</div>" : "") + "</div>";
+        tabs.map(function (t) { return '<label class="tp"><input type="checkbox" data-t="' + esc(m.slug) + '" value="' + esc(t.key) + '"' + (!a.tabs || a.tabs.indexOf(t.key) >= 0 ? " checked" : "") + "> " + esc(t.label) + "</label>"; }).join("") + "</div>" : "") +
+      (m.has_values ? '<div class="valpick" data-vp="' + esc(m.slug) + '"><label><input type="checkbox" data-v="' + esc(m.slug) + '"' + (vOn ? " checked" : "") + (a.values == null ? "" : ' data-saved="1"') + "> 💰 Show values / cost in " + esc(m.name) + "</label></div>" : "") + "</div>";
   }).join("") + '<p class="hint" style="margin:6px 0 2px">Roles: <b>admin</b> = everything incl. delete; <b>editor</b> = add / edit; <b>viewer</b> = view only. Pogo Pin uses admin / storekeeper / viewer.</p>';
 }
 function collectModules() {
@@ -467,10 +510,11 @@ function collectModules() {
     if (!c.checked) return;
     var slug = c.dataset.m, role = document.querySelector('#modalbox select[data-r="' + slug + '"]').value;
     var all = document.querySelector('#modalbox input[data-all="' + slug + '"]');
-    if (!all || all.checked) { o[slug] = role; return; }
+    var vb = document.querySelector('#modalbox input[data-v="' + slug + '"]'), vals = vb ? vb.checked : false;
+    if (!all || all.checked) { o[slug] = { role: role, tabs: null, values: vals }; return; }
     var tabs = Array.prototype.filter.call(document.querySelectorAll('#modalbox input[data-t="' + slug + '"]'), function (x) { return x.checked; }).map(function (x) { return x.value; });
     if (!tabs.length) throw new Error("Choose at least one tab for " + modName(slug) + ", or tick All tabs.");
-    o[slug] = { role: role, tabs: tabs };
+    o[slug] = { role: role, tabs: tabs, values: vals };
   });
   return o;
 }
@@ -480,6 +524,7 @@ function syncAdminBox() {
     var slug = b.dataset.block, on = b.querySelector("input[data-m]").checked, all = b.querySelector("input[data-all]");
     b.querySelector("input[data-m]").disabled = adm;
     b.querySelector("select[data-r]").disabled = adm || !on;
+    var vp = b.querySelector(".valpick"); if (vp) vp.classList.toggle("hide", adm || !on);
     var tp = b.querySelector(".tabpick");
     if (tp) {
       tp.classList.toggle("hide", adm || !on);
@@ -489,6 +534,11 @@ function syncAdminBox() {
 }
 document.addEventListener("change", function (e) {
   if (!e.target.closest("#modalbox .mods")) return;
+  if (e.target.matches("input[data-v]")) e.target.dataset.touched = "1";
+  if (e.target.matches("select[data-r]")) {
+    var vb = document.querySelector('#modalbox input[data-v="' + e.target.dataset.r + '"]');
+    if (vb && !vb.dataset.touched && !vb.dataset.saved) vb.checked = valuesDefault(e.target.dataset.r, e.target.value);
+  }
   var all = e.target.closest("input[data-all]");
   if (all && all.checked) document.querySelectorAll('#modalbox input[data-t="' + all.dataset.all + '"]').forEach(function (x) { x.checked = true; });
   if ($("u-admin")) syncAdminBox();

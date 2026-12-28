@@ -53,7 +53,7 @@ with sync_playwright() as p:
     pg.click("#mok"); pg.wait_for_timeout(300)
     check("credentials shown once", "ravi@x.com" in pg.inner_text("#modalbox") and pw in pg.inner_text("#modalbox"))
     call = pg.evaluate("__calls[__calls.length-1]")
-    check("sent create_user with lowercased email and module role", call["action"]=="create_user" and call["email"]=="ravi@x.com" and call["modules"]=={"pogopin":"storekeeper"}, call)
+    check("sent create_user with lowercased email and module role", call["action"]=="create_user" and call["email"]=="ravi@x.com" and call["modules"]=={"pogopin":{"role":"storekeeper","tabs":None,"values":True}}, call)
     pg.click("#c-done"); pg.wait_for_timeout(200)
     check("new user row shows module chip", "Pogo Pin Stock · storekeeper" in pg.inner_text("#users"), pg.inner_text("#users"))
     # tab-wise access
@@ -64,7 +64,7 @@ with sync_playwright() as p:
     pg.uncheck('input[data-all="crm"]'); pg.uncheck('input[data-t="crm"][value="dash"]'); pg.uncheck('input[data-t="crm"][value="reports"]')
     pg.click("#mok"); pg.wait_for_timeout(300)
     call = pg.evaluate("__calls[__calls.length-1]")
-    check("restricted tabs sent as {role, tabs}", call["modules"]=={"crm":{"role":"editor","tabs":["new","leads"]}}, call["modules"])
+    check("restricted tabs sent as {role, tabs}", call["modules"]=={"crm":{"role":"editor","tabs":["new","leads"],"values":False}}, call["modules"])
     pg.click("#c-done"); pg.wait_for_timeout(200)
     check("chip shows tab count", "Sales CRM · editor · 2 tabs" in pg.inner_text("#users"), pg.inner_text("#users"))
     pg.click("#add-user"); pg.fill("#u-email","z@x.com"); pg.check('input[data-m="crm"]'); pg.uncheck('input[data-all="crm"]')

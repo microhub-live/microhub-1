@@ -52,7 +52,7 @@
     var f = [{ key: "po_number", label: "PO number / order ID", required: true },
       { key: "party_name", label: "Party name", "default": p.party_name },
       { key: "expected_date", label: "Expected delivery", type: "date", "default": p.expected_date || "" },
-      { key: "value", label: "Final value (₹)", type: "number", min: 0, "default": p.value }];
+      { key: "value", label: "Final value (₹)", type: "number", min: 0, money: true, "default": p.value }];
     M.modalForm("<h2>PO provided: " + esc(p.pr_no) + '</h2><div class="sub">' + esc(p.item) + "</div>" + M.formHtml(f, p, "po-"), "Mark ordered", function () {
       var o = M.readForm(f, "po-"); o.status = "Ordered";
       return M.update("pr_requests", p.id, o).then(function () { M.toast("Marked as ordered."); after(); });
@@ -70,7 +70,7 @@
   function approveModal(p, ok, after) {
     var f = [{ key: "approved_by", label: "Approved by", type: "select", options: settings.approvers, required: true },
       { key: "approval_note", label: "Note", type: "textarea", rows: 2 }];
-    M.modalForm("<h2>" + (ok ? "Approve" : "Reject") + " " + esc(p.pr_no) + '</h2><div class="sub">' + esc(p.item) + " &middot; " + M.money(p.value) + " &middot; " + esc(p.project_code) + "</div>" + M.formHtml(f, {}, "ap-"),
+    M.modalForm("<h2>" + (ok ? "Approve" : "Reject") + " " + esc(p.pr_no) + '</h2><div class="sub">' + esc(p.item) + (SV() ? " &middot; " + M.money(p.value) : "") + " &middot; " + esc(p.project_code) + "</div>" + M.formHtml(f, {}, "ap-"),
       ok ? "Approve" : "Reject", function () {
         var o = M.readForm(f, "ap-"); o.approval_status = ok ? "Approved" : "Rejected";
         return M.update("pr_requests", p.id, o).then(function () { M.toast(ok ? "Approved." : "Rejected."); after(); });
@@ -92,24 +92,25 @@
 
   function prView(p) {
     var rows = [["PR date", M.fmtDate(p.pr_date)], ["PR person", p.pr_person], ["Project code", p.project_code], ["Person name (purchase by)", p.person_name],
-      ["Item / material", p.item], ["Why needed", p.purpose], ["Qty", M.fmtNum(p.qty) + " " + p.unit], ["Value", M.money(p.value)],
+      ["Item / material", p.item], ["Why needed", p.purpose], ["Qty", M.fmtNum(p.qty) + " " + p.unit]].concat(SV() ? [["Value", M.money(p.value)]] : []).concat([
       ["Purchase link / quotation", null], ["Party name", p.party_name], ["Expected lead", M.fmtDate(p.expected_date) + (delayed(p) ? "  (DELAYED)" : "")],
       ["Priority", p.priority], ["PO / order ID", p.po_number], ["Approval", p.approval_status + (p.approved_by ? " by " + p.approved_by + " on " + M.fmtDateTime(p.approved_at) : "") + (p.approval_note ? " - " + p.approval_note : "")],
       ["Status", p.status + (p.closed_at ? " on " + M.fmtDateTime(p.closed_at) : "")], ["Reason", p.reason + (p.reason_note ? " - " + p.reason_note : "")],
       ["Inward", p.inward_qty != null ? M.fmtNum(p.inward_qty) + " " + p.unit + " on " + M.fmtDate(p.inward_date) + " by " + p.inward_person : ""],
-      ["Verification", p.verification + (p.inward_note ? " - " + p.inward_note : "")], ["Created", M.fmtDateTime(p.created_at) + " by " + p.created_by]];
+      ["Verification", p.verification + (p.inward_note ? " - " + p.inward_note : "")], ["Created", M.fmtDateTime(p.created_at) + " by " + p.created_by]]);
     return '<div class="sub">' + esc(p.pr_no) + " &middot; " + stPill(p) + "</div><dl class=\"view\">" + rows.map(function (x) {
       return "<dt>" + esc(x[0]) + "</dt><dd>" + (x[1] === null ? linkHtml(p.link) : esc(x[1] || "")) + "</dd>";
     }).join("") + "</dl>";
   }
 
+  function SV() { return A.seeValues(); }
   var COLS = [
     { key: "pr_no", label: "PR No" },
     { key: "pr_date", label: "Date", fmt: function (p) { return esc(M.fmtDate(p.pr_date)); }, text: function (p) { return p.pr_date; } },
     { key: "pr_person", label: "PR person" }, { key: "project_code", label: "Project" }, { key: "person_name", label: "Person name" },
     { key: "item", label: "Item", cls: "wrapcell" },
     { key: "qty", label: "Qty", num: true, fmt: function (p) { return M.fmtNum(p.qty) + " " + esc(p.unit); }, text: function (p) { return M.num(p.qty); } },
-    { key: "value", label: "Value", num: true, fmt: function (p) { return M.money(p.value); }, text: function (p) { return M.num(p.value); } },
+    { key: "value", label: "Value", num: true, money: true, fmt: function (p) { return M.money(p.value); }, text: function (p) { return M.num(p.value); } },
     { key: "link", label: "Link / quotation", fmt: function (p) { return linkHtml(p.link); } },
     { key: "party_name", label: "Party" },
     { key: "expected_date", label: "Expected", fmt: function (p) { return esc(M.fmtDate(p.expected_date)); }, text: function (p) { return p.expected_date || ""; } },
@@ -126,7 +127,7 @@
         '<label class="hint d-cust hide">From <input type="date" id="d-from"></label><label class="hint d-cust hide">To <input type="date" id="d-to"></label><span class="grow"></span><span id="d-total" class="summary"></span></div>' +
         '<div class="grid"><div><h3>By employee (PR person)</h3><div id="d-emp"></div></div><div><h3>By project</h3><div id="d-proj"></div></div><div><h3>By day</h3><div id="d-day"></div></div></div></div>' +
         '<div class="grid gap"><div class="card"><h3>PR status</h3><div id="d-st"></div></div><div class="card"><h3>Close / delay reasons</h3><div id="d-rs"></div></div>' +
-        '<div class="card"><h3>Approvals (above ₹' + M.fmtNum(settings.approval_limit) + ')</h3><div id="d-ap"></div></div><div class="card"><h3>Open PR value by project</h3><div id="d-oproj"></div></div></div>' +
+        '<div class="card"><h3>Approvals (above ₹' + M.fmtNum(settings.approval_limit) + ')</h3><div id="d-ap"></div></div>' + (SV() ? '<div class="card"><h3>Open PR value by project</h3><div id="d-oproj"></div></div>' : "") + "</div>" +
         '<div class="card gap"><h3>Delayed &amp; urgent PRs</h3><div id="d-late"></div></div>';
       var open = prs.filter(isOpen), late = prs.filter(delayed);
       var urgent = prs.filter(function (p) { return p.priority === "Urgent" && isOpen(p); });
@@ -134,11 +135,11 @@
         { label: "Open PRs", value: open.length, cls: "g1" }, { label: "Closed PRs", value: prs.filter(function (p) { return p.status === "Closed"; }).length, cls: "g2" },
         { label: "Delayed PRs", value: late.length, cls: "g4" }, { label: "Urgent PRs (open)", value: urgent.length, cls: "g3" },
         { label: "Waiting approval", value: prs.filter(function (p) { return p.approval_status === "Pending" && p.status !== "Cancelled"; }).length, cls: "g6" },
-        { label: "Open PR value", value: M.money(open.reduce(function (s, p) { return s + M.num(p.value); }, 0)), cls: "g5" }]);
+      ].concat(SV() ? [{ label: "Open PR value", value: M.money(open.reduce(function (s, p) { return s + M.num(p.value); }, 0)), cls: "g5" }] : []));
       M.pie("d-st", M.groupSum(prs, function (p) { return p.status; }), { donut: true, colors: ST_COLORS, centerLabel: "PRs" });
       M.pie("d-rs", M.groupSum(prs.filter(function (p) { return p.reason; }), function (p) { return p.reason; }), { donut: true, centerLabel: "with reason" });
       M.pie("d-ap", M.groupSum(prs.filter(function (p) { return p.approval_status !== "Not needed"; }), function (p) { return p.approval_status; }), { donut: true, colors: { Pending: "#f59e0b", Approved: "#22c55e", Rejected: "#ef4444" }, centerLabel: "PRs" });
-      M.bars("d-oproj", M.groupSum(open, function (p) { return p.project_code; }, function (p) { return p.value; }), { fmt: M.money });
+      if (SV()) M.bars("d-oproj", M.groupSum(open, function (p) { return p.project_code; }, function (p) { return p.value; }), { fmt: M.money });
       M.table($("d-late"), {
         columns: [COLS[0], COLS[3], COLS[5], COLS[7], COLS[9], COLS[10], { key: "priority", label: "Priority", fmt: function (p) { return p.priority === "Urgent" ? M.pill("Urgent", "bad") : "Normal"; } }, COLS[13], COLS[14]],
         rows: prs.filter(function (p) { return delayed(p) || (p.priority === "Urgent" && isOpen(p)); }), empty: "No delayed or urgent PRs."
@@ -149,11 +150,12 @@
         if (v === "day") from = t; else if (v === "month") from = t.slice(0, 8) + "01"; else if (v === "year") from = t.slice(0, 5) + "01-01";
         else if (v === "custom") { from = $("d-from").value; to = $("d-to").value || t; }
         var rows = prs.filter(function (p) { return PURCHASED.indexOf(p.status) >= 0 && (!from || p.pr_date >= from) && (!to || p.pr_date <= to); });
-        $("d-total").innerHTML = "Total purchase <b>" + M.money(rows.reduce(function (s, p) { return s + M.num(p.value); }, 0)) + "</b> in " + rows.length + " PR(s)";
-        M.pie("d-emp", M.groupSum(rows, function (p) { return p.pr_person; }, function (p) { return p.value; }), { donut: true, fmt: M.money, top: 8, centerLabel: "purchase" });
-        M.pie("d-proj", M.groupSum(rows, function (p) { return p.project_code; }, function (p) { return p.value; }), { donut: true, fmt: M.money, top: 8, centerLabel: "purchase" });
-        var days = M.groupSum(rows, function (p) { return p.pr_date; }, function (p) { return p.value; }).sort(function (a, b) { return b.label.localeCompare(a.label); });
-        M.bars("d-day", days.map(function (d) { return { label: M.fmtDate(d.label), value: d.value }; }), { fmt: M.money, top: 15 });
+        var sv = SV(), vf = sv ? function (p) { return p.value; } : undefined, fo = sv ? { fmt: M.money } : {};
+        $("d-total").innerHTML = sv ? "Total purchase <b>" + M.money(rows.reduce(function (s, p) { return s + M.num(p.value); }, 0)) + "</b> in " + rows.length + " PR(s)" : "<b>" + rows.length + "</b> PR(s) purchased";
+        M.pie("d-emp", M.groupSum(rows, function (p) { return p.pr_person; }, vf), Object.assign({ donut: true, top: 8, centerLabel: sv ? "purchase" : "PRs" }, fo));
+        M.pie("d-proj", M.groupSum(rows, function (p) { return p.project_code; }, vf), Object.assign({ donut: true, top: 8, centerLabel: sv ? "purchase" : "PRs" }, fo));
+        var days = M.groupSum(rows, function (p) { return p.pr_date; }, vf).sort(function (a, b) { return b.label.localeCompare(a.label); });
+        M.bars("d-day", days.map(function (d) { return { label: M.fmtDate(d.label), value: d.value }; }), Object.assign({ top: 15 }, fo));
       }
       ["d-period", "d-from", "d-to"].forEach(function (id) { $(id).onchange = period; });
       period();
@@ -198,7 +200,7 @@
           { key: "pr_date", label: "Month", options: function (r) { return M.uniq(r.map(function (p) { return p.pr_date.slice(0, 7); })).reverse(); }, match: function (p, v) { return p.pr_date.slice(0, 7) === v; } }],
         columns: COLS,
         summary: function (rows) {
-          return '<p class="summary"><b>' + rows.length + "</b> PR(s) &middot; Value <b>" + M.money(rows.reduce(function (s, p) { return s + M.num(p.value); }, 0)) + "</b> &middot; Delayed <b>" +
+          return '<p class="summary"><b>' + rows.length + "</b> PR(s)" + (SV() ? " &middot; Value <b>" + M.money(rows.reduce(function (s, p) { return s + M.num(p.value); }, 0)) + "</b>" : "") + " &middot; Delayed <b>" +
             rows.filter(delayed).length + "</b> &middot; Urgent <b>" + rows.filter(function (p) { return p.priority === "Urgent"; }).length + "</b></p>";
         },
         viewTitle: function (p) { return p.item; }, view: prView,
@@ -298,13 +300,16 @@
         var header = [label.charAt(0).toUpperCase() + label.slice(1), "PRs", "Value", "Open", "Closed", "Delayed", "Urgent"];
         var trow = list.map(function (x) { return [by === "pr_date" ? x.k : x.k, x.n, M.r2(x.v), x.open, x.closed, x.late, x.urgent]; });
         var tot = ["Total"].concat([1, 2, 3, 4, 5, 6].map(function (i) { return M.r2(trow.reduce(function (s, r) { return s + r[i]; }, 0)); }));
+        var keepI = function (r) { return SV() ? r : r.filter(function (x, i) { return i !== 2; }); };
+        header = keepI(header); trow = trow.map(keepI); tot = keepI(tot);
         cur = { title: "PR report " + $("r-by").selectedOptions[0].text.toLowerCase(), subtitle: ($("r-from").value || "start") + " to " + ($("r-to").value || "today") + ($("r-purch").checked ? " - purchased only" : ""), header: header, rows: trow.concat(trow.length ? [tot] : []), boldLast: true, all: rows };
-        M.pie("r-chart", list.map(function (x) { return { label: x.k, value: M.r2(x.v) }; }), { donut: true, fmt: M.money, top: 9, centerLabel: "value" });
-        M.table($("r-tbl"), { columns: header.map(function (h, i) { return { key: "c" + i, label: h, num: i > 0, fmt: function (r) { return i === 2 ? M.money(r[i]) : esc(r[i]); }, sort: function (r) { return r[i]; } }; }), rows: cur.rows, empty: "No PRs in this period." });
+        M.pie("r-chart", list.map(function (x) { return { label: x.k, value: SV() ? M.r2(x.v) : x.n }; }), SV() ? { donut: true, fmt: M.money, top: 9, centerLabel: "value" } : { donut: true, top: 9, centerLabel: "PRs" });
+        M.table($("r-tbl"), { columns: header.map(function (h, i) { return { key: "c" + i, label: h, num: i > 0, fmt: function (r) { return i === 2 && SV() ? M.money(r[i]) : esc(r[i]); }, sort: function (r) { return r[i]; } }; }), rows: cur.rows, empty: "No PRs in this period." });
       }
       $("r-x").innerHTML = M.exportBar(function () {
-        var full = { name: "PR Sheet", header: COLS.map(function (c) { return c.label; }).concat(["Purpose", "Priority", "Reason details", "Inward person", "Inward qty", "Inward date", "Verification"]),
-          rows: cur.all.map(function (p) { return COLS.map(function (c) { return c.text ? c.text(p) : (p[c.key] == null ? "" : p[c.key]); }).concat([p.purpose, p.priority, p.reason_note, p.inward_person, p.inward_qty == null ? "" : M.num(p.inward_qty), p.inward_date || "", p.verification]); }) };
+        var EC = M.vis(COLS);
+        var full = { name: "PR Sheet", header: EC.map(function (c) { return c.label; }).concat(["Purpose", "Priority", "Reason details", "Inward person", "Inward qty", "Inward date", "Verification"]),
+          rows: cur.all.map(function (p) { return EC.map(function (c) { return c.text ? c.text(p) : (p[c.key] == null ? "" : p[c.key]); }).concat([p.purpose, p.priority, p.reason_note, p.inward_person, p.inward_qty == null ? "" : M.num(p.inward_qty), p.inward_date || "", p.verification]); }) };
         return Object.assign({}, cur, { sheets: [{ name: "Summary", header: cur.header, rows: cur.rows }, full] });
       }, function () { return "PR-report-" + M.today(); });
       ["r-from", "r-to", "r-by", "r-purch"].forEach(function (id) { $(id).onchange = build; });

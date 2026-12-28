@@ -22,7 +22,7 @@
       "My performance for each person; team load for everybody; detailed team performance for the admin",
       "Order values and customer names are shown only to the admin (users see the customer prefix)"] },
     { v: "R1.x", date: "2026-12-15", items: ["Projects, status board by status, daily updates, team, reports, settings"] }];
-  var P = { projects: [], stages: [], updates: [], templates: [], tstages: [], lists: [], settings: null, people: [], customers: [], values: {}, admin: false };
+  var P = { projects: [], stages: [], updates: [], templates: [], tstages: [], lists: [], settings: null, people: [], customers: [], values: {}, admin: false, money: false };
   var PRIO = ["Normal", "High", "Urgent"];
   var DAYS = [15, 20, 30, 45, 60, 90];
   var ST_ICON = { done: "✔", work: "●", stuck: "!", late: "⏰", wait: "", skip: "–" };
@@ -43,7 +43,8 @@
       P.stages = r[1]; P.updates = r[2]; P.templates = r[3]; P.tstages = r[4]; P.lists = r[5]; P.settings = r[6]; P.people = r[7] || [];
       // while the admin views as another user, show what that user would see
       P.admin = A.viewAs ? (A.me.is_admin === true || A.me.role === "admin") : r[8] === true;
-      P.values = {}; if (P.admin) (r[9] || []).forEach(function (v) { P.values[v.project_id] = v; });
+      P.money = A.seeValues();
+      P.values = {}; if (P.money) (r[9] || []).forEach(function (v) { P.values[v.project_id] = v; });
       return P.admin && !P.customers.length ? safe(M.all("customers", { order: "prefix" })).then(function (c) { P.customers = c; return P; }) : P;
     });
   }
@@ -142,17 +143,17 @@
         var pos = function (c) { var i = defOrder.indexOf(c.n); return i >= 0 ? i + 1 : c.sum / c.k + 0.5; };
         var cl = Object.keys(cols).map(function (k) { return cols[k]; }).sort(function (a, b) { return pos(a) - pos(b); });
         var act = rows.filter(active), stuck = P.stages.filter(function (s) { var p = byId(s.project_id); return p && active(p) && s.status === "Stuck"; });
-        M.counts("b-k", [{ label: "Projects shown", value: rows.length, cls: "g1", sub: P.admin ? lakh(rows.reduce(function (a, p) { return a + val(p); }, 0)) : "" },
+        M.counts("b-k", [{ label: "Projects shown", value: rows.length, cls: "g1", sub: P.money ? lakh(rows.reduce(function (a, p) { return a + val(p); }, 0)) : "" },
           { label: "Late", value: rows.filter(pLate).length, cls: "g4" }, { label: "Stuck stages", value: stuck.filter(function (s) { return rows.indexOf(byId(s.project_id)) >= 0; }).length, cls: "g3" },
           { label: "Due in 7 days", value: act.filter(function (p) { var d = dLeft(p); return d != null && d >= 0 && d <= 7; }).length, cls: "g2" }]);
         if (!rows.length) { $("b-t").innerHTML = '<div class="card nodata">No projects for these filters.</div>'; return; }
-        $("b-t").innerHTML = '<table class="bt"><thead><tr><th class="sc">Project</th><th>Owner</th><th>Deadline</th>' + cl.map(function (c) { return '<th class="stc"><span>' + esc(c.n) + "</span></th>"; }).join("") + "<th>Progress</th>" + (P.admin ? '<th class="num">Value</th>' : "") + "</tr></thead><tbody>" +
+        $("b-t").innerHTML = '<table class="bt"><thead><tr><th class="sc">Project</th><th>Owner</th><th>Deadline</th>' + cl.map(function (c) { return '<th class="stc"><span>' + esc(c.n) + "</span></th>"; }).join("") + "<th>Progress</th>" + (P.money ? '<th class="num">Value</th>' : "") + "</tr></thead><tbody>" +
           rows.map(function (p) {
             var ss = stOf(p), c = cur(p);
             return '<tr class="' + (p.state === "On hold" ? "rh" : pLate(p) ? "rl" : "") + '"><td class="sc"><span class="pc" data-p="' + esc(p.id) + '">' + esc(p.project_code) + "</span> " + prioTag(p) + '<div class="pt">' + esc(p.title) + "</div>" + custHtml(p) + "</td>" +
               "<td>" + esc(p.engineer || "-") + "</td><td>" + dueHtml(p) + "</td>" +
               cl.map(function (col) { var s = ss.filter(function (x) { return x.name === col.n; })[0]; return '<td class="dc">' + (s ? '<i class="d ' + dot(s) + '" data-st="' + esc(s.id) + '">' + ST_ICON[dot(s)] + "</i>" : '<span class="nd">·</span>') + "</td>"; }).join("") +
-              '<td class="pg">' + progBar(p) + (c ? '<div class="why">' + esc(c.name) + ((c.owners || []).length ? " · " + esc(c.owners.join(", ")) : "") + "</div>" : "") + "</td>" + (P.admin ? '<td class="num">' + esc(money(p)) + "</td>" : "") + "</tr>";
+              '<td class="pg">' + progBar(p) + (c ? '<div class="why">' + esc(c.name) + ((c.owners || []).length ? " · " + esc(c.owners.join(", ")) : "") + "</div>" : "") + "</td>" + (P.money ? '<td class="num">' + esc(money(p)) + "</td>" : "") + "</tr>";
           }).join("") + "</tbody></table>";
       };
       ["b-q"].forEach(function (id) { $(id).oninput = draw; });
@@ -214,7 +215,7 @@
       '<div class="sub">' + custHtml(p) + " · owner <b>" + esc(p.engineer || "-") + "</b> · " + esc(p.state) + (p.state === "On hold" ? " – " + esc(p.hold_reason || "") : "") + "</div>" +
       '<div class="pinfo">' + [["PO", (p.po_number || "-") + (p.po_date ? " · " + M.fmtDate(p.po_date) : "")], ["Committed", p.committed_days ? p.committed_days + " days" : "-"], ["Deadline", p.target_date ? M.fmtDate(p.target_date) : "-"],
         ["Progress", (p.progress || 0) + "%"], ["Hours", hrs(work) + " h"], ["Template", (P.templates.filter(function (t) { return t.id === p.template_id; })[0] || {}).name || "-"]]
-        .concat(P.admin ? [["Value", money(p) || "-"]] : []).map(function (x) { return '<div><div class="why">' + esc(x[0]) + "</div><b>" + esc(x[1]) + "</b></div>"; }).join("") + "</div>" +
+        .concat(P.money ? [["Value", money(p) || "-"]] : []).map(function (x) { return '<div><div class="why">' + esc(x[0]) + "</div><b>" + esc(x[1]) + "</b></div>"; }).join("") + "</div>" +
       '<div class="wrap"><table class="t stt"><thead><tr><th>#</th><th>Stage</th><th>Who</th><th>Plan</th><th>Done</th><th class="num">Hours</th><th></th></tr></thead><tbody>' +
       ss.map(function (s, i) { var h = hrs(sUps(s).filter(function (u) { return u.kind === "work"; })); return '<tr data-s="' + esc(s.id) + '"><td>' + (i + 1) + '</td><td><i class="d ' + dot(s) + '">' + ST_ICON[dot(s)] + "</i> <b>" + esc(s.name) + "</b>" + (s.status === "Stuck" ? '<div class="late">' + esc(s.stuck_reason || "") + "</div>" : "") + "</td><td>" + esc((s.owners || []).join(", ")) + "</td><td>" + esc(s.plan_end ? M.fmtDate(s.plan_end) : "-") + (sLate(s) ? ' <span class="late">late</span>' : "") + "</td><td>" + (s.done_at ? esc(M.fmtDate(String(s.done_at).slice(0, 10))) + (s.plan_end && String(s.done_at).slice(0, 10) > s.plan_end ? ' <span class="late">+' + Math.round((Date.parse(String(s.done_at).slice(0, 10)) - Date.parse(s.plan_end)) / 86400000) + "d</span>" : ' <span class="okc">on time</span>') : "") + '</td><td class="num">' + (h || "") + '</td><td class="sact"><button class="btn sm" data-os="' + esc(s.id) + '">Open</button>' +
         (sted ? '<button class="btn xs" data-se="rename" data-sid="' + esc(s.id) + '" title="Rename">✎</button><button class="btn xs" data-se="up" data-sid="' + esc(s.id) + '" title="Move up">▲</button><button class="btn xs" data-se="down" data-sid="' + esc(s.id) + '" title="Move down">▼</button>' +
@@ -273,12 +274,12 @@
         '<input id="pf-d" type="number" min="1" style="width:90px" value="' + esc(r.committed_days || "") + '" placeholder="days"> <span id="pf-dl" class="why"></span></div></div>' +
       '<div><label for="pf-tp">Stage template</label>' + sel("pf-tp", P.templates.filter(function (t) { return t.active; }).map(function (t) { return { v: t.id, l: t.name + (t.is_default ? " (default)" : "") }; }), r.template_id || (P.templates.filter(function (t) { return t.is_default; })[0] || {}).id) + "</div>" +
       '<div><label for="pf-pr">Priority</label>' + sel("pf-pr", PRIO, r.priority || "Normal") + "</div>" +
-      (P.admin ? '<div><label for="pf-v">Order value (admin only)</label><div style="display:flex;gap:6px"><input id="pf-v" type="number" min="0" value="' + esc(v.po_value || "") + '">' + sel("pf-cu", ["INR", "USD"], v.po_currency || "INR") + "</div></div>" : "") +
+      (P.money ? '<div><label for="pf-v">Order value</label><div style="display:flex;gap:6px"><input id="pf-v" type="number" min="0" value="' + esc(v.po_value || "") + '">' + sel("pf-cu", ["INR", "USD"], v.po_currency || "INR") + "</div></div>" : "") +
       '<div class="full"><label for="pf-n">Notes</label><input id="pf-n" value="' + esc(r.notes || "") + '"></div></div>',
       p ? "Save" : "＋ Create project", function () {
         var o = { id: p ? p.id : "", title: $("pf-t").value.trim(), engineer: $("pf-o").value, po_number: $("pf-pn").value.trim(), po_date: $("pf-pd").value, committed_days: $("pf-d").value, template_id: $("pf-tp").value, priority: $("pf-pr").value, notes: $("pf-n").value.trim() };
         if (cust.length) o.customer_id = $("pf-c").value; else o.customer = $("pf-c").value.trim();
-        if (P.admin) { o.po_value = $("pf-v").value; o.po_currency = $("pf-cu").value; }
+        if (P.money) { o.po_value = $("pf-v").value; o.po_currency = $("pf-cu").value; }
         if (!o.title) throw new Error("Enter the project name."); if (!o.engineer) throw new Error("Choose the owner."); if (!o.committed_days) throw new Error("Choose the committed days (deadline).");
         return rpc("pm_project_save", { p: o }).then(function (x) { M.closeModal(); M.toast((p ? "Saved " : "Created ") + x.project_code + "."); return A.show(A.cur, true); });
       }, { wide: true });
@@ -403,8 +404,8 @@
         '<div class="card"><h3>Hours this month per person</h3><div id="d-hrs"></div></div>' +
         '<div class="card"><h3>Running projects per owner</h3><div id="d-own"></div></div></div>' +
         '<div class="card gap"><h3>⏰ Late, stuck and due in 7 days</h3><div id="d-late"></div></div>';
-      M.counts("d-k", [{ label: "Running projects", value: act.length, cls: "g1", sub: P.admin ? lakh(sum(act)) : "" }, { label: "On hold", value: hold.length, cls: "g3", sub: P.admin ? lakh(sum(hold)) : "" },
-        { label: "Late", value: late.length, cls: "g4", sub: P.admin && late.length ? lakh(sum(late)) : "" }, { label: "Due in 7 days", value: soon.length, cls: "g2" },
+      M.counts("d-k", [{ label: "Running projects", value: act.length, cls: "g1", sub: P.money ? lakh(sum(act)) : "" }, { label: "On hold", value: hold.length, cls: "g3", sub: P.money ? lakh(sum(hold)) : "" },
+        { label: "Late", value: late.length, cls: "g4", sub: P.money && late.length ? lakh(sum(late)) : "" }, { label: "Due in 7 days", value: soon.length, cls: "g2" },
         { label: "Stuck stages", value: stuck.length, cls: "g4" }, { label: "Completed this month", value: doneM.length, cls: "g6", sub: doneM.length ? okM.length + " on time" : "" }]);
       var plist = function (title, l) { listModal(title, l); };
       var curName = function (p) { var c = cur(p); return c ? c.name : "(no stage)"; };
@@ -428,7 +429,7 @@
       { key: "customer", label: "Customer", fmt: custHtml }, { key: "engineer", label: "Owner" },
       { key: "cur", label: "Now at / problem", fmt: function (p) { var c = cur(p), sk = stOf(p).filter(function (s) { return s.status === "Stuck"; })[0]; return (c ? '<i class="d ' + dot(c) + '">' + ST_ICON[dot(c)] + "</i> " + esc(c.name) : "-") + (sk ? '<div class="late">! ' + esc(sk.name) + ": " + esc(sk.stuck_reason || "") + "</div>" : "") + (p.state === "On hold" ? '<div class="hold">⏸ ' + esc(p.hold_reason || "") + "</div>" : ""); }, sort: function (p) { var c = cur(p); return c ? c.seq : 99; } },
       { key: "progress", label: "Progress", fmt: progBar, sort: function (p) { return p.progress || 0; } },
-      { key: "target_date", label: "Deadline", fmt: dueHtml, sort: function (p) { return p.target_date || "9999"; } }].concat(P.admin ? [{ key: "val", label: "Value", num: true, fmt: money, sort: val }] : []) });
+      { key: "target_date", label: "Deadline", fmt: dueHtml, sort: function (p) { return p.target_date || "9999"; } }].concat(P.money ? [{ key: "val", label: "Value", num: true, fmt: money, sort: val }] : []) });
     box.addEventListener("click", function (e) { var pc = e.target.closest("[data-p]"); if (pc) projectModal(byId(pc.dataset.p)); });
   }
   function listModal(title, rows) {
@@ -450,8 +451,8 @@
       $("pj-q").oninput = draw; $("pj-s").onchange = draw; $("pj-o").onchange = draw; draw();
       if ($("pj-new")) $("pj-new").onclick = function () { projectForm(null); };
       $("pj-x").onclick = function () {
-        M.exportExcel("Projects " + today(), [{ name: "Projects", header: ["Project", "Name", "Customer"].concat(P.admin ? ["Customer name"] : []).concat(["Owner", "State", "Hold reason", "Now at", "Progress %", "PO", "PO date", "Committed days", "Deadline", "Delivered", "Hours"]).concat(P.admin ? ["Value", "Currency"] : []),
-          rows: rows().map(function (p) { var c = cur(p), v = P.values[p.id] || {}; return [p.project_code, p.title, p.customer].concat(P.admin ? [custName(p)] : []).concat([p.engineer, p.state, p.hold_reason || "", c ? c.name : "", p.progress || 0, p.po_number, p.po_date || "", p.committed_days || "", p.target_date || "", p.delivered_date || "", hrs(pUps(p).filter(function (u) { return u.kind === "work"; }))]).concat(P.admin ? [M.num(v.po_value), v.po_currency || "INR"] : []); }) },
+        M.exportExcel("Projects " + today(), [{ name: "Projects", header: ["Project", "Name", "Customer"].concat(P.admin ? ["Customer name"] : []).concat(["Owner", "State", "Hold reason", "Now at", "Progress %", "PO", "PO date", "Committed days", "Deadline", "Delivered", "Hours"]).concat(P.money ? ["Value", "Currency"] : []),
+          rows: rows().map(function (p) { var c = cur(p), v = P.values[p.id] || {}; return [p.project_code, p.title, p.customer].concat(P.admin ? [custName(p)] : []).concat([p.engineer, p.state, p.hold_reason || "", c ? c.name : "", p.progress || 0, p.po_number, p.po_date || "", p.committed_days || "", p.target_date || "", p.delivered_date || "", hrs(pUps(p).filter(function (u) { return u.kind === "work"; }))]).concat(P.money ? [M.num(v.po_value), v.po_currency || "INR"] : []); }) },
           { name: "Stages", header: ["Project", "#", "Stage", "Who", "Status", "Plan start", "Plan end", "Started", "Done", "Done by", "Stuck reason", "Hours"],
             rows: P.stages.filter(function (s) { return rows().indexOf(byId(s.project_id)) >= 0; }).map(function (s) { var p = byId(s.project_id); return [p.project_code, s.seq, s.name, (s.owners || []).join(", "), s.status, s.plan_start || "", s.plan_end || "", s.started_at ? M.fmtDateTime(s.started_at) : "", s.done_at ? M.fmtDateTime(s.done_at) : "", s.done_by || "", s.stuck_reason || "", hrs(sUps(s).filter(function (u) { return u.kind === "work"; }))]; }) }]);
       };

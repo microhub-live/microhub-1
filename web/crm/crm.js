@@ -295,7 +295,7 @@
   function curMoney(c, n) { return c === "USD" ? "$" + M.num(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : M.money(n); }
   function curText(c, n) { return c === "USD" ? "USD " + M.num(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "Rs. " + M.num(n).toLocaleString("en-IN", { maximumFractionDigits: 2 }); }
   // rupee totals (pipeline, won value) are for the portal admin only
-  function seeMoney() { return A.isPortalAdmin(); }
+  function seeMoney() { return A.seeValues(); }
   function poGot(l) { var s = qstat[l.id]; return !!(s && s.po); }
   function qLabel(l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Quotation sent" : "Quotation pending"; }
   function qPill(l) {
@@ -324,7 +324,7 @@
       { key: "source", label: "Lead came from", type: "select", options: function () { return listOptions("source", ""); }, blank: "Select…", required: true },
       { key: "handled_by", label: "Inquiry handling engineer", type: "select", blank: "Select…", options: function () { return peopleOptions(""); }, required: true },
       { key: "interest", label: "Inquiry is for", type: "select", blank: "Select…", options: function () { return listOptions("interest", ""); }, required: true },
-      { key: "approx_value", label: "Approx. cost (₹)", type: "number", min: 0 },
+      seeMoney() ? { key: "approx_value", label: "Approx. cost (₹)", type: "number", min: 0 } : null,
       { key: "temperature", label: "Lead type", type: "select", blank: "Select…", options: function () { return listOptions("temperature", ""); }, required: true },
       { key: "stage", label: "Stage", type: "select", blank: "Select…", options: function () { return listOptions("stage", ""); }, required: true },
       { key: "requirement", label: "Requirement / details", type: "textarea", full: true }
@@ -466,9 +466,9 @@
       '<dl class="view">' +
       [["Customer", (l.customer_prefix ? l.customer_prefix + " – " : "") + (l.company || "")], ["Project name", l.project_name], ["GST number", l.gst_number], ["Address", l.address], ["Contact", l.contact_name], ["Contact number", l.phone], ["Email", l.email], ["Country", l.country], ["City", l.city],
        ["Lead came from", l.source], ["Sales person", l.sales_person], ["Inquiry handling engineer", l.handled_by], ["Chance to win (estimate)", l.stage === "Won" || l.stage === "Lost" ? l.stage : winChance(l) + "%"], ["Inquiry for", l.interest], ["Product / system", productName(l)],
-       ["Approx. cost", M.money(l.approx_value)], ["Lead type", l.temperature], ["Stage", l.stage],
+       ["Approx. cost", seeMoney() ? M.money(l.approx_value) : ""], ["Lead type", l.temperature], ["Stage", l.stage],
        ["Next follow-up", M.fmtDate(l.next_followup)], ["Requirement", l.requirement], ["Created", M.fmtDateTime(l.created_at) + " by " + l.created_by]]
-        .map(function (x) { return "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1] || "") + "</dd>"; }).join("") + "</dl>" +
+        .filter(function (x) { return x[0] !== "Approx. cost" || seeMoney(); }).map(function (x) { return "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1] || "") + "</dd>"; }).join("") + "</dl>" +
       '<h3 style="margin:16px 0 4px">Requirement photos / drawings' + ((l.photos || []).length ? " (" + l.photos.length + ")" : "") + '</h3><div id="crm-ph"><div class="hint">Loading…</div></div>' +
       '<h3 style="margin:16px 0 4px">Quotations</h3><div id="crm-quotes"><div class="hint">Loading…</div></div>' +
       '<h3 style="margin:16px 0 4px">Conversation updates</h3>' +
@@ -1375,7 +1375,7 @@
       columns: [{ key: "lead_no", label: "Lead" }, { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
         { key: "company", label: "Company" }, { key: "country", label: "Country" }, { key: "sales_person", label: "Sales person" }, { key: "handled_by", label: "Engineer" },
         { key: "product_name", label: "Product / system" },
-        { key: "approx_value", label: "Value", num: true, fmt: function (l) { return M.money(l.approx_value); } },
+        { key: "approx_value", label: "Value", num: true, money: true, fmt: function (l) { return M.money(l.approx_value); } },
         { key: "temperature", label: "Type", fmt: function (l) { return M.pill(l.temperature, TEMP_KIND[l.temperature]); } },
         { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } }],
       rows: rows, empty: "No leads.",
@@ -1426,7 +1426,7 @@
       M.table($("c-focus"), {
         columns: [{ key: "lead_no", label: "Lead" }, { key: "company", label: "Company" }, { key: "country", label: "Country" },
           { key: "handled_by", label: "Engineer" }, { key: "sales_person", label: "Sales person" },
-          { key: "approx_value", label: "Value", num: true, fmt: function (l) { return M.money(l.approx_value); } },
+          { key: "approx_value", label: "Value", num: true, money: true, fmt: function (l) { return M.money(l.approx_value); } },
           { key: "qstat", label: "Quotation", fmt: qPill },
           { key: "chance", label: "Chance", num: true, fmt: function (l) { return winChance(l) + "%"; }, sort: winChance },
           { key: "why", label: "Why now", fmt: function (l) {
@@ -1517,7 +1517,7 @@
         M.table($("nl-recent"), {
           columns: [{ key: "lead_no", label: "Lead" }, { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); } },
             { key: "company", label: "Company" }, { key: "product_name", label: "Product / system" },
-            { key: "approx_value", label: "Value", num: true, fmt: function (l) { return M.money(l.approx_value); } },
+            { key: "approx_value", label: "Value", num: true, money: true, fmt: function (l) { return M.money(l.approx_value); } },
             { key: "temperature", label: "Type", fmt: function (l) { return M.pill(l.temperature, TEMP_KIND[l.temperature]); } }],
           rows: leads.slice(0, 10), empty: "No leads yet."
         });
@@ -1546,7 +1546,7 @@
           { key: "sales_person", label: "Sales person", options: function (rows) { return M.uniq(rows.map(function (l) { return l.sales_person; })); } },
           { key: "country", label: "Country", options: function (rows) { return M.uniq(rows.map(function (l) { return l.country; })); } },
           { key: "product_name", label: "Product", options: function (rows) { return M.uniq(rows.map(productName)); } },
-          { key: "approx_value", label: "Price", options: BANDS, match: function (l, v) { return inBand(l.approx_value, v); } },
+          { key: "approx_value", label: "Price", money: true, options: BANDS, match: function (l, v) { return inBand(l.approx_value, v); } },
           { key: "temperature", label: "Type", options: function (rows) { return M.uniq(names("temperature").concat(rows.map(function (l) { return l.temperature; }))); } },
           { key: "source", label: "Source", options: function (rows) { return M.uniq(names("source").concat(rows.map(function (l) { return l.source; }))); } },
           { key: "stage", label: "Stage", options: function (rows) { return M.uniq(names("stage").concat(rows.map(function (l) { return l.stage; }))); } },
@@ -1565,7 +1565,7 @@
           { key: "customer_prefix", label: "Prefix" }, { key: "company", label: "Company" }, { key: "project_name", label: "Project name" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" }, { key: "email", label: "Email" },
           { key: "country", label: "Country" }, { key: "source", label: "Source" }, { key: "sales_person", label: "Sales person" }, { key: "handled_by", label: "Engineer" },
           { key: "interest", label: "For" }, { key: "product_name", label: "Product / system" },
-          { key: "approx_value", label: "Approx. cost", num: true, fmt: function (l) { return M.money(l.approx_value); }, text: function (l) { return M.num(l.approx_value); } },
+          { key: "approx_value", label: "Approx. cost", num: true, money: true, fmt: function (l) { return M.money(l.approx_value); }, text: function (l) { return M.num(l.approx_value); } },
           { key: "temperature", label: "Type", fmt: function (l) { return M.pill(l.temperature, TEMP_KIND[l.temperature]); } },
           { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } },
           { key: "qstat", label: "Quotation", fmt: qPill, text: function (l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Sent" : "Not sent"; }, sort: function (l) { return poGot(l) ? 2 : quoteSent(l) ? 1 : 0; } },
@@ -1615,7 +1615,7 @@
       fields: [
         { key: "name", label: "Product / system name", required: true },
         { key: "category", label: "Category", type: "select", options: CATS, required: true },
-        { key: "price", label: "Standard price (₹)", type: "number", min: 0 },
+        seeMoney() ? { key: "price", label: "Standard price (₹)", type: "number", min: 0 } : null,
         { key: "unit", label: "Unit", "default": "Nos" },
         { key: "active", label: "Active (shows in lead form)", type: "checkbox", "default": true },
         { key: "description", label: "Description", type: "textarea" }],
@@ -1624,7 +1624,7 @@
         { key: "active", label: "Status", options: [{ value: "true", label: "Active" }, { value: "false", label: "Inactive" }], match: function (p, v) { return String(p.active) === v; } }],
       columns: [
         { key: "name", label: "Name" }, { key: "category", label: "Category" },
-        { key: "price", label: "Price", num: true, fmt: function (p) { return M.money(p.price); }, text: function (p) { return M.num(p.price); } },
+        { key: "price", label: "Price", num: true, money: true, fmt: function (p) { return M.money(p.price); }, text: function (p) { return M.num(p.price); } },
         { key: "unit", label: "Unit" },
         { key: "active", label: "Status", fmt: function (p) { return p.active ? M.pill("Active", "ok") : M.pill("Inactive"); }, text: function (p) { return p.active ? "Active" : "Inactive"; } },
         { key: "description", label: "Description", cls: "wrapcell" }],
@@ -1691,15 +1691,19 @@
         var header = [label.charAt(0).toUpperCase() + label.slice(1), "Leads", "Total value", "Hot", "Medium", "Cold", "Won", "Won value", "Lost"];
         var trow = list.map(function (x) { return [x.k, x.n, M.r2(x.v), x.hot, x.med, x.cold, x.won, M.r2(x.wonv), x.lost]; });
         var tot = ["Total"].concat([1, 2, 3, 4, 5, 6, 7, 8].map(function (i) { return M.r2(trow.reduce(function (s, r) { return s + r[i]; }, 0)); }));
+        var keepI = function (r) { return seeMoney() ? r : r.filter(function (x, i) { return i !== 2 && i !== 7; }); };
+        header = keepI(header); trow = trow.map(keepI); tot = keepI(tot);
+        var mI = seeMoney() ? [2, 7] : [];
         cur = { title: "Sales CRM - leads " + $("r-by").selectedOptions[0].text.toLowerCase(), subtitle: ($("r-from").value || "start") + " to " + ($("r-to").value || "today") + " - " + rows.length + " lead(s)", header: header, rows: trow.concat(trow.length ? [tot] : []), boldLast: true };
-        M.pie("r-chart", list.map(function (x) { return { label: x.k, value: M.r2(x.v) }; }), { donut: true, fmt: M.money, top: 9, centerLabel: "value" });
-        M.table($("r-tbl"), { columns: header.map(function (h, i) { return { key: "c" + i, label: h, num: i > 0, fmt: function (r) { return i === 2 || i === 7 ? M.money(r[i]) : esc(r[i]); }, sort: function (r) { return r[i]; } }; }),
+        M.pie("r-chart", list.map(function (x) { return { label: x.k, value: seeMoney() ? M.r2(x.v) : x.n }; }), seeMoney() ? { donut: true, fmt: M.money, top: 9, centerLabel: "value" } : { donut: true, top: 9, centerLabel: "leads" });
+        M.table($("r-tbl"), { columns: header.map(function (h, i) { return { key: "c" + i, label: h, num: i > 0, fmt: function (r) { return mI.indexOf(i) >= 0 ? M.money(r[i]) : esc(r[i]); }, sort: function (r) { return r[i]; } }; }),
           rows: cur.rows, empty: "No leads in this period." });
       }
       $("r-x").innerHTML = M.exportBar(function () {
         var all = filtered();
         var full = { name: "All leads", header: ["Lead", "Date", "Company", "Contact", "Phone", "Email", "Country", "City", "Source", "Sales person", "Engineer", "For", "Product / system", "Approx. cost", "Type", "Stage", "Next follow-up", "Requirement"],
           rows: all.map(function (l) { return [l.lead_no, l.lead_date, l.company, l.contact_name, l.phone, l.email, l.country, l.city, l.source, l.sales_person, l.handled_by, l.interest, l.product_name, M.num(l.approx_value), l.temperature, l.stage, l.next_followup || "", l.requirement]; }) };
+        if (!seeMoney()) { full.header.splice(13, 1); full.rows.forEach(function (r) { r.splice(13, 1); }); }
         return Object.assign({}, cur, { sheets: [{ name: "Summary", header: cur.header, rows: cur.rows }, full] });
       }, function () { return "CRM-report-" + M.today(); });
       ["r-from", "r-to", "r-by"].forEach(function (id) { $(id).onchange = build; });

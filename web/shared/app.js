@@ -184,12 +184,14 @@
     if (f.help) h += '<div class="hint">' + esc(f.help) + "</div>";
     return h + "</div>";
   }
+  // columns / fields / filters marked money:true are left out when the user may not see values; null entries are skipped
+  function vis(arr) { var ok = typeof App === "undefined" || !App.me || App.seeValues(); return (arr || []).filter(function (x) { return x && (ok || !x.money); }); }
   function formHtml(fields, values, prefix) {
-    values = values || {};
+    values = values || {}; fields = vis(fields);
     return '<div class="fgrid">' + fields.filter(function (f) { return !f.hidden; }).map(function (f) { return fieldHtml(f, values[f.key], prefix); }).join("") + "</div>";
   }
   function readForm(fields, prefix) {
-    var o = {};
+    var o = {}; fields = vis(fields);
     fields.filter(function (f) { return !f.hidden && !f.readonly; }).forEach(function (f) {
       var el = $((prefix || "f-") + f.key); if (!el) return;
       var v;
@@ -216,7 +218,7 @@
   // cfg: {columns:[{key,label,num,fmt(row),sort(row),text(row),cls}], rows, actions(row)->html, on:{act: fn(row)}, empty, foot(rows)->[cells]}
   function table(el, cfg) {
     var st = el._mhSort || (el._mhSort = { key: null, dir: 1 });
-    var cols = cfg.columns, rows = cfg.rows.slice();
+    var cols = vis(cfg.columns), rows = cfg.rows.slice();
     if (st.key) {
       var c = cols.filter(function (x) { return x.key === st.key; })[0];
       if (c) {
@@ -721,6 +723,8 @@
     viewAs: false, viewAsEmail: VIEWAS, viewLock: viewLock, viewBanner: viewBanner,
     canDelete: function () { return !!App.me && App.me.role === "admin"; },
     isPortalAdmin: function () { return !!App.me && App.me.is_admin === true; },
+    // 💰 values / cost: the admin ticks this per user and per system in Administration
+    seeValues: function () { return !!App.me && (App.me.is_admin === true || App.me.values === true); },
     hasTab: function (k) { return !!App.me && (!App.me.tabs || App.me.tabs.indexOf(k) >= 0); },
     start: function (cfg) {
       App.cfg = cfg;
@@ -826,6 +830,9 @@
   //       extraActions(row)->html, on:{}, summary(rows)->html, exportName, exportCols, pdfCols, empty, toolbar(el, ctx)}
   function crud(el, cfg) {
     var ctx = { rows: [], filtered: [] };
+    cfg.columns = vis(cfg.columns); cfg.filters = vis(cfg.filters);
+    if (cfg.exportCols) cfg.exportCols = vis(cfg.exportCols); if (cfg.pdfCols) cfg.pdfCols = vis(cfg.pdfCols);
+    if (cfg.fields) { var f0 = cfg.fields; cfg.fields = typeof f0 === "function" ? function (r) { return vis(f0(r)); } : vis(f0); }
     var fid = "c" + Math.random().toString(36).slice(2, 7);
     var flt = cfg.filters || [];
     el.innerHTML = '<div class="bar">' + (cfg.search ? '<input type="search" id="' + fid + '-q" placeholder="Search…">' : "") +
@@ -944,7 +951,7 @@
     sb: sb, App: App, $: $, esc: esc, msg: msg, num: num, r2: r2, fmtNum: fmtNum, money: money, pad: pad, ymd: ymd, today: today,
     parseYmd: parseYmd, fmtDate: fmtDate, fmtDateTime: fmtDateTime, monthStart: monthStart, monthLabel: monthLabel, uniq: uniq,
     groupSum: groupSum, toast: toast, rpc: rpc, all: all, one: one, insert: insert, update: update, remove: remove, upsert: upsert,
-    openModal: openModal, closeModal: closeModal, modalForm: modalForm, formHtml: formHtml, readForm: readForm, fieldHtml: fieldHtml,
+    openModal: openModal, closeModal: closeModal, modalForm: modalForm, formHtml: formHtml, vis: vis, readForm: readForm, fieldHtml: fieldHtml,
     suggestPrefixes: suggestPrefixes, table: table, actBtn: actBtn, pill: pill, pie: pie, bars: bars, counts: counts, PALETTE: PALETTE,
     exportExcel: exportExcel, exportPdf: exportPdf, exportBar: exportBar, PDFDoc: PDFDoc, saveBlob: saveBlob, safeName: safeName, xlsxBlob: xlsxBlob,
     readSheet: readSheet, parseCsv: parseCsv, pickFile: pickFile, pick: pick, normKey: normKey, excelDate: excelDate, excelTime: excelTime,
