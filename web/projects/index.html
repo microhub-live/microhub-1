@@ -28,7 +28,9 @@
   table.bt th { position:sticky; top:var(--pmhead, 62px); background:#f8fafc; z-index:2; padding:8px 6px; border-bottom:1px solid var(--line); text-align:left; font-size:11px; color:#475569; white-space:nowrap; vertical-align:bottom; }
   /* stage names written in full, across, wrapped on two or three lines */
   /* stage names written upwards on one line, every stage fits across the screen */
-  table.bt th.stc { text-align:center; vertical-align:bottom; padding:10px 2px 6px; min-width:40px; cursor:pointer; }
+  table.bt th.stc { text-align:center; vertical-align:bottom; padding:10px 2px 6px; min-width:58px; cursor:pointer; position:sticky; }
+  table.bt th.stc .sdel { display:block; margin:4px auto 0; border:0; background:none; cursor:pointer; font-size:12px; opacity:0; padding:0; }
+  table.bt th.stc:hover .sdel { opacity:.75; } table.bt th.stc .sdel:hover { opacity:1; transform:scale(1.2); }
   table.bt th.stc span { display:inline-block; writing-mode:vertical-rl; transform:rotate(180deg); white-space:nowrap; font-weight:700; color:#334155; font-size:12px; line-height:1.1; }
   table.bt th.stc em { display:block; margin:5px auto 0; width:max-content; font-style:normal; font-size:10px; font-weight:800; background:#dbeafe; color:#1d4ed8; border-radius:999px; padding:0 6px; }
   table.bt th.stc:hover { background:#eef2ff; } table.bt th.stc.on { background:#e0e7ff; box-shadow:inset 0 -3px 0 #4f46e5; }
@@ -41,7 +43,11 @@
   table.bt .ow, table.bt .dl { white-space:nowrap; font-size:12px; width:1%; padding-right:14px; }
   table.bt .pg, table.bt th.num { width:1%; }
   table.bt .dl .why, table.bt .dl .late, table.bt .dl .soon { font-size:11px; }
-  table.bt td.dc { text-align:center; padding:6px 2px; }
+  table.bt td.dc { text-align:center; padding:6px 2px; vertical-align:top; }
+  /* under the dot: hours (written / planned), who, complete-by date */
+  .dm { margin-top:3px; font-size:10px; line-height:1.25; color:#64748b; cursor:pointer; white-space:nowrap; }
+  .dm b { display:block; font-size:10.5px; color:#334155; } .dm span { display:block; max-width:78px; margin:0 auto; overflow:hidden; text-overflow:ellipsis; }
+  .dm .lt, .dm b.lt { color:#dc2626; font-weight:700; } .dm .ok { color:#16a34a; }
   table.bt td.pg, table.bt th.pg { width:56px; min-width:56px; text-align:center; font-size:11px; color:#475569; }
   .pmini { width:44px; height:5px; background:#eef2f7; border-radius:4px; overflow:hidden; margin:0 auto 2px; } .pmini div { height:100%; background:linear-gradient(90deg,#4f46e5,#06b6d4); }
   table.bt tr.rl td { background:#fff7f7; } table.bt tr.rl td.sc { background:#fff7f7; }
@@ -56,6 +62,8 @@
   body.pm-big table.bt th { top:0; }
   body.pm-big table.bt { font-size:14px; } body.pm-big .d { width:30px; height:30px; font-size:14px; } body.pm-big table.bt th.stc span { font-size:12.5px; }
   .nd { color:#cbd5e1; }
+  /* not in the plan of this project */
+  table.bt .nd, .legend .nd.lg { display:inline-flex; align-items:center; justify-content:center; min-width:30px; height:22px; margin-top:2px; padding:0 4px; border:1.5px dashed #cbd5e1; border-radius:6px; background:#f8fafc; color:#94a3b8; font-size:9.5px; font-weight:800; letter-spacing:.3px; }
   .d { display:inline-flex; align-items:center; justify-content:center; width:26px; height:26px; border-radius:50%; font-style:normal; font-size:12px; font-weight:900; cursor:pointer; vertical-align:middle; border:2px solid transparent; }
   .d.done { background:#22c55e; color:#fff; }
   .d.work { background:#dbeafe; color:#2563eb; border-color:#3b82f6; animation:pulse 1.6s ease-in-out infinite; }

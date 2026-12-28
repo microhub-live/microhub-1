@@ -141,8 +141,8 @@
       var c=ss.find(x=>x.status==='Working'||x.status==='Stuck')||ss.find(x=>x.status==='Pending'); p.progress=tot?Math.round(dn*100/tot):p.progress;
       p.status=p.state==='Completed'?'Dispatched':p.state==='Cancelled'?'Cancelled':p.state==='On hold'?'On hold':(c?c.name:(tot&&dn===tot?'Ready for dispatch':p.status)); };
     var apply=function(pid,tid,days){ var p=PR.find(x=>x.id===pid); for(var i=S.length-1;i>=0;i--) if(S[i].project_id===pid&&S[i].status==='Pending') S.splice(i,1);
-      var ts=T('pm_template_stages').filter(x=>x.template_id===tid).sort((a,b)=>a.seq-b.seq), tot=ts.reduce((a,x)=>a+x.days,0), d0=p.po_date||td(), d=d0, cum=0;
-      ts.forEach(function(t){ cum+=t.days; var e=days&&tot?addD(d0,Math.ceil(cum*days/tot)):addD(d0,Math.ceil(cum)); S.push({id:uid(),project_id:pid,seq:t.seq,name:t.name,days:t.days,plan_start:d,plan_end:e,owners:p.engineer?[p.engineer]:[],status:'Pending',created_at:now()}); d=e; });
+      var ts=T('pm_template_stages').filter(x=>x.template_id===tid).sort((a,b)=>a.seq-b.seq), H=function(x){return x.hours!=null&&x.hours!==''?+x.hours:(+x.days||1)*8;}, tot=ts.reduce((a,x)=>a+H(x),0), d0=p.po_date||td(), d=d0, cum=0;
+      ts.forEach(function(t){ cum+=H(t); var e=days&&tot?addD(d0,Math.ceil(cum*days/tot)):addD(d0,Math.ceil(cum/8)); S.push({id:uid(),project_id:pid,seq:t.seq,name:t.name,days:H(t)/8,plan_hours:H(t),plan_start:d,plan_end:e,owners:p.engineer?[p.engineer]:[],status:'Pending',created_at:now()}); d=e; });
       p.template_id=tid; if(days) p.committed_days=days; refresh(pid); };
     var log=function(pid,sid,kind,h,note,d){ U.unshift({id:uid(),project_id:pid,stage_id:sid||null,person:who,person_email:window.__email||'a@x.com',work_type:'x',hours:h||0,note:note,kind:kind,u_date:d||td(),created_at:now()}); };
     if(n==='pm_people') return {data:['Admin User','Parth','Meet','Yash'].map(x=>({name:x,email:x.toLowerCase()+'@x.com'})),error:null};
@@ -161,13 +161,14 @@
       if(pr.state!=='Active'&&['start','done','stuck'].indexOf(a.p_action)>=0) throw 'Project '+pr.project_code+' is '+pr.state.toLowerCase()+'. Resume it first.';
       var ac=a.p_action;
       if(ac==='start'){ s.status='Working'; s.started_at=s.started_at||now(); }
-      else if(ac==='done'){ s.status='Done'; s.started_at=s.started_at||now(); s.done_at=now(); s.done_by=who; s.stuck_reason=null; }
+      else if(ac==='done'){ s.status='Done'; s.started_at=s.started_at||now(); s.done_at=now(); s.done_by=who; s.stuck_reason=null; if(x.reason){ s.delay_reason=x.reason; s.delay_at=now(); log(pr.id,s.id,'delay',0,'Late: '+x.reason); } }
+      else if(ac==='delay'){ if(!x.reason) throw 'Write why it is late.'; s.delay_reason=x.reason; s.delay_at=now(); log(pr.id,s.id,'delay',0,'Late: '+x.reason); }
       else if(ac==='stuck'){ if(!x.reason) throw 'Write why it is stuck.'; s.status='Stuck'; s.stuck_reason=x.reason; s.stuck_since=now(); log(pr.id,s.id,'stuck',0,x.reason); }
       else if(ac==='unstuck'){ s.status='Working'; s.stuck_reason=null; }
       else if(ac==='skip'){ if(!mgr) throw 'Only management can skip a stage.'; s.status='Skipped'; }
       else if(ac==='reopen'){ if(!mgr) throw 'Only management can reopen a stage.'; s.status='Pending'; s.done_at=null; }
       else if(ac==='owners'){ s.owners=(x.owners||[]).slice(); }
-      else if(ac==='plan'){ if(x.plan_end) s.plan_end=x.plan_end; if(x.plan_start) s.plan_start=x.plan_start; }
+      else if(ac==='plan'){ if(x.plan_end) s.plan_end=x.plan_end; if(x.plan_start) s.plan_start=x.plan_start; if(x.plan_hours!=null&&x.plan_hours!=='') s.plan_hours=+x.plan_hours; }
       if(['start','done','unstuck','skip','reopen'].indexOf(ac)>=0) log(pr.id,s.id,'event',0,s.name+': '+ac);
       refresh(pr.id); save(); return {data:null,error:null}; }
     if(n==='pm_log'){ var p=a.p; if(!write) throw 'You do not have the right to add work.'; var s=S.find(x=>x.id===p.stage_id); if(!s) throw 'Choose the project and the stage.';
@@ -176,14 +177,20 @@
       save(); if(p.stuck) return pmRpc('pm_stage_act',{p_stage:s.id,p_action:'stuck',p:{reason:p.stuck}}); if(p.done) return pmRpc('pm_stage_act',{p_stage:s.id,p_action:'done'}); refresh(s.project_id); save(); return {data:null,error:null}; }
     if(n==='pm_template_save'){ var p=a.p; if(!adm) throw 'Only management can change templates.'; if(!p.name) throw 'Enter the template name.'; var st2=(p.stages||[]).filter(x=>String(x.name||'').trim()); if(!st2.length) throw 'Add at least one stage.';
       var t=p.id?T('pm_templates').find(x=>x.id===p.id):null; if(!t){ t={id:uid(),name:p.name,active:true,sort:100,is_default:false}; T('pm_templates').push(t); } t.name=p.name; t.active=p.active!==false; if(p.is_default) T('pm_templates').forEach(x=>x.is_default=x.id===t.id);
-      var TS=T('pm_template_stages'); for(var i=TS.length-1;i>=0;i--) if(TS[i].template_id===t.id) TS.splice(i,1); st2.forEach(function(x,i){ TS.push({id:uid(),template_id:t.id,seq:i+1,name:x.name.trim(),days:+x.days||0}); }); save(); return {data:t.id,error:null}; }
+      var TS=T('pm_template_stages'); for(var i=TS.length-1;i>=0;i--) if(TS[i].template_id===t.id) TS.splice(i,1); st2.forEach(function(x,i){ TS.push({id:uid(),template_id:t.id,seq:i+1,name:x.name.trim(),hours:x.hours!=null&&x.hours!==''?+x.hours:(+x.days||1)*8,days:0}); }); save(); return {data:t.id,error:null}; }
     if(n==='pm_stage_edit'){ var pr=PR.find(x=>x.id===a.p_project), x=a.p||{}, ss=S.filter(y=>y.project_id===pr.id).sort((p1,p2)=>p1.seq-p2.seq), st=ss.find(y=>y.id===x.stage_id), nm=String(x.name||'').trim();
       if(!(mgr||(write&&pr.engineer===who))) throw 'Only management or the project owner can change the stages of '+pr.project_code+'.';
-      if(a.p_action==='add'){ if(!nm) throw 'Enter the stage name.'; if(ss.some(y=>y.name.toLowerCase()===nm.toLowerCase())) throw 'Stage “'+nm+'” is already in '+pr.project_code+'.'; var k=x.after_seq===''||x.after_seq==null?(ss.length?ss[ss.length-1].seq:0):+x.after_seq; ss.forEach(y=>{ if(y.seq>k) y.seq++; }); S.push({id:uid(),project_id:pr.id,seq:k+1,name:nm,days:+x.days||1,plan_start:td(),plan_end:x.plan_end||td(),owners:pr.engineer?[pr.engineer]:[],status:'Pending'}); }
+      if(a.p_action==='add'){ if(!nm) throw 'Enter the stage name.'; if(ss.some(y=>y.name.toLowerCase()===nm.toLowerCase())) throw 'Stage “'+nm+'” is already in '+pr.project_code+'.'; var k=x.after_seq===''||x.after_seq==null?(ss.length?ss[ss.length-1].seq:0):+x.after_seq; ss.forEach(y=>{ if(y.seq>k) y.seq++; }); S.push({id:uid(),project_id:pr.id,seq:k+1,name:nm,days:1,plan_hours:x.hours!=null&&x.hours!==''?+x.hours:(+x.days||1)*8,plan_start:td(),plan_end:x.plan_end||td(),owners:pr.engineer?[pr.engineer]:[],status:'Pending'}); }
       else if(a.p_action==='rename'){ if(!nm) throw 'Enter the stage name.'; st.name=nm; }
       else if(a.p_action==='up'||a.p_action==='down'){ var i=ss.indexOf(st), j=a.p_action==='up'?i-1:i+1; if(j>=0&&j<ss.length){ var t0=st.seq; st.seq=ss[j].seq; ss[j].seq=t0; } }
       else if(a.p_action==='remove'){ if(st.status!=='Pending') throw 'Stage “'+st.name+'” has started or has hours – it cannot be removed. Use Skip instead.'; S.splice(S.indexOf(st),1); ss.forEach(y=>{ if(y.seq>st.seq) y.seq--; }); }
       refresh(pr.id); save(); return {data:null,error:null}; }
+    if(n==='pm_stage_purge'){ if(!adm) throw 'Only the admin can delete a stage from every project.'; var nm2=String(a.p_name||'').trim().toLowerCase(), np=0, nt=0;
+      PR.forEach(function(p){ if(a.p_template&&p.template_id!==a.p_template) return; var hit=S.filter(y=>y.project_id===p.id&&y.name.toLowerCase()===nm2); if(!hit.length) return;
+        hit.forEach(function(y){ S.splice(S.indexOf(y),1); }); S.filter(y=>y.project_id===p.id).sort((q1,q2)=>q1.seq-q2.seq).forEach(function(y,i){ y.seq=i+1; }); log(p.id,null,'event',0,'Stage deleted by admin (all projects): '+a.p_name); refresh(p.id); np++; });
+      if(a.p_templates!==false){ var TS2=T('pm_template_stages'), tids={}; for(var i=TS2.length-1;i>=0;i--) if(TS2[i].name.toLowerCase()===nm2){ tids[TS2[i].template_id]=1; TS2.splice(i,1); }
+        Object.keys(tids).forEach(function(tid){ TS2.filter(y=>y.template_id===tid).sort((q1,q2)=>q1.seq-q2.seq).forEach(function(y,i){ y.seq=i+1; }); nt++; }); }
+      save(); return {data:{projects:np,templates:nt},error:null}; }
     if(n==='pm_project_template'){ apply(a.p_project,a.p_template,a.p_days); save(); return {data:null,error:null}; }
     return null;
   }

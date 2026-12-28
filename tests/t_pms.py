@@ -66,7 +66,7 @@ with sync_playwright() as p:
     check("template editor shows stages", pg.locator("#tp-ed [data-n]").count()==9)
     pg.click("#tp-add"); pg.locator("#tp-ed [data-n]").nth(9).fill("Packing"); pg.click("#tp-save"); pg.wait_for_timeout(600)
     check("template saved with 10 stages", len([x for x in db(pg,"pm_template_stages") if x["template_id"]=="tpl1"])==10)
-    check("asks to update running projects with the new stage", pg.is_visible("#mh-ok") and "Update running projects" in pg.inner_text("#mh-modalbox") and "Packing" in pg.inner_text("#mh-modalbox"), pg.inner_text("#mh-modalbox") if pg.is_visible("#mh-modalbox") else "")
+    check("asks to update running projects with the new stage", pg.is_visible("#mh-ok") and "Update the projects too" in pg.inner_text("#mh-modalbox") and "Packing" in pg.inner_text("#mh-modalbox"), pg.inner_text("#mh-modalbox") if pg.is_visible("#mh-modalbox") else "")
     pg.click("#mh-ok"); pg.wait_for_timeout(900)
     run=[p for p in db(pg,"pm_projects") if p.get("template_id")=="tpl1" and p.get("state") in ("Active","On hold")]
     check("running projects got Packing as their last stage", run and all(sorted([x for x in db(pg,"pm_stages") if x["project_id"]==p["id"]], key=lambda x:x["seq"])[-1]["name"]=="Packing" for p in run), len(run))
@@ -82,8 +82,8 @@ with sync_playwright() as p:
     tab(pg,"board"); pg.wait_for_timeout(300); pg.select_option("#b-st","live"); pg.wait_for_timeout(300)
     hd=pg.eval_on_selector_all("#b-t th.stc span","e=>e.map(x=>x.innerText)")
     check("board shows the template's new stage as a column, in order", "Warranty call" in hd and hd.index("Warranty call")==hd.index("Packing + dispatch")+1, hd)
-    check("📄 revision button on top bar", pg.is_visible("#pm-ver") and "R2.4" in pg.inner_text("#pm-ver"))
-    pg.click("#pm-ver"); pg.wait_for_timeout(200); check("revision history opens", "R2.4" in pg.inner_text("#mh-modalbox")); pg.click("#vm-x")
+    check("📄 revision button on top bar", pg.is_visible("#pm-ver") and "R3.0" in pg.inner_text("#pm-ver"))
+    pg.click("#pm-ver"); pg.wait_for_timeout(200); check("revision history opens", "R3.0" in pg.inner_text("#mh-modalbox")); pg.click("#vm-x")
     tab(pg,"settings"); pg.wait_for_selector("#tp-n")
     pg.fill("#s-qs","/{FY}"); pg.wait_for_timeout(100); check("quotation series preview kept", "/" in pg.inner_text("#s-qv"))
     # projects export
