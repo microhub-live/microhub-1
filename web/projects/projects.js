@@ -2,8 +2,13 @@
    one status board with dots, a very simple daily input, and each person's own performance. Values and customer names: admin only. */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var VERSION = "R2.1";
+  var VERSION = "R2.2";
   var CHANGELOG = [
+    { v: "R2.2", date: "2026-12-28", items: [
+      "Status board: a stage added to a template now shows as a column straight away (projects that do not have it show ·)",
+      "Saving a template asks whether to add new stages (and renames) to the running projects that use it",
+      "📄 Revision button on the top bar of Project Management (no need to open Templates & settings)",
+      "Fixed: saving a template as default gave “UPDATE requires a WHERE clause”"] },
     { v: "R2.1", date: "2026-12-28", items: [
       "Stages of one project can be changed: ＋ Add stage (anywhere), ✎ rename, ▲▼ move, ✕ remove (only a stage that has not started – otherwise Skip) – for management and the project owner",
       "Template names and stages can be changed in Templates & settings (rename, ＋ stage, ▲▼, ✕)",
@@ -34,6 +39,7 @@
       safe(rpc("pm_people")), safe(rpc("pm_is_admin").then(function (x) { return x; })), safe(rpc("pm_values"))
     ]).then(function (r) {
       P.projects = r[0].filter(function (p) { return !/^CUT-/.test(p.project_code) && p.status !== "CNC cutting"; });
+      headerBits();
       P.stages = r[1]; P.updates = r[2]; P.templates = r[3]; P.tstages = r[4]; P.lists = r[5]; P.settings = r[6]; P.people = r[7] || [];
       // while the admin views as another user, show what that user would see
       P.admin = A.viewAs ? (A.me.is_admin === true || A.me.role === "admin") : r[8] === true;
@@ -127,7 +133,10 @@
           return !BF.q || [p.project_code, p.title, p.customer, custName(p), p.engineer, p.po_number].join(" ").toLowerCase().indexOf(BF.q) >= 0;
         }).sort(function (a, b) { return (a.target_date || "9999").localeCompare(b.target_date || "9999") || String(a.project_code).localeCompare(String(b.project_code), undefined, { numeric: true }); });
         // stage columns: every stage name in the shown projects, in their usual order
-        var cols = {}; rows.forEach(function (p) { stOf(p).forEach(function (s) { var c = cols[s.name] || (cols[s.name] = { n: s.name, sum: 0, k: 0 }); c.sum += s.seq; c.k++; }); });
+        var cols = {}, addCol = function (n, seq) { var c = cols[n] || (cols[n] = { n: n, sum: 0, k: 0 }); c.sum += seq; c.k++; };
+        rows.forEach(function (p) { stOf(p).forEach(function (s) { addCol(s.name, s.seq); }); });
+        // stages of the templates these projects use – a stage just added to a template shows at once
+        M.uniq(rows.map(function (p) { return p.template_id; }).filter(Boolean)).forEach(function (tid) { P.tstages.forEach(function (t) { if (t.template_id === tid) addCol(t.name, t.seq); }); });
         // order of the default template first, then the rest by their usual place
         var defT = (P.templates.filter(function (t) { return t.is_default; })[0] || {}).id, defOrder = P.tstages.filter(function (t) { return t.template_id === defT; }).sort(function (a, b) { return a.seq - b.seq; }).map(function (t) { return t.name; });
         var pos = function (c) { var i = defOrder.indexOf(c.n); return i >= 0 ? i + 1 : c.sum / c.k + 0.5; };
@@ -530,8 +539,10 @@
           });
           $("tp-save").onclick = function () {
             sync(); $("tp-err").textContent = "";
+            var old = t ? P.tstages.filter(function (x) { return x.template_id === t.id; }).sort(function (a, b) { return a.seq - b.seq; }).map(function (x) { return x.name; }) : [];
             rpc("pm_template_save", { p: { id: t ? t.id : "", name: $("tp-n").value.trim(), is_default: $("tp-def").checked, active: $("tp-act").checked, stages: rows } })
-              .then(function () { M.toast("Template saved."); return settings(el); }).catch(function (e) { $("tp-err").textContent = M.msg(e); });
+              .then(function () { M.toast("Template saved."); return t ? pushTemplate(t, old, rows.filter(function (r) { return String(r.name || "").trim(); })) : null; })
+              .then(function () { return settings(el); }).catch(function (e) { $("tp-err").textContent = M.msg(e); });
           };
         };
         draw();
@@ -549,6 +560,48 @@
       };
       listEd("hold", "s-hold"); listEd("stuck", "s-stuck");
     });
+  }
+  /* after a template is changed: offer to put new stages / new names into the running projects that use it */
+  function pushTemplate(t, old, rows) {
+    var low = function (x) { return String(x || "").trim().toLowerCase(); };
+    var nw = rows.map(function (r) { return String(r.name).trim(); }), oldL = old.map(low), nwL = nw.map(low);
+    var ren = [], add = [];
+    nw.forEach(function (n, i) {
+      if (oldL.indexOf(low(n)) >= 0) return;
+      if (i < old.length && nwL.indexOf(oldL[i]) < 0) ren.push({ from: old[i], to: n }); else add.push({ name: n, i: i, days: rows[i].days });
+    });
+    if (!ren.length && !add.length) return null;
+    var projs = P.projects.filter(function (p) { return p.template_id === t.id && (p.state === "Active" || p.state === "On hold"); });
+    var jobs = [];
+    projs.forEach(function (p) {
+      var ss = stOf(p), has = function (n) { return ss.filter(function (s) { return low(s.name) === low(n); })[0]; };
+      ren.forEach(function (r) { var s = has(r.from); if (s && !has(r.to)) jobs.push({ p: p, a: "rename", x: { stage_id: s.id, name: r.to }, l: "rename “" + r.from + "” → “" + r.to + "”" }); });
+      add.forEach(function (a) {
+        if (has(a.name)) return;
+        var after = 0; for (var k = a.i - 1; k >= 0; k--) { var s = has(nw[k]) || has(old[k]); if (s) { after = s.seq; break; } }
+        if (!after && a.i > 0 && ss.length) after = ss[ss.length - 1].seq;
+        jobs.push({ p: p, a: "add", x: { name: a.name, after_seq: after, days: a.days }, l: "add “" + a.name + "”" });
+      });
+    });
+    if (!jobs.length) return null;
+    return new Promise(function (res) {
+      var by = {}; jobs.forEach(function (j) { (by[j.p.project_code] = by[j.p.project_code] || []).push(j.l); });
+      M.modalForm("<h2>Update running projects?</h2><p>" + projs.length + " running project(s) use <b>" + esc(t.name) + "</b>. Put the template change into them too?</p><ul>" +
+        Object.keys(by).map(function (k) { return "<li><b>" + esc(k) + "</b>: " + esc(by[k].join(", ")) + "</li>"; }).join("") +
+        '</ul><p class="why">Stages already started or done are not touched. A stage removed from the template stays in the projects – remove or Skip it in the project if needed.</p>',
+        "Yes, update " + Object.keys(by).length + " project(s)", function () {
+          var ch = Promise.resolve(); jobs.forEach(function (j) { ch = ch.then(function () { return rpc("pm_stage_edit", { p_project: j.p.id, p_action: j.a, p: j.x }); }); });
+          return ch.then(function () { M.toast("Running projects updated."); res(); });
+        });
+      $("mh-cancel").textContent = "Only the template";
+      var c = $("mh-cancel").onclick; $("mh-cancel").onclick = function () { c(); res(); };
+    });
+  }
+  /* 📄 revision button on the top bar */
+  function headerBits() {
+    var r = document.querySelector(".app-head .r"); if (!r || document.getElementById("pm-ver")) return;
+    var b = document.createElement("button"); b.className = "btn sm"; b.id = "pm-ver"; b.title = "Revision history"; b.textContent = "📄 " + VERSION;
+    b.onclick = versionModal; r.insertBefore(b, r.firstChild);
   }
   function versionModal() {
     M.openModal("<h2>PMS – revisions</h2>" + CHANGELOG.map(function (c) { return "<h3>" + esc(c.v) + ' <span class="hint">' + esc(M.fmtDate(c.date)) + "</span></h3><ul>" + c.items.map(function (i) { return "<li>" + esc(i) + "</li>"; }).join("") + "</ul>"; }).join("") +
