@@ -91,6 +91,14 @@
   .chips { display:flex; flex-wrap:wrap; gap:4px; } .chips label { border:1px solid var(--line); border-radius:999px; padding:3px 10px; cursor:pointer; font-size:13px; }
   .chips input { margin-right:4px; }
   .dchips, .hchips { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+  /* ▲▼ hours and minutes */
+  .hm { display:inline-flex; align-items:center; gap:4px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:2px 8px; user-select:none; }
+  .hm .hmc { display:inline-flex; flex-direction:column; align-items:center; line-height:1; }
+  .hm .hmb { border:0; background:none; color:#4f46e5; font-size:11px; padding:2px 6px; cursor:pointer; border-radius:6px; line-height:1; }
+  .hm .hmb:hover { background:#eef2ff; } .hm .hmb:active { background:#c7d2fe; }
+  .hm b { font-size:16px; min-width:26px; text-align:center; font-variant-numeric:tabular-nums; color:#0f172a; }
+  .hm .hml { font-size:11px; color:#64748b; margin-right:6px; }
+  .hm.off .hmb { visibility:hidden; }
   .warnbox { background:#fef2f2; border:1px solid #fecaca; color:#991b1b; padding:8px 10px; border-radius:10px; margin:8px 0; }
   /* my work */
   .mgrid { display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:14px; }

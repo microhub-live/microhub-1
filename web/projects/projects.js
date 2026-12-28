@@ -2,8 +2,10 @@
    one status board with dots, a very simple daily input, and each person's own performance. Values and customer names: admin only. */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var VERSION = "R3.1";
+  var VERSION = "R3.2";
   var CHANGELOG = [
+    { v: "R3.2", date: "2026-12-28", items: [
+      "Hours and minutes are set with ▲▼ buttons everywhere (template, stage plan, add stage, My work) – nothing is typed; minutes in steps of 15"] },
     { v: "R3.1", date: "2026-12-28", items: [
       "Status board cleaner: under a dot only the hours, small (16h, 1:30, 4/16h) – who, dates and reasons are in the hover card",
       "👤 Person filter: only the projects where that person still has work – with stages to do, hours still to do and late count; other people's stages are faded"] },
@@ -104,6 +106,23 @@
   }
   // short form for under a dot: 16h, 1:30, 45m
   function fmtHs(h) { h = M.num(h); if (!(h > 0)) return "0"; var t = Math.round(h * 60), hh = Math.floor(t / 60), mm = t % 60; return !mm ? hh + "h" : !hh ? mm + "m" : hh + ":" + (mm < 10 ? "0" : "") + mm; }
+  /* hours + minutes picker with ▲▼ buttons – nothing is typed, so the value is always right */
+  var HM_STEP = 15;
+  function hmPick(id, h, max) {
+    var t = Math.max(0, Math.round(M.num(h) * 60 / HM_STEP) * HM_STEP), hh = Math.floor(t / 60), mm = t % 60;
+    var b = function (k, l, t2) { return '<button type="button" class="hmb" data-hm="' + k + '" title="' + t2 + '">' + l + "</button>"; };
+    return '<span class="hm" id="' + id + '" data-max="' + (max || 999) + '" data-v="' + t + '">' +
+      '<span class="hmc">' + b("+h", "▲", "1 hour more") + '<b class="hv">' + hh + "</b>" + b("-h", "▼", "1 hour less") + '</span><span class="hml">h</span>' +
+      '<span class="hmc">' + b("+m", "▲", HM_STEP + " minutes more") + '<b class="mv">' + (mm < 10 ? "0" : "") + mm + "</b>" + b("-m", "▼", HM_STEP + " minutes less") + '</span><span class="hml">min</span></span>';
+  }
+  function hmVal(id) { var e = $(id); return e ? M.r2(+e.dataset.v / 60) : null; }
+  function hmSet(id, h) { var e = $(id); if (!e) return; var max = +e.dataset.max * 60, t = Math.min(max, Math.max(0, Math.round(M.num(h) * 60 / HM_STEP) * HM_STEP)); e.dataset.v = t;
+    e.querySelector(".hv").textContent = Math.floor(t / 60); var mm = t % 60; e.querySelector(".mv").textContent = (mm < 10 ? "0" : "") + mm; e.dispatchEvent(new Event("change", { bubbles: true })); }
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest("[data-hm]"); if (!b) return; var e = b.closest(".hm"); if (!e || e.classList.contains("off")) return;
+    var k = b.dataset.hm, t = +e.dataset.v + (k === "+h" ? 60 : k === "-h" ? -60 : k === "+m" ? HM_STEP : -HM_STEP);
+    hmSet(e.id, t / 60);
+  });
   function planH(s) { return s.plan_hours != null ? M.num(s.plan_hours) : M.num(s.days) * 8; }
   function loggedH(s) { return hrs(sUps(s).filter(function (u) { return u.kind === "work"; })); }
   function firstName(n) { return String(n || "").split(/\s+/)[0]; }
@@ -293,7 +312,7 @@
       (s.status === "Stuck" ? '<div class="warnbox"><b>Stuck:</b> ' + esc(s.stuck_reason || "") + " · since " + esc(M.fmtDateTime(s.stuck_since)) + "</div>" : "") +
       (s.delay_reason ? '<div class="warnbox"><b>Why late:</b> ' + esc(s.delay_reason) + (s.delay_at ? " · " + esc(M.fmtDateTime(s.delay_at)) : "") + "</div>" : sLate(s) ? '<div class="warnbox">⏰ Late – plan was ' + esc(M.fmtDate(s.plan_end)) + ". Please write why.</div>" : "") +
       '<div class="fgrid"><div><label>Who works on it</label>' + (ownerEdit ? '<div class="chips" id="sm-ow">' + peopleNames().map(function (n) { return '<label><input type="checkbox" value="' + esc(n) + '"' + ((s.owners || []).indexOf(n) >= 0 ? " checked" : "") + ">" + esc(n) + "</label>"; }).join("") + "</div>" : "<div>" + esc((s.owners || []).join(", ") || "-") + "</div>") + "</div>" +
-      '<div><label>Planned work</label>' + (ownerEdit ? '<input id="sm-h" value="' + esc(fmtH(planH(s))) + '" placeholder="e.g. 6h, 1h 30m, 1:30, 45m" style="max-width:200px">' : "<div><b>" + esc(fmtH(planH(s))) + "</b></div>") +
+      '<div><label>Planned work</label>' + (ownerEdit ? hmPick("sm-h", planH(s)) : "<div><b>" + esc(fmtH(planH(s))) + "</b></div>") +
         '<label style="margin-top:8px">Start → complete by</label>' + (ownerEdit ? '<div style="display:flex;gap:6px;align-items:center"><input type="date" id="sm-ps" value="' + esc(s.plan_start || "") + '"> → <input type="date" id="sm-pe" value="' + esc(s.plan_end || "") + '"></div>' : "<div>" + esc(M.fmtDate(s.plan_start)) + " → " + esc(M.fmtDate(s.plan_end)) + "</div>") +
       '<div class="why">' + (s.started_at ? "Started " + esc(M.fmtDateTime(s.started_at)) : "Not started") + (s.done_at ? " · done " + esc(M.fmtDateTime(s.done_at)) + " by " + esc(s.done_by || "") : "") + "</div></div></div>" +
       '<h3 style="margin:12px 0 4px">Hours: ' + fmtH(hrs(work)) + " written of " + fmtH(planH(s)) + " planned</h3>" + (by.length ? '<div class="why">' + by.map(function (x) { return esc(x.label) + " " + fmtH(x.value); }).join(" · ") + "</div>" : "") +
@@ -310,7 +329,7 @@
     });
     if ($("sm-save")) $("sm-save").onclick = function () {
       var ow = Array.prototype.map.call(document.querySelectorAll("#sm-ow input:checked"), function (x) { return x.value; });
-      var ph = parseH($("sm-h").value); if (ph == null || isNaN(ph)) { $("sm-err").textContent = "Write the planned work in hours, e.g. 6h, 1h 30m or 1:30."; return; }
+      var ph = hmVal("sm-h");
       rpc("pm_stage_act", { p_stage: s.id, p_action: "owners", p: { owners: ow } }).then(function () { return rpc("pm_stage_act", { p_stage: s.id, p_action: "plan", p: { plan_start: $("sm-ps").value, plan_end: $("sm-pe").value, plan_hours: M.r2(ph) } }); })
         .then(done("Saved.")).catch(function (e) { $("sm-err").textContent = M.msg(e); });
     };
@@ -368,10 +387,10 @@
       M.modalForm("<h2>＋ Add stage · " + esc(p.project_code) + '</h2><div class="fgrid"><div class="full"><label for="as-n">Stage name <span class="req">*</span></label><input id="as-n" list="as-dl" placeholder="e.g. Second customer trial"><datalist id="as-dl">' +
         M.uniq(P.tstages.map(function (t) { return t.name; }).concat(P.stages.map(function (x) { return x.name; }))).map(function (n) { return '<option value="' + esc(n) + '">'; }).join("") + "</datalist></div>" +
         '<div><label for="as-a">Put it after</label>' + sel("as-a", [{ v: 0, l: "(at the start)" }].concat(ss.map(function (x, i) { return { v: x.seq, l: (i + 1) + ". " + x.name }; })), ss.length ? ss[ss.length - 1].seq : 0) + "</div>" +
-        '<div><label for="as-d">Planned work</label><input id="as-d" value="8h" placeholder="e.g. 6h, 1h 30m, 1:30"></div><div><label for="as-e">Complete by (optional)</label><input id="as-e" type="date"></div></div>',
+        '<div><label>Planned work</label>' + hmPick("as-d", 8) + '</div><div><label for="as-e">Complete by (optional)</label><input id="as-e" type="date"></div></div>',
         "＋ Add stage", function () {
           var n = $("as-n").value.trim(); if (!n) throw new Error("Enter the stage name.");
-          var ah = parseH($("as-d").value); if (ah == null || isNaN(ah)) throw new Error("Write the planned work in hours, e.g. 6h, 1h 30m or 1:30.");
+          var ah = hmVal("as-d"); if (!(ah > 0)) throw new Error("Set the planned work with the ▲▼ buttons.");
           return rpc("pm_stage_edit", { p_project: p.id, p_action: "add", p: { name: n, after_seq: $("as-a").value, hours: M.r2(ah), plan_end: $("as-e").value } })
             .then(function () { return loadAll(); }).then(function () { M.toast("Stage added."); projectModal(byId(p.id)); return false; });
         });
@@ -421,7 +440,7 @@
   /* ======================= ✍ My work ======================= */
   function logHtml(px) {
     return '<div class="fgrid lgrid"><div><label for="' + px + 'p">Project</label><select id="' + px + 'p"></select></div><div><label for="' + px + 's">Stage</label><select id="' + px + 's"></select></div>' +
-      '<div class="full"><label>Hours</label><div class="hchips">' + [0.5, 1, 2, 3, 4, 6, 8].map(function (h) { return '<button type="button" class="btn sm" data-h="' + h + '">' + h + " h</button>"; }).join("") + '<input id="' + px + 'h" type="number" min="0" max="16" step="0.25" style="width:80px" placeholder="h"></div></div>' +
+      '<div class="full"><label>Hours</label><div class="hchips">' + [0.5, 1, 2, 3, 4, 6, 8].map(function (h) { return '<button type="button" class="btn sm" data-h="' + h + '">' + h + " h</button>"; }).join("") + hmPick(px + "h", 0, 16) + "</div></div>" +
       '<div class="full"><label for="' + px + 'n">What did you do? (one line)</label><input id="' + px + 'n" placeholder="e.g. 3D model of pin plate done, sent drawing for approval"></div>' +
       '<div class="full lopts"><label><input type="checkbox" id="' + px + 'd"> ✔ This stage is finished</label><label><input type="checkbox" id="' + px + 'k"> ! I am stuck</label>' +
       '<label class="why">Date <input type="date" id="' + px + 'u" value="' + today() + '" max="' + today() + '"></label></div>' +
@@ -438,12 +457,12 @@
     };
     $(px + "p").onchange = function () { fillS(); };
     if (p0) { $(px + "p").value = p0.id; fillS(s0 && s0.id); }
-    document.querySelectorAll("[data-h]").forEach(function (b) { if (b.closest(".hchips") && b.closest(".hchips").contains($(px + "h"))) b.onclick = function () { $(px + "h").value = b.dataset.h; }; });
+    document.querySelectorAll("[data-h]").forEach(function (b) { if (b.closest(".hchips") && b.closest(".hchips").contains($(px + "h"))) b.onclick = function () { hmSet(px + "h", +b.dataset.h); }; });
     $(px + "k").onchange = function () { $(px + "kr").classList.toggle("hide", !this.checked); if (this.checked) $(px + "d").checked = false; };
     $(px + "d").onchange = function () { if (this.checked) { $(px + "k").checked = false; $(px + "kr").classList.add("hide"); } };
   }
   function readLog(px) {
-    var o = { stage_id: $(px + "s").value, hours: $(px + "h").value, note: $(px + "n").value.trim(), done: $(px + "d").checked, u_date: $(px + "u").value };
+    var o = { stage_id: $(px + "s").value, hours: hmVal(px + "h"), note: $(px + "n").value.trim(), done: $(px + "d").checked, u_date: $(px + "u").value };
     if (!$(px + "p").value) throw new Error("Choose the project."); if (!o.stage_id) throw new Error("Choose the stage.");
     if ($(px + "k").checked) { o.stuck = readReason(px + "r"); if (!o.stuck) throw new Error("Choose or write why you are stuck."); }
     if (!(M.num(o.hours) > 0) && !o.done && !o.stuck) throw new Error("Write the hours you worked.");
@@ -662,12 +681,13 @@
         var draw = function () {
           $("tp-ed").innerHTML = '<div class="fgrid"><div><label>Name</label><input id="tp-n" value="' + esc(t ? t.name : "") + '"' + (adm ? "" : " disabled") + '></div><div style="display:flex;gap:14px;align-items:end"><label><input type="checkbox" id="tp-def"' + (t && t.is_default ? " checked" : "") + (adm ? "" : " disabled") + "> default</label><label><input type=\"checkbox\" id=\"tp-act\"" + (!t || t.active ? " checked" : "") + (adm ? "" : " disabled") + "> in use</label></div></div>" +
             '<table class="t tpt"><thead><tr><th>#</th><th>Stage</th><th>Planned work</th><th></th></tr></thead><tbody>' + rows.map(function (r, i) {
-              return "<tr><td>" + (i + 1) + '</td><td><input data-n="' + i + '" value="' + esc(r.name) + '"' + (adm ? "" : " disabled") + '></td><td><input data-d="' + i + '" value="' + esc(typeof r.hours === "number" ? fmtH(r.hours) : r.hours) + '" placeholder="e.g. 6h, 1h 30m" style="width:110px"' + (adm ? "" : " disabled") + "></td><td>" +
+              return "<tr><td>" + (i + 1) + '</td><td><input data-n="' + i + '" value="' + esc(r.name) + '"' + (adm ? "" : " disabled") + '></td><td>' + hmPick("tp-h-" + i, r.hours).replace('class="hm"', 'class="hm' + (adm ? "" : " off") + '"') + "</td><td>" +
                 (adm ? '<button class="btn xs" data-up="' + i + '">▲</button><button class="btn xs" data-dn="' + i + '">▼</button><button class="btn xs bad" data-rm="' + i + '">✕</button>' : "") + "</td></tr>";
-            }).join("") + '</tbody></table><p class="why">Total: <b>' + fmtH(rows.reduce(function (a, r) { var h = typeof r.hours === "number" ? r.hours : parseH(r.hours); return a + (isNaN(h) ? 0 : M.num(h)); }, 0)) + "</b> of work. Write hours and minutes (6h, 1h 30m, 1:30, 45m). The complete-by dates of a project are spread inside its committed days by these hours.</p>" +
+            }).join("") + '</tbody></table><p class="why">Total: <b id="tp-tot">' + fmtH(rows.reduce(function (a, r) { return a + M.num(r.hours); }, 0)) + "</b> of work. Set hours and minutes with ▲▼ (minutes in steps of " + HM_STEP + "). The complete-by dates of a project are spread inside its committed days by these hours.</p>" +
             (adm ? '<div class="foot"><button class="btn sm" id="tp-add">＋ Stage</button><button class="btn pri" id="tp-save">Save template</button></div>' : "") + '<div class="err" id="tp-err"></div>';
-          var sync = function () { rows.forEach(function (r, i) { var n = $("tp-ed").querySelector('[data-n="' + i + '"]'), d = $("tp-ed").querySelector('[data-d="' + i + '"]'); if (n) r.name = n.value; if (d) r.hours = d.value; }); };
+          var sync = function () { rows.forEach(function (r, i) { var n = $("tp-ed").querySelector('[data-n="' + i + '"]'), d = $("tp-ed").querySelector('[data-d="' + i + '"]'); if (n) r.name = n.value; if ($("tp-h-" + i)) r.hours = hmVal("tp-h-" + i); }); };
           if (!adm) return;
+          $("tp-ed").addEventListener("change", function (e2) { if (e2.target.closest(".hm")) { sync(); $("tp-tot").textContent = fmtH(rows.reduce(function (a, r) { return a + M.num(r.hours); }, 0)); } });
           $("tp-add").onclick = function () { sync(); rows.push({ name: "", hours: 8 }); draw(); };
           $("tp-ed").querySelectorAll("[data-up],[data-dn],[data-rm]").forEach(function (b) {
             b.onclick = function () { sync(); var i = +(b.dataset.up || b.dataset.dn || b.dataset.rm); if (b.dataset.rm != null) rows.splice(i, 1); else { var j = b.dataset.up != null ? i - 1 : i + 1; if (j < 0 || j >= rows.length) return; var x = rows[i]; rows[i] = rows[j]; rows[j] = x; } draw(); };
@@ -676,9 +696,7 @@
             sync(); $("tp-err").textContent = "";
             for (var k = 0; k < rows.length; k++) {
               if (!String(rows[k].name || "").trim()) continue;
-              var hh = typeof rows[k].hours === "number" ? rows[k].hours : parseH(rows[k].hours);
-              if (hh == null || isNaN(hh)) { $("tp-err").textContent = "Stage " + (k + 1) + " (" + rows[k].name + "): write the planned work in hours, e.g. 6h, 1h 30m or 1:30."; return; }
-              rows[k].hours = M.r2(hh);
+              if (!(M.num(rows[k].hours) > 0)) { $("tp-err").textContent = "Stage " + (k + 1) + " (" + rows[k].name + "): set the planned work with ▲▼."; return; }
             }
             var old = t ? P.tstages.filter(function (x) { return x.template_id === t.id; }).sort(function (a, b) { return a.seq - b.seq; }).map(function (x) { return x.name; }) : [];
             rpc("pm_template_save", { p: { id: t ? t.id : "", name: $("tp-n").value.trim(), is_default: $("tp-def").checked, active: $("tp-act").checked, stages: rows } })

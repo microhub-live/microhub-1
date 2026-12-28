@@ -1,5 +1,14 @@
 from h import *
 exec(open("t_pms.py").read().split("INIT_ED=")[0].split("from h import *")[1])
+def setHM(pg, sel, h):
+    # press ▲▼ until the picker shows h hours (15-minute steps)
+    want=round(h*60/15)*15
+    for _ in range(400):
+        v=int(pg.get_attribute(sel,"data-v"))
+        if v==want: return
+        d=want-v
+        k = "+h" if d>=60 else "-h" if d<=-60 else "+m" if d>0 else "-m"
+        pg.click(sel+" [data-hm='%s']"%k)
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path="/usr/bin/google-chrome",args=["--no-sandbox"])
     pg,errs=page(b,w=1500,h=950); pg.goto(BASE+"/projects/"); pg.wait_for_selector("#mh-app:not(.hide)"); pg.evaluate(SEED); pg.click("#mh-refresh"); pg.wait_for_timeout(500)
@@ -7,10 +16,15 @@ with sync_playwright() as p:
     tab(pg,"settings"); pg.wait_for_selector("#tp-n")
     hdr=pg.inner_text("#tp-ed thead")
     check("template: Planned work column (no Days)", "Planned work" in hdr and "Days" not in hdr, hdr)
-    v0=pg.input_value("#tp-ed [data-d='0']"); check("template hours shown as 8h style", v0.endswith("h") or v0.endswith("m"), v0)
-    pg.fill("#tp-ed [data-d='0']","1:30"); pg.fill("#tp-ed [data-d='1']","45m"); pg.fill("#tp-ed [data-d='2']","abc"); pg.click("#tp-save"); pg.wait_for_timeout(300)
-    check("bad hours refused", "planned work in hours" in pg.inner_text("#tp-err"), pg.inner_text("#tp-err"))
-    pg.fill("#tp-ed [data-d='2']","12h"); pg.click("#tp-save"); pg.wait_for_timeout(600)
+    check("template: ▲▼ hours and minutes, no text box", pg.locator("#tp-ed .hm").count()>=9 and pg.locator("#tp-ed td input:not([data-n])").count()==0)
+    check("picker shows 16 h 00 min for 2 days", pg.inner_text("#tp-h-0 .hv")=="16" and pg.inner_text("#tp-h-0 .mv")=="00", pg.inner_text("#tp-h-0"))
+    pg.click("#tp-h-0 [data-hm='+m']"); check("▲ minutes: 16:15", pg.inner_text("#tp-h-0 .mv")=="15")
+    pg.click("#tp-h-0 [data-hm='-m']"); pg.click("#tp-h-0 [data-hm='-m']"); check("▼ minutes below 0 takes an hour: 15:45", pg.inner_text("#tp-h-0 .hv")=="15" and pg.inner_text("#tp-h-0 .mv")=="45")
+    setHM(pg,"#tp-h-0",1.5); setHM(pg,"#tp-h-1",0.75); setHM(pg,"#tp-h-2",0)
+    check("total updates live", "h" in pg.inner_text("#tp-tot"))
+    pg.click("#tp-save"); pg.wait_for_timeout(300)
+    check("0 hours refused", "set the planned work" in pg.inner_text("#tp-err"), pg.inner_text("#tp-err"))
+    setHM(pg,"#tp-h-2",12); pg.click("#tp-save"); pg.wait_for_timeout(600)
     ts=sorted([x for x in db(pg,"pm_template_stages") if x["template_id"]=="tpl1"], key=lambda x:x["seq"])
     check("template saved in hours: 1:30 → 1.5, 45m → 0.75, 12h", ts[0]["hours"]==1.5 and ts[1]["hours"]==0.75 and ts[2]["hours"]==12, [(x["name"],x.get("hours")) for x in ts[:3]])
     # project from template
@@ -26,7 +40,8 @@ with sync_playwright() as p:
     check("not in plan: clear N/A mark", na.count()>=1 and na.first.inner_text()=="N/A" and na.first.bounding_box()["width"]>=28)
     # stage modal: plan hours + late reason
     pg.locator("#b-t tbody tr:has-text('MH0001') .d").first.click(); pg.wait_for_selector("#sm-h")
-    pg.fill("#sm-h","2h 15m"); pg.fill("#sm-pe", "2020-01-05"); pg.click("#sm-save"); pg.wait_for_timeout(600)
+    check("stage window: ▲▼ picker", pg.locator("#sm-h .hmb").count()==4)
+    setHM(pg,"#sm-h",2.25); pg.fill("#sm-pe", "2020-01-05"); pg.click("#sm-save"); pg.wait_for_timeout(600)
     s0=sorted([x for x in db(pg,"pm_stages") if x["project_id"]==db(pg,"pm_projects")[0]["id"]], key=lambda x:x["seq"])[0]
     check("stage plan hours saved 2.25", s0["plan_hours"]==2.25 and s0["plan_end"]=="2020-01-05", (s0.get("plan_hours"), s0.get("plan_end")))
     cell=pg.inner_text("#b-t tbody tr:has-text('MH0001') td.dc >> nth=0")
@@ -50,7 +65,7 @@ with sync_playwright() as p:
     pg.select_option("#b-pe",""); pg.wait_for_timeout(200)
     # add stage in hours
     pg.click("#b-t .pc:has-text('MH0001')"); pg.wait_for_selector("#pm-add"); pg.click("#pm-add"); pg.wait_for_selector("#as-n")
-    pg.fill("#as-n","Second trial"); pg.fill("#as-d","3h 30m"); pg.click("#mh-ok"); pg.wait_for_timeout(700)
+    pg.fill("#as-n","Second trial"); setHM(pg,"#as-d",3.5); pg.click("#mh-ok"); pg.wait_for_timeout(700)
     ns=[x for x in db(pg,"pm_stages") if x["name"]=="Second trial"]
     check("add stage with 3h 30m", ns and ns[0]["plan_hours"]==3.5, ns and ns[0].get("plan_hours"))
     check("project window: Planned column in hours", "Planned" in pg.inner_text("#mh-modalbox .stt thead") and "3h 30m" in pg.inner_text("#mh-modalbox .stt"))
