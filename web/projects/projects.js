@@ -2,8 +2,15 @@
    one status board with dots, a very simple daily input, and each person's own performance. Values and customer names: admin only. */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var VERSION = "R2.2";
+  var VERSION = "R2.3";
   var CHANGELOG = [
+    { v: "R2.3", date: "2026-12-28", items: [
+      "Status board is wider and taller: first column shows only the project code and customer prefix – hover it for name, customer, owner, PO, deadline and stage in hand",
+      "Stage names are written in full across the top; bigger dots; progress is a small % column",
+      "More filters: customer, owner, state, stage in hand, priority, template, deadline (passed / 7 / 30 days / none), late / stuck / mine, and ✕ Clear filters",
+      "Click a stage name: only projects at that stage now (number on the header = how many are there)",
+      "⛶ Full screen board for team discussion",
+      "Value / cost follows the 💰 Values tick in Administration"] },
     { v: "R2.2", date: "2026-12-28", items: [
       "Status board: a stage added to a template now shows as a column straight away (projects that do not have it show ·)",
       "Saving a template asks whether to add new stages (and renames) to the running projects that use it",
@@ -106,39 +113,67 @@
   function wireTips(box) {
     var tip = $("pm-tip");
     if (!tip) { tip = document.createElement("div"); tip.id = "pm-tip"; tip.className = "pm-tip hide"; document.body.appendChild(tip); }
-    box.addEventListener("mouseover", function (e) { var d = e.target.closest("[data-st]"); if (!d) return; var s = stById(d.dataset.st); if (!s) return; tip.innerHTML = tipHtml(s); tip.classList.remove("hide"); });
+    box.addEventListener("mouseover", function (e) {
+      var pt = e.target.closest("[data-pt]"); if (pt) { var pp = byId(pt.dataset.pt); if (pp) { tip.innerHTML = projTip(pp); tip.classList.remove("hide"); } return; }
+      var d = e.target.closest("[data-st]"); if (!d) return; var s = stById(d.dataset.st); if (!s) return; tip.innerHTML = tipHtml(s); tip.classList.remove("hide"); });
     box.addEventListener("mousemove", function (e) { if (tip.classList.contains("hide")) return; var x = e.clientX + 16, y = e.clientY + 14; if (x + 330 > window.innerWidth) x = e.clientX - 340; if (y + tip.offsetHeight > window.innerHeight) y = e.clientY - tip.offsetHeight - 10; tip.style.left = x + "px"; tip.style.top = y + "px"; });
-    box.addEventListener("mouseout", function (e) { if (e.target.closest("[data-st]")) tip.classList.add("hide"); });
+    box.addEventListener("mouseout", function (e) { if (e.target.closest("[data-st],[data-pt]")) tip.classList.add("hide"); });
   }
 
   /* ======================= 📋 Status board ======================= */
-  var BF = { q: "", owner: "", state: "Active", only: "" };
+  var BF = { q: "", owner: "", state: "Active", only: "", cust: "", prio: "", tpl: "", now: "", due: "", col: "", big: false };
+  // tooltip on the project code: name, customer, owner, PO, deadline, stage in hand
+  function projTip(p) {
+    var c = cur(p), n = custName(p);
+    return "<b>" + esc(p.project_code) + " · " + esc(p.title || "") + "</b>" + (p.state !== "Active" ? '<div class="tst ' + (p.state === "On hold" ? "late" : "skip") + '">' + esc(p.state) + (p.hold_reason ? " – " + esc(p.hold_reason) : "") + "</div>" : "") +
+      "<table>" + [["Customer", (p.customer || "") + (n ? " – " + n : "")], ["Owner", p.engineer || "-"], ["PO", (p.po_number || "-") + (p.po_date ? " · " + M.fmtDate(p.po_date) : "")],
+        ["Deadline", p.target_date ? M.fmtDate(p.target_date) + (dLeft(p) != null && live(p) ? " · " + (dLeft(p) < 0 ? -dLeft(p) + " d late" : dLeft(p) + " d left") : "") : "-"],
+        ["Now", c ? c.name + ((c.owners || []).length ? " · " + c.owners.join(", ") : "") : "-"], ["Progress", (p.progress || 0) + "%"]]
+        .concat(P.money && money(p) ? [["Value", money(p)]] : []).map(function (r) { return "<tr><td>" + esc(r[0]) + "</td><td>" + esc(r[1]) + "</td></tr>"; }).join("") + '</table><div class="why">Click to open</div>';
+  }
   function board(el) {
     return loadAll().then(function () {
       var owners = M.uniq(P.projects.map(function (p) { return p.engineer; }).filter(Boolean)).sort();
-      el.innerHTML = '<div class="bhead"><div><h2 style="margin:0">Status board</h2><div class="why">All projects with their stages. Hover a dot to see who, hours and dates; click to update.</div></div>' +
-        (canMgr() ? '<button class="btn pri" id="b-new">＋ New project</button>' : "") + "</div>" +
-        '<div class="bar"><input id="b-q" placeholder="🔍 Search code, name, customer…" value="' + esc(BF.q) + '">' + sel("b-ow", owners, BF.owner, "All owners") +
-        sel("b-st", [{ v: "Active", l: "Running" }, { v: "On hold", l: "On hold" }, { v: "live", l: "Running + on hold" }, { v: "Completed", l: "Completed" }, { v: "*", l: "All" }], BF.state) +
-        sel("b-only", [{ v: "late", l: "⏰ Late only" }, { v: "stuck", l: "! Stuck only" }, { v: "mine", l: "👤 Mine" }], BF.only, "All projects") +
-        '<span class="legend"><i class="d done">✔</i> done <i class="d work">●</i> working <i class="d stuck">!</i> stuck <i class="d late">⏰</i> late <i class="d wait"></i> waiting</span></div>' +
-        '<div id="b-k"></div><div class="bwrap" id="b-t"></div>';
+      var custs = M.uniq(P.projects.map(function (p) { return p.customer; }).filter(Boolean)).sort().map(function (c) {
+        var x = P.customers.filter(function (k) { return k.prefix === c; })[0]; return { v: c, l: c + (P.admin && x ? " – " + x.company_name : "") }; });
+      var tpls = P.templates.filter(function (t) { return P.projects.some(function (p) { return p.template_id === t.id; }); }).map(function (t) { return { v: t.id, l: t.name }; });
+      var nowNames = M.uniq(P.projects.map(function (p) { var c = cur(p); return c ? c.name : ""; }).filter(Boolean));
+      el.innerHTML = '<div class="bhead"><div><h2 style="margin:0">Status board</h2><div class="why">Hover a project code for its name and details, a dot for who / hours / dates. Click a stage name to see only projects at that stage.</div></div>' +
+        '<div style="display:flex;gap:6px"><button class="btn" id="b-big" title="Bigger board for team discussion">' + (BF.big ? "⤡ Normal view" : "⛶ Full screen") + "</button>" + (canMgr() ? '<button class="btn pri" id="b-new">＋ New project</button>' : "") + "</div></div>" +
+        '<div class="bar bfl"><input id="b-q" placeholder="🔍 Code, name, customer, PO…" value="' + esc(BF.q) + '">' +
+        sel("b-cu", custs, BF.cust, "All customers") + sel("b-ow", owners, BF.owner, "All owners") +
+        sel("b-st", [{ v: "Active", l: "Running" }, { v: "On hold", l: "On hold" }, { v: "live", l: "Running + on hold" }, { v: "Completed", l: "Completed" }, { v: "Cancelled", l: "Cancelled" }, { v: "*", l: "All" }], BF.state) +
+        sel("b-now", nowNames, BF.now, "Any stage in hand") + sel("b-pr", ["Urgent", "High", "Normal"], BF.prio, "Any priority") +
+        (tpls.length > 1 ? sel("b-tp", tpls, BF.tpl, "All templates") : "") +
+        sel("b-due", [{ v: "late", l: "⏰ Deadline passed" }, { v: "7", l: "Due in 7 days" }, { v: "30", l: "Due in 30 days" }, { v: "none", l: "No deadline" }], BF.due, "Any deadline") +
+        sel("b-only", [{ v: "late", l: "⏰ Late (project or stage)" }, { v: "stuck", l: "! Stuck only" }, { v: "mine", l: "👤 Mine" }], BF.only, "All projects") +
+        '<button class="btn sm" id="b-clr">✕ Clear filters</button></div>' +
+        '<div class="bar"><span id="b-col" class="bcol"></span><span class="legend"><i class="d done">✔</i> done <i class="d work">●</i> working <i class="d stuck">!</i> stuck <i class="d late">⏰</i> late <i class="d wait"></i> waiting <i class="d skip">–</i> skipped <span class="nd">·</span> not in plan</span></div>' +
+        '<div id="b-k"></div><div class="bwrap' + (BF.big ? " big" : "") + '" id="b-t"></div>';
+      document.body.classList.toggle("pm-big", BF.big);
       var draw = function () {
         BF.q = $("b-q").value.trim().toLowerCase(); BF.owner = $("b-ow").value; BF.state = $("b-st").value; BF.only = $("b-only").value;
+        BF.cust = $("b-cu").value; BF.now = $("b-now").value; BF.prio = $("b-pr").value; BF.tpl = $("b-tp") ? $("b-tp").value : ""; BF.due = $("b-due").value;
         var rows = P.projects.filter(function (p) {
           if (BF.state === "live" ? !live(p) : BF.state !== "*" && p.state !== BF.state) return false;
           if (BF.owner && p.engineer !== BF.owner) return false;
+          if (BF.cust && p.customer !== BF.cust) return false;
+          if (BF.prio && (p.priority || "Normal") !== BF.prio) return false;
+          if (BF.tpl && p.template_id !== BF.tpl) return false;
+          if (BF.now) { var c = cur(p); if (!c || c.name !== BF.now) return false; }
+          if (BF.col) { var sc = stOf(p).filter(function (x) { return x.name === BF.col; })[0]; if (!sc || !(sc.status === "Working" || sc.status === "Stuck" || (cur(p) || {}).id === sc.id)) return false; }
+          if (BF.due) { var dl = dLeft(p); if (BF.due === "none" ? !!p.target_date : BF.due === "late" ? !pLate(p) : !(dl != null && dl >= 0 && dl <= +BF.due)) return false; }
           if (BF.only === "late" && !(pLate(p) || stOf(p).some(sLate))) return false;
           if (BF.only === "stuck" && !stOf(p).some(function (s) { return s.status === "Stuck"; })) return false;
           if (BF.only === "mine" && p.engineer !== me() && !stOf(p).some(function (s) { return (s.owners || []).indexOf(me()) >= 0; })) return false;
           return !BF.q || [p.project_code, p.title, p.customer, custName(p), p.engineer, p.po_number].join(" ").toLowerCase().indexOf(BF.q) >= 0;
         }).sort(function (a, b) { return (a.target_date || "9999").localeCompare(b.target_date || "9999") || String(a.project_code).localeCompare(String(b.project_code), undefined, { numeric: true }); });
-        // stage columns: every stage name in the shown projects, in their usual order
+        $("b-col").innerHTML = BF.col ? 'Showing projects at stage <b>' + esc(BF.col) + '</b> <button class="btn xs" id="b-colx">✕</button>' : "";
+        if ($("b-colx")) $("b-colx").onclick = function () { BF.col = ""; draw(); };
+        // stage columns: every stage name in the shown projects and their templates, in the default template order
         var cols = {}, addCol = function (n, seq) { var c = cols[n] || (cols[n] = { n: n, sum: 0, k: 0 }); c.sum += seq; c.k++; };
         rows.forEach(function (p) { stOf(p).forEach(function (s) { addCol(s.name, s.seq); }); });
-        // stages of the templates these projects use – a stage just added to a template shows at once
         M.uniq(rows.map(function (p) { return p.template_id; }).filter(Boolean)).forEach(function (tid) { P.tstages.forEach(function (t) { if (t.template_id === tid) addCol(t.name, t.seq); }); });
-        // order of the default template first, then the rest by their usual place
         var defT = (P.templates.filter(function (t) { return t.is_default; })[0] || {}).id, defOrder = P.tstages.filter(function (t) { return t.template_id === defT; }).sort(function (a, b) { return a.seq - b.seq; }).map(function (t) { return t.name; });
         var pos = function (c) { var i = defOrder.indexOf(c.n); return i >= 0 ? i + 1 : c.sum / c.k + 0.5; };
         var cl = Object.keys(cols).map(function (k) { return cols[k]; }).sort(function (a, b) { return pos(a) - pos(b); });
@@ -147,26 +182,36 @@
           { label: "Late", value: rows.filter(pLate).length, cls: "g4" }, { label: "Stuck stages", value: stuck.filter(function (s) { return rows.indexOf(byId(s.project_id)) >= 0; }).length, cls: "g3" },
           { label: "Due in 7 days", value: act.filter(function (p) { var d = dLeft(p); return d != null && d >= 0 && d <= 7; }).length, cls: "g2" }]);
         if (!rows.length) { $("b-t").innerHTML = '<div class="card nodata">No projects for these filters.</div>'; return; }
-        $("b-t").innerHTML = '<table class="bt"><thead><tr><th class="sc">Project</th><th>Owner</th><th>Deadline</th>' + cl.map(function (c) { return '<th class="stc"><span>' + esc(c.n) + "</span></th>"; }).join("") + "<th>Progress</th>" + (P.money ? '<th class="num">Value</th>' : "") + "</tr></thead><tbody>" +
+        // per stage: how many of the shown projects are at it now
+        var atNow = function (n) { return rows.filter(function (p) { var s = stOf(p).filter(function (x) { return x.name === n; })[0]; return s && (s.status === "Working" || s.status === "Stuck" || (active(p) && (cur(p) || {}).id === s.id)); }).length; };
+        $("b-t").innerHTML = '<table class="bt"><thead><tr><th class="sc">Project</th><th class="ow">Owner</th><th class="dl">Deadline</th>' +
+          cl.map(function (c) { var k = atNow(c.n); return '<th class="stc' + (BF.col === c.n ? " on" : "") + '" data-col="' + esc(c.n) + '" title="Click: only projects at ' + esc(c.n) + '"><span>' + esc(c.n) + "</span>" + (k ? '<em>' + k + "</em>" : "") + "</th>"; }).join("") +
+          '<th class="pg">%</th>' + (P.money ? '<th class="num">Value</th>' : "") + "</tr></thead><tbody>" +
           rows.map(function (p) {
-            var ss = stOf(p), c = cur(p);
-            return '<tr class="' + (p.state === "On hold" ? "rh" : pLate(p) ? "rl" : "") + '"><td class="sc"><span class="pc" data-p="' + esc(p.id) + '">' + esc(p.project_code) + "</span> " + prioTag(p) + '<div class="pt">' + esc(p.title) + "</div>" + custHtml(p) + "</td>" +
-              "<td>" + esc(p.engineer || "-") + "</td><td>" + dueHtml(p) + "</td>" +
+            var ss = stOf(p);
+            return '<tr class="' + (p.state === "On hold" ? "rh" : pLate(p) ? "rl" : "") + '"><td class="sc"><span class="pc" data-p="' + esc(p.id) + '" data-pt="' + esc(p.id) + '">' + esc(p.project_code) + "</span>" +
+              (p.customer ? ' <span class="cpx">' + esc(p.customer) + "</span>" : "") + " " + prioTag(p) + "</td>" +
+              '<td class="ow">' + esc(p.engineer || "-") + '</td><td class="dl">' + dueHtml(p) + "</td>" +
               cl.map(function (col) { var s = ss.filter(function (x) { return x.name === col.n; })[0]; return '<td class="dc">' + (s ? '<i class="d ' + dot(s) + '" data-st="' + esc(s.id) + '">' + ST_ICON[dot(s)] + "</i>" : '<span class="nd">·</span>') + "</td>"; }).join("") +
-              '<td class="pg">' + progBar(p) + (c ? '<div class="why">' + esc(c.name) + ((c.owners || []).length ? " · " + esc(c.owners.join(", ")) : "") + "</div>" : "") + "</td>" + (P.money ? '<td class="num">' + esc(money(p)) + "</td>" : "") + "</tr>";
+              '<td class="pg" title="' + (p.progress || 0) + '% done"><div class="pmini"><div style="width:' + (p.progress || 0) + '%"></div></div><span>' + (p.progress || 0) + "%</span></td>" + (P.money ? '<td class="num">' + esc(money(p)) + "</td>" : "") + "</tr>";
           }).join("") + "</tbody></table>";
       };
-      ["b-q"].forEach(function (id) { $(id).oninput = draw; });
-      ["b-ow", "b-st", "b-only"].forEach(function (id) { $(id).onchange = draw; });
+      $("b-q").oninput = draw;
+      ["b-ow", "b-st", "b-only", "b-cu", "b-now", "b-pr", "b-tp", "b-due"].forEach(function (id) { if ($(id)) $(id).onchange = draw; });
+      $("b-clr").onclick = function () { BF = { q: "", owner: "", state: "Active", only: "", cust: "", prio: "", tpl: "", now: "", due: "", col: "", big: BF.big }; board(el); };
+      $("b-big").onclick = function () { BF.big = !BF.big; board(el); };
+      if (!window.__pmEsc) { window.__pmEsc = 1; document.addEventListener("keydown", function (e) { if (e.key === "Escape" && BF.big && !document.querySelector("#mh-modal:not(.hide)")) { var bb = $("b-big"); if (bb) bb.click(); else { BF.big = false; document.body.classList.remove("pm-big"); } } }); }
       if ($("b-new")) $("b-new").onclick = function () { projectForm(null); };
       draw();
       wireTips($("b-t"));
       $("b-t").onclick = function (e) {
+        var h = e.target.closest("[data-col]"); if (h) { BF.col = BF.col === h.dataset.col ? "" : h.dataset.col; return draw(); }
         var d = e.target.closest("[data-st]"); if (d) { var t = $("pm-tip"); if (t) t.classList.add("hide"); return stageModal(stById(d.dataset.st)); }
-        var pc = e.target.closest("[data-p]"); if (pc) return projectModal(byId(pc.dataset.p));
+        var pc = e.target.closest("[data-p]"); if (pc) { var t2 = $("pm-tip"); if (t2) t2.classList.add("hide"); return projectModal(byId(pc.dataset.p)); }
       };
     });
   }
+
 
   /* ---------- one stage ---------- */
   function stageModal(s) {
@@ -611,7 +656,7 @@
   }
 
   A.start({
-    module: "projects", title: "Project Management",
+    module: "projects", title: "Project Management", wide: true,
     tabs: [{ key: "board", label: "📋 Status board", render: board }, { key: "updates", label: "✍ My work", render: myWork }, { key: "dash", label: "Dashboard", render: dash },
       { key: "projects", label: "Projects", render: projectsTab }, { key: "team", label: "👥 Team", render: teamTab }, { key: "reports", label: "Reports", render: reports },
       { key: "settings", label: "Templates & settings", render: settings }]
