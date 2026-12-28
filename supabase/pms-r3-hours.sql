@@ -154,3 +154,9 @@ begin
 end $$;
 revoke execute on function public.pm_stage_purge(text, uuid, boolean) from public, anon;
 grant execute on function public.pm_stage_purge(text, uuid, boolean) to authenticated;
+
+-- Applied as migration pms_admin_null_fix: pm_is_admin() gave NULL (not false) for people without PMS access,
+-- and "if not NULL" let them through (pm_stage_purge, pm_template_save).
+create or replace function public.pm_is_admin() returns boolean
+language sql stable security definer set search_path = public as $$
+  select coalesce(public.is_portal_admin(), false) or coalesce(public.mod_role('projects') = 'admin', false) $$;
