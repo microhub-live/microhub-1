@@ -2,8 +2,10 @@
    one status board with dots, a very simple daily input, and each person's own performance. Values and customer names: admin only. */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var VERSION = "R3.2";
+  var VERSION = "R3.3";
   var CHANGELOG = [
+    { v: "R3.3", date: "2026-12-28", items: [
+      "Templates: clear words instead of “default” / “in use” – ⭐ New projects start with this template · ✔ Show this template when making a project"] },
     { v: "R3.2", date: "2026-12-28", items: [
       "Hours and minutes are set with ▲▼ buttons everywhere (template, stage plan, add stage, My work) – nothing is typed; minutes in steps of 15"] },
     { v: "R3.1", date: "2026-12-28", items: [
@@ -421,7 +423,7 @@
       '<div><label for="pf-pn">PO number</label><input id="pf-pn" value="' + esc(r.po_number || "") + '"></div><div><label for="pf-pd">PO date</label><input id="pf-pd" type="date" value="' + esc(r.po_date || today()) + '"></div>' +
       '<div class="full"><label>Committed to the customer</label><div class="dchips">' + DAYS.map(function (d) { return '<button type="button" class="btn sm" data-d="' + d + '">' + d + " days</button>"; }).join("") +
         '<input id="pf-d" type="number" min="1" style="width:90px" value="' + esc(r.committed_days || "") + '" placeholder="days"> <span id="pf-dl" class="why"></span></div></div>' +
-      '<div><label for="pf-tp">Stage template</label>' + sel("pf-tp", P.templates.filter(function (t) { return t.active; }).map(function (t) { return { v: t.id, l: t.name + (t.is_default ? " (default)" : "") }; }), r.template_id || (P.templates.filter(function (t) { return t.is_default; })[0] || {}).id) + "</div>" +
+      '<div><label for="pf-tp">Stage template</label>' + sel("pf-tp", P.templates.filter(function (t) { return t.active; }).map(function (t) { return { v: t.id, l: t.name + (t.is_default ? " ⭐" : "") }; }), r.template_id || (P.templates.filter(function (t) { return t.is_default; })[0] || {}).id) + "</div>" +
       '<div><label for="pf-pr">Priority</label>' + sel("pf-pr", PRIO, r.priority || "Normal") + "</div>" +
       (P.money ? '<div><label for="pf-v">Order value</label><div style="display:flex;gap:6px"><input id="pf-v" type="number" min="0" value="' + esc(v.po_value || "") + '">' + sel("pf-cu", ["INR", "USD"], v.po_currency || "INR") + "</div></div>" : "") +
       '<div class="full"><label for="pf-n">Notes</label><input id="pf-n" value="' + esc(r.notes || "") + '"></div></div>',
@@ -659,7 +661,7 @@
     return loadAll().then(function () {
       var s = P.settings || {}, adm = P.admin || (A.canWrite() && A.hasTab("settings"));
       el.innerHTML = '<div class="grid"><div class="card"><h3 style="margin-top:0">Stage templates</h3><p class="hint">Most projects have the same stages. Make a template once; a new project gets its stages from it (and the stages can still be changed per project).</p>' +
-        '<div class="bar">' + sel("tp-s", P.templates.map(function (t) { return { v: t.id, l: t.name + (t.is_default ? " (default)" : "") + (t.active ? "" : " – off") }; }), (P.templates[0] || {}).id) + (adm ? '<button class="btn sm" id="tp-new">＋ New template</button>' : "") + '</div><div id="tp-ed"></div></div>' +
+        '<div class="bar">' + sel("tp-s", P.templates.map(function (t) { return { v: t.id, l: t.name + (t.is_default ? " ⭐ (new projects start with it)" : "") + (t.active ? "" : " – not shown") }; }), (P.templates[0] || {}).id) + (adm ? '<button class="btn sm" id="tp-new">＋ New template</button>' : "") + '</div><div id="tp-ed"></div></div>' +
         '<div><div class="card"><h3 style="margin-top:0">Numbering series</h3><p class="hint">The next project gets this code (also from Sales CRM when a PO comes). The quotation series is used by Sales CRM.</p><div class="fgrid"><div><label>Prefix</label><input id="s-pp" value="' + esc(s.project_prefix || "MH") + '"></div><div><label>Next number</label><input type="number" min="1" id="s-pn" value="' + (s.project_next || 1) + '"></div><div><label>Digits</label><input type="number" min="1" max="8" id="s-pd" value="' + (s.project_pad || 4) + '"></div>' +
         '<div><label>Quotation prefix</label><input id="s-qp" value="' + esc(s.quote_prefix || "QT-") + '"></div><div><label>Next quotation no.</label><input type="number" min="1" id="s-qn" value="' + (s.quote_next || 1) + '"></div><div><label>Digits</label><input type="number" min="1" max="8" id="s-qd" value="' + (s.quote_pad || 3) + '"></div>' +
         '<div class="full"><label>Quotation suffix <span class="why">({FY} = financial year)</span></label><input id="s-qs" placeholder="e.g. /{FY}" value="' + esc(s.quote_suffix || "") + '"></div></div>' +
@@ -679,7 +681,8 @@
       var tplEd = function (t) {
         var rows = t ? P.tstages.filter(function (x) { return x.template_id === t.id; }).sort(function (a, b) { return a.seq - b.seq; }).map(function (x) { return { name: x.name, hours: x.hours != null ? M.num(x.hours) : M.num(x.days) * 8 }; }) : [{ name: "", hours: 8 }];
         var draw = function () {
-          $("tp-ed").innerHTML = '<div class="fgrid"><div><label>Name</label><input id="tp-n" value="' + esc(t ? t.name : "") + '"' + (adm ? "" : " disabled") + '></div><div style="display:flex;gap:14px;align-items:end"><label><input type="checkbox" id="tp-def"' + (t && t.is_default ? " checked" : "") + (adm ? "" : " disabled") + "> default</label><label><input type=\"checkbox\" id=\"tp-act\"" + (!t || t.active ? " checked" : "") + (adm ? "" : " disabled") + "> in use</label></div></div>" +
+          $("tp-ed").innerHTML = '<div class="fgrid"><div><label>Name</label><input id="tp-n" value="' + esc(t ? t.name : "") + '"' + (adm ? "" : " disabled") + '></div><div style="display:flex;gap:14px;align-items:end"><label><input type="checkbox" id="tp-def"' + (t && t.is_default ? " checked" : "") + (adm ? "" : " disabled") + "> ⭐ New projects start with this template</label><label><input type=\"checkbox\" id=\"tp-act\"" + (!t || t.active ? " checked" : "") + (adm ? "" : " disabled") + "> ✔ Show this template when making a project</label></div></div>" +
+            '<p class="why" style="margin:4px 0 8px">⭐ only one template can be the starting one. Untick ✔ to stop using a template – projects already made with it stay as they are.</p>' +
             '<table class="t tpt"><thead><tr><th>#</th><th>Stage</th><th>Planned work</th><th></th></tr></thead><tbody>' + rows.map(function (r, i) {
               return "<tr><td>" + (i + 1) + '</td><td><input data-n="' + i + '" value="' + esc(r.name) + '"' + (adm ? "" : " disabled") + '></td><td>' + hmPick("tp-h-" + i, r.hours).replace('class="hm"', 'class="hm' + (adm ? "" : " off") + '"') + "</td><td>" +
                 (adm ? '<button class="btn xs" data-up="' + i + '">▲</button><button class="btn xs" data-dn="' + i + '">▼</button><button class="btn xs bad" data-rm="' + i + '">✕</button>' : "") + "</td></tr>";

@@ -82,8 +82,8 @@ with sync_playwright() as p:
     tab(pg,"board"); pg.wait_for_timeout(300); pg.select_option("#b-st","live"); pg.wait_for_timeout(300)
     hd=pg.eval_on_selector_all("#b-t th.stc span","e=>e.map(x=>x.innerText)")
     check("board shows the template's new stage as a column, in order", "Warranty call" in hd and hd.index("Warranty call")==hd.index("Packing + dispatch")+1, hd)
-    check("📄 revision button on top bar", pg.is_visible("#pm-ver") and "R3.2" in pg.inner_text("#pm-ver"))
-    pg.click("#pm-ver"); pg.wait_for_timeout(200); check("revision history opens", "R3.2" in pg.inner_text("#mh-modalbox")); pg.click("#vm-x")
+    check("📄 revision button on top bar", pg.is_visible("#pm-ver") and "R3.3" in pg.inner_text("#pm-ver"))
+    pg.click("#pm-ver"); pg.wait_for_timeout(200); check("revision history opens", "R3.3" in pg.inner_text("#mh-modalbox")); pg.click("#vm-x")
     tab(pg,"settings"); pg.wait_for_selector("#tp-n")
     pg.fill("#s-qs","/{FY}"); pg.wait_for_timeout(100); check("quotation series preview kept", "/" in pg.inner_text("#s-qv"))
     # projects export
