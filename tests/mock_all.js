@@ -4,6 +4,7 @@
     users: [{email:'a@x.com',name:'Admin',is_admin:true,active:true,modules:{}}],
     modules: [{slug:'inv-electrical',name:'Electrical Inventory',description:'Electrical parts',path:'/inventory/electrical/',tag:'EL',color:'amber',roles:['admin','editor','viewer'],active:true,sort:41,tabs:[{key:'dash',label:'Dashboard'}]},{slug:'inv-mechanical',name:'Mechanical Inventory',description:'Mechanical parts',path:'/inventory/mechanical/',tag:'MC',color:'slate',roles:['admin','editor','viewer'],active:true,sort:42,tabs:[{key:'dash',label:'Dashboard'}]},{slug:'pogopin',name:'Pogo Pin Stock',description:'Inventory for pogo pins',path:'/pogopin/',tag:'PP',color:'indigo',roles:['admin','storekeeper','viewer'],active:true,sort:10,tabs:[{key:'dash',label:'Dashboard'},{key:'stock',label:'Stock'},{key:'issue',label:'Issue to Project'}]},{slug:'crm',name:'Sales CRM',description:'Leads',path:'/crm/',tag:'CRM',color:'blue',roles:['admin','editor','viewer'],active:true,sort:20,tabs:[{key:'dash',label:'Dashboard'},{key:'new',label:'New Lead'},{key:'leads',label:'Leads'},{key:'reports',label:'Reports'}]}] };
   [['tipstyle',['Crown (4 point)','Spear / pointed','Concave','Flat']],['plating',['Gold','Rhodium']],['termination',['Press-fit','Wire wrap']],['group',GROUPS],['type',['Probe','Receptacle','Other']],['brand',['Microhub','Ingun','Fenimental','MSB']],['reason',['Damaged / scrap','Returned to supplier','Lost / missing','Stock count correction']]].forEach(function(k){ k[1].forEach(function(n,i){ db.pin_lists.push({id:'L'+k[0]+i,kind:k[0],name:n,sort:i+1,active:true}); }); });
+  if (window.__usersExtra) db.users = db.users.concat(window.__usersExtra);
   window.__db = db; window.__calls = [];
   if (window.__me === undefined) window.__me = 'a@x.com';
   if (window.__signed === undefined) window.__signed = true;
@@ -26,6 +27,8 @@
   function rpc(name,a){
     var role=window.__role, mover=role==='admin'||role==='storekeeper';
     // ---- portal ----
+    if(name==='portal_me_as'){ if(!isAdmin()) return err('Only the administrator can view as another user.'); var u2=db.users.filter(function(u){return u.email===a.p_email})[0]; if(!u2) return err('User not found.'); if(!u2.active) return err('NOT_AUTHORISED:'+u2.email);
+      return {data:{email:u2.email,name:u2.name||u2.email,is_admin:u2.is_admin,view_as:true,modules:db.modules.filter(function(m){return m.active && (u2.is_admin || u2.modules[m.slug])}).sort(function(x,y){return x.sort-y.sort}).map(function(m){return {slug:m.slug,name:m.name,description:m.description,path:m.path,tag:m.tag,color:m.color,role:u2.is_admin?'admin':(u2.modules[m.slug].role||u2.modules[m.slug])}})}}; }
     if(name==='portal_me'){ var u=user(); if(!u) return err('NOT_AUTHORISED:'+window.__me);
       return {data:{email:u.email,name:u.name||u.email,is_admin:u.is_admin,modules:db.modules.filter(function(m){return m.active && (u.is_admin || u.modules[m.slug])}).sort(function(a,b){return a.sort-b.sort}).map(function(m){return {slug:m.slug,name:m.name,description:m.description,path:m.path,tag:m.tag,color:m.color,role:u.is_admin?'admin':u.modules[m.slug]}})}}; }
     if(name.indexOf('admin_')===0 && ['admin_overview','admin_set_access','admin_save_module','admin_delete_user'].indexOf(name)<0 && !isAdmin()) return err('Admins only.');

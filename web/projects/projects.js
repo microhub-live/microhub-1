@@ -2,8 +2,12 @@
    one status board with dots, a very simple daily input, and each person's own performance. Values and customer names: admin only. */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var VERSION = "R2.0";
+  var VERSION = "R2.1";
   var CHANGELOG = [
+    { v: "R2.1", date: "2026-12-28", items: [
+      "Stages of one project can be changed: ＋ Add stage (anywhere), ✎ rename, ▲▼ move, ✕ remove (only a stage that has not started – otherwise Skip) – for management and the project owner",
+      "Template names and stages can be changed in Templates & settings (rename, ＋ stage, ▲▼, ✕)",
+      "View as user (admin): Project Management shows exactly what that person sees (values / customer names only if they are admin)"] },
     { v: "R2.0", date: "2026-12-26", items: [
       "New PMS: every project has stages from a template (Templates & settings – editable; Standard fixture and Simple fixture to start with)",
       "New project: name, customer prefix, PO, committed days (15 / 20 / 30 / 45 / 60 …) → deadline, owner, template; the stage dates are planned inside the committed days",
@@ -30,8 +34,10 @@
       safe(rpc("pm_people")), safe(rpc("pm_is_admin").then(function (x) { return x; })), safe(rpc("pm_values"))
     ]).then(function (r) {
       P.projects = r[0].filter(function (p) { return !/^CUT-/.test(p.project_code) && p.status !== "CNC cutting"; });
-      P.stages = r[1]; P.updates = r[2]; P.templates = r[3]; P.tstages = r[4]; P.lists = r[5]; P.settings = r[6]; P.people = r[7] || []; P.admin = r[8] === true;
-      P.values = {}; (r[9] || []).forEach(function (v) { P.values[v.project_id] = v; });
+      P.stages = r[1]; P.updates = r[2]; P.templates = r[3]; P.tstages = r[4]; P.lists = r[5]; P.settings = r[6]; P.people = r[7] || [];
+      // while the admin views as another user, show what that user would see
+      P.admin = A.viewAs ? (A.me.is_admin === true || A.me.role === "admin") : r[8] === true;
+      P.values = {}; if (P.admin) (r[9] || []).forEach(function (v) { P.values[v.project_id] = v; });
       return P.admin && !P.customers.length ? safe(M.all("customers", { order: "prefix" })).then(function (c) { P.customers = c; return P; }) : P;
     });
   }
@@ -193,7 +199,7 @@
   /* ---------- one project ---------- */
   function projectModal(p) {
     if (!p) return;
-    var ss = stOf(p), ups = pUps(p), work = ups.filter(function (u) { return u.kind === "work"; }), mg = canMgr();
+    var ss = stOf(p), ups = pUps(p), work = ups.filter(function (u) { return u.kind === "work"; }), mg = canMgr(), sted = mg || (canLog() && p.engineer === me());
     var btn = function (id, l, cls) { return '<button class="btn ' + (cls || "") + '" id="' + id + '">' + l + "</button>"; };
     M.openModal("<h2>" + esc(p.project_code) + " · " + esc(p.title) + "</h2>" +
       '<div class="sub">' + custHtml(p) + " · owner <b>" + esc(p.engineer || "-") + "</b> · " + esc(p.state) + (p.state === "On hold" ? " – " + esc(p.hold_reason || "") : "") + "</div>" +
@@ -201,13 +207,35 @@
         ["Progress", (p.progress || 0) + "%"], ["Hours", hrs(work) + " h"], ["Template", (P.templates.filter(function (t) { return t.id === p.template_id; })[0] || {}).name || "-"]]
         .concat(P.admin ? [["Value", money(p) || "-"]] : []).map(function (x) { return '<div><div class="why">' + esc(x[0]) + "</div><b>" + esc(x[1]) + "</b></div>"; }).join("") + "</div>" +
       '<div class="wrap"><table class="t stt"><thead><tr><th>#</th><th>Stage</th><th>Who</th><th>Plan</th><th>Done</th><th class="num">Hours</th><th></th></tr></thead><tbody>' +
-      ss.map(function (s, i) { var h = hrs(sUps(s).filter(function (u) { return u.kind === "work"; })); return '<tr data-s="' + esc(s.id) + '"><td>' + (i + 1) + '</td><td><i class="d ' + dot(s) + '">' + ST_ICON[dot(s)] + "</i> <b>" + esc(s.name) + "</b>" + (s.status === "Stuck" ? '<div class="late">' + esc(s.stuck_reason || "") + "</div>" : "") + "</td><td>" + esc((s.owners || []).join(", ")) + "</td><td>" + esc(s.plan_end ? M.fmtDate(s.plan_end) : "-") + (sLate(s) ? ' <span class="late">late</span>' : "") + "</td><td>" + (s.done_at ? esc(M.fmtDate(String(s.done_at).slice(0, 10))) + (s.plan_end && String(s.done_at).slice(0, 10) > s.plan_end ? ' <span class="late">+' + Math.round((Date.parse(String(s.done_at).slice(0, 10)) - Date.parse(s.plan_end)) / 86400000) + "d</span>" : ' <span class="okc">on time</span>') : "") + '</td><td class="num">' + (h || "") + '</td><td><button class="btn sm" data-os="' + esc(s.id) + '">Open</button></td></tr>'; }).join("") +
-      (ss.length ? "" : '<tr><td colspan="7" class="empty">No stages yet.' + (mg ? " Choose a template below." : "") + "</td></tr>") + "</tbody></table></div>" +
+      ss.map(function (s, i) { var h = hrs(sUps(s).filter(function (u) { return u.kind === "work"; })); return '<tr data-s="' + esc(s.id) + '"><td>' + (i + 1) + '</td><td><i class="d ' + dot(s) + '">' + ST_ICON[dot(s)] + "</i> <b>" + esc(s.name) + "</b>" + (s.status === "Stuck" ? '<div class="late">' + esc(s.stuck_reason || "") + "</div>" : "") + "</td><td>" + esc((s.owners || []).join(", ")) + "</td><td>" + esc(s.plan_end ? M.fmtDate(s.plan_end) : "-") + (sLate(s) ? ' <span class="late">late</span>' : "") + "</td><td>" + (s.done_at ? esc(M.fmtDate(String(s.done_at).slice(0, 10))) + (s.plan_end && String(s.done_at).slice(0, 10) > s.plan_end ? ' <span class="late">+' + Math.round((Date.parse(String(s.done_at).slice(0, 10)) - Date.parse(s.plan_end)) / 86400000) + "d</span>" : ' <span class="okc">on time</span>') : "") + '</td><td class="num">' + (h || "") + '</td><td class="sact"><button class="btn sm" data-os="' + esc(s.id) + '">Open</button>' +
+        (sted ? '<button class="btn xs" data-se="rename" data-sid="' + esc(s.id) + '" title="Rename">✎</button><button class="btn xs" data-se="up" data-sid="' + esc(s.id) + '" title="Move up">▲</button><button class="btn xs" data-se="down" data-sid="' + esc(s.id) + '" title="Move down">▼</button>' +
+          (s.status === "Pending" ? '<button class="btn xs bad" data-se="remove" data-sid="' + esc(s.id) + '" title="Remove">✕</button>' : "") : "") + "</td></tr>"; }).join("") +
+      (ss.length ? "" : '<tr><td colspan="7" class="empty">No stages yet.' + (mg ? " Choose a template below." : "") + "</td></tr>") + "</tbody></table></div>" + (sted ? '<div style="margin-top:6px"><button class="btn sm" id="pm-add">＋ Add stage</button> <span class="why">Add, rename, move or remove stages for this project only.</span></div>' : "") +
       '<h3 style="margin:14px 0 4px">History</h3><div class="tl">' + (ups.length ? ups.slice(0, 40).map(function (u) { var s = stById(u.stage_id); return '<div class="ev ' + esc(u.kind || "") + '"><div class="h">' + esc(M.fmtDate(u.u_date)) + " · <b>" + esc(u.person) + "</b>" + (s ? " · " + esc(s.name) : "") + (M.num(u.hours) ? " · " + M.r2(u.hours) + " h" : "") + "</div><div>" + esc(u.note) + "</div></div>"; }).join("") : '<div class="why">No history yet.</div>') + "</div>" +
       '<div class="err" id="pm-err"></div><div class="foot">' + (mg ? btn("pm-ed", "✎ Edit details") + (p.state === "Active" ? btn("pm-hold", "⏸ Put on hold") + btn("pm-done", "✔ Completed / dispatched", "pri") : p.state === "On hold" ? btn("pm-res", "▶ Resume", "pri") : btn("pm-res", "▶ Make active again")) + (p.state !== "Cancelled" ? btn("pm-can", "Cancel project", "bad") : "") + btn("pm-tpl", "Stages from template") : "") +
       (canLog() && p.state === "Active" ? btn("pm-log", "✍ Write my work") : "") + '<span style="flex:1"></span><button class="btn" id="pm-x">Close</button></div>', { wide: true, noFocus: true });
     $("pm-x").onclick = M.closeModal;
     document.querySelectorAll("#mh-modalbox [data-os]").forEach(function (b) { b.onclick = function () { stageModal(stById(b.dataset.os)); }; });
+    var edit = function (a, x) { return rpc("pm_stage_edit", { p_project: p.id, p_action: a, p: x }).then(function () { return loadAll(); }).then(function () { projectModal(byId(p.id)); }).catch(function (e) { M.toast(M.msg(e), true); }); };
+    document.querySelectorAll("#mh-modalbox [data-se]").forEach(function (b) {
+      b.onclick = function () {
+        var a = b.dataset.se, st2 = stById(b.dataset.sid);
+        if (a === "rename") { var n = (window.prompt("Stage name:", st2.name) || "").trim(); if (n && n !== st2.name) edit("rename", { stage_id: st2.id, name: n }); return; }
+        if (a === "remove" && !window.confirm("Remove the stage “" + st2.name + "” from " + p.project_code + "?")) return;
+        edit(a, { stage_id: st2.id });
+      };
+    });
+    if ($("pm-add")) $("pm-add").onclick = function () {
+      M.modalForm("<h2>＋ Add stage · " + esc(p.project_code) + '</h2><div class="fgrid"><div class="full"><label for="as-n">Stage name <span class="req">*</span></label><input id="as-n" list="as-dl" placeholder="e.g. Second customer trial"><datalist id="as-dl">' +
+        M.uniq(P.tstages.map(function (t) { return t.name; }).concat(P.stages.map(function (x) { return x.name; }))).map(function (n) { return '<option value="' + esc(n) + '">'; }).join("") + "</datalist></div>" +
+        '<div><label for="as-a">Put it after</label>' + sel("as-a", [{ v: 0, l: "(at the start)" }].concat(ss.map(function (x, i) { return { v: x.seq, l: (i + 1) + ". " + x.name }; })), ss.length ? ss[ss.length - 1].seq : 0) + "</div>" +
+        '<div><label for="as-d">Days</label><input id="as-d" type="number" min="0" step="0.5" value="1"></div><div><label for="as-e">Plan end (optional)</label><input id="as-e" type="date"></div></div>',
+        "＋ Add stage", function () {
+          var n = $("as-n").value.trim(); if (!n) throw new Error("Enter the stage name.");
+          return rpc("pm_stage_edit", { p_project: p.id, p_action: "add", p: { name: n, after_seq: $("as-a").value, days: $("as-d").value, plan_end: $("as-e").value } })
+            .then(function () { return loadAll(); }).then(function () { M.toast("Stage added."); projectModal(byId(p.id)); return false; });
+        });
+    };
     var st = function (s2, r) { return rpc("pm_project_state", { p_project: p.id, p_state: s2, p_reason: r || null }).then(done(p.project_code + ": " + s2 + ".")).catch(function (e) { $("pm-err").textContent = M.msg(e); }); };
     if ($("pm-ed")) $("pm-ed").onclick = function () { projectForm(p); };
     if ($("pm-hold")) $("pm-hold").onclick = function () { M.modalForm("<h2>⏸ On hold · " + esc(p.project_code) + '</h2><p class="hint">Why is the project on hold?</p>' + reasonPick("hr", "hold"), "Put on hold", function () { var r = readReason("hr"); if (!r) throw new Error("Choose or write the reason."); return rpc("pm_project_state", { p_project: p.id, p_state: "On hold", p_reason: r }).then(done(p.project_code + " on hold.")); }); };

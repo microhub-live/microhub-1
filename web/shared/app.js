@@ -5,6 +5,27 @@
   var SUPABASE_URL = "https://pmgtullddcendspvyogg.supabase.co";
   var SUPABASE_KEY = "sb_publishable_D_eYgwr1Jk-Abgov7qFgFw_vaoktTWF"; // publishable key: safe in the browser; data is protected by row-level security
   var sb = global.__mhSb || (global.__mhSb = global.supabase.createClient(SUPABASE_URL, SUPABASE_KEY));
+  /* "View as" (admin): look at the portal and the systems as another user. Read only: every database call runs as a
+     read-only request (rpc over GET), and writes / uploads / sending are refused in the browser. */
+  var VIEWAS = (function () { try { return (global.localStorage.getItem("mh_viewas") || "").toLowerCase(); } catch (e) { return ""; } })();
+  function viewLock(c) {
+    if (!VIEWAS || !c || c.__mhLocked) return; c.__mhLocked = true;
+    var RO = { message: "👁 View as: read only – nothing can be saved. Click “Exit view as” to work as yourself." };
+    var deny = function () { var pr = Promise.resolve({ data: null, error: RO }); var px = new Proxy(pr, { get: function (t, k) { if (k === "then" || k === "catch" || k === "finally") return t[k].bind(t); return function () { return px; }; } }); return px; };
+    var _rpc = c.rpc.bind(c); c.rpc = function (n, a, o) { return _rpc(n, a, Object.assign({}, o || {}, { get: true })); };
+    var _from = c.from.bind(c); c.from = function (t) { var q = _from(t); ["insert", "update", "upsert", "delete"].forEach(function (k) { q[k] = deny; }); return q; };
+    if (c.storage && c.storage.from) { var _st = c.storage.from.bind(c.storage); c.storage.from = function (b) { var x = _st(b); x.upload = deny; x.remove = deny; x.update = deny; return x; }; }
+    if (c.functions) c.functions.invoke = deny;
+  }
+  viewLock(sb);
+  function viewBanner(me) {
+    if (!VIEWAS || document.getElementById("mh-viewas")) return;
+    var d = document.createElement("div"); d.id = "mh-viewas";
+    d.style.cssText = "position:sticky;top:0;z-index:3000;background:#7c3aed;color:#fff;padding:8px 14px;font:600 14px system-ui,sans-serif;display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap";
+    d.innerHTML = "👁 Viewing as <b>" + esc((me && me.name) || VIEWAS) + "</b>" + (me && me.role ? " (" + esc(me.role) + ")" : "") + ' – read only, nothing is saved <button id="mh-viewas-x" style="background:#fff;color:#5b21b6;border:0;border-radius:8px;padding:4px 12px;font-weight:700;cursor:pointer">Exit view as</button>';
+    document.body.insertBefore(d, document.body.firstChild);
+    document.getElementById("mh-viewas-x").onclick = function () { try { localStorage.removeItem("mh_viewas"); } catch (e) {} location.href = "/"; };
+  }
 
   /* ======================= small utilities ======================= */
   function $(id) { return document.getElementById(id); }
@@ -697,6 +718,7 @@
   var App = {
     sb: sb, me: null, cfg: null, cur: null, sections: {},
     canWrite: function () { return !!App.me && (App.me.role === "admin" || App.me.role === "editor"); },
+    viewAs: false, viewAsEmail: VIEWAS, viewLock: viewLock, viewBanner: viewBanner,
     canDelete: function () { return !!App.me && App.me.role === "admin"; },
     isPortalAdmin: function () { return !!App.me && App.me.is_admin === true; },
     hasTab: function (k) { return !!App.me && (!App.me.tabs || App.me.tabs.indexOf(k) >= 0); },
@@ -712,13 +734,13 @@
         '<div id="mh-modal" class="modal-bg hide"><div class="modal" id="mh-modalbox"></div></div><div id="toast"></div>';
       $("mh-modal").onclick = function (e) { if (e.target === $("mh-modal")) closeModal(); };
       document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !$("mh-modal").classList.contains("hide")) closeModal(); });
-      $("mh-out").onclick = function () { sb.auth.signOut().then(function () { location.replace("/"); }); };
+      $("mh-out").onclick = function () { try { localStorage.removeItem("mh_viewas"); } catch (e) {} sb.auth.signOut().then(function () { location.replace("/"); }); };
       $("mh-refresh").onclick = function () { App.show(App.cur, true); };
       sb.auth.onAuthStateChange(function (ev) { if (ev === "SIGNED_OUT") location.replace("/"); });
       sb.auth.getSession().then(function (r) {
         if (!(r.data && r.data.session)) { location.replace("/"); return; }
-        return rpc("my_access", { p_module: cfg.module }).then(function (me) {
-          App.me = me;
+        return (VIEWAS ? rpc("my_access_as", { p_module: cfg.module, p_email: VIEWAS }) : rpc("my_access", { p_module: cfg.module })).then(function (me) {
+          App.me = me; App.viewAs = !!VIEWAS; viewBanner(me);
           // a tab may use another tab's permission (perm), e.g. "Stock In" and "Stock Out" both use "move"
           var tabs = cfg.tabs.filter(function (t) { return App.hasTab(t.perm || t.key) && (!t.adminOnly || me.role === "admin") && (!t.write || App.canWrite()); });
           if (!tabs.length) throw new Error("NOT_AUTHORISED:" + me.email);
@@ -731,13 +753,15 @@
           window.addEventListener("hashchange", function () { App.show(location.hash.slice(1)); });
           $("mh-app").classList.remove("hide");
           App.show(location.hash.slice(1));
-          // Microhub Agent on every page
+          // Microhub Agent on every page (not while viewing as someone else)
+          if (VIEWAS) return;
           var ag = document.createElement("script"); ag.src = "/shared/agent.js";
           ag.onload = function () { if (window.MHAgent) MHAgent.init({ sb: sb, module: cfg.module, onChange: function () { App.show(App.cur, true); } }); };
           document.body.appendChild(ag);
         });
       }).catch(function (e) {
         var m = msg(e);
+        viewBanner(null);
         if (m.indexOf("NOT_AUTHORISED") >= 0) {
           $("mh-gate").innerHTML = '<div class="card"><h2 style="margin-top:0">Access denied</h2><p>Your account does not have access to ' + esc(cfg.title) +
             '. Ask your administrator.</p><div class="foot" style="justify-content:flex-start"><a class="btn" href="/">Back to portal</a><button class="btn" id="mh-gout">Sign out</button></div></div>';

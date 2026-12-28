@@ -177,6 +177,13 @@
     if(n==='pm_template_save'){ var p=a.p; if(!adm) throw 'Only management can change templates.'; if(!p.name) throw 'Enter the template name.'; var st2=(p.stages||[]).filter(x=>String(x.name||'').trim()); if(!st2.length) throw 'Add at least one stage.';
       var t=p.id?T('pm_templates').find(x=>x.id===p.id):null; if(!t){ t={id:uid(),name:p.name,active:true,sort:100,is_default:false}; T('pm_templates').push(t); } t.name=p.name; t.active=p.active!==false; if(p.is_default) T('pm_templates').forEach(x=>x.is_default=x.id===t.id);
       var TS=T('pm_template_stages'); for(var i=TS.length-1;i>=0;i--) if(TS[i].template_id===t.id) TS.splice(i,1); st2.forEach(function(x,i){ TS.push({id:uid(),template_id:t.id,seq:i+1,name:x.name.trim(),days:+x.days||0}); }); save(); return {data:t.id,error:null}; }
+    if(n==='pm_stage_edit'){ var pr=PR.find(x=>x.id===a.p_project), x=a.p||{}, ss=S.filter(y=>y.project_id===pr.id).sort((p1,p2)=>p1.seq-p2.seq), st=ss.find(y=>y.id===x.stage_id), nm=String(x.name||'').trim();
+      if(!(mgr||(write&&pr.engineer===who))) throw 'Only management or the project owner can change the stages of '+pr.project_code+'.';
+      if(a.p_action==='add'){ if(!nm) throw 'Enter the stage name.'; if(ss.some(y=>y.name.toLowerCase()===nm.toLowerCase())) throw 'Stage “'+nm+'” is already in '+pr.project_code+'.'; var k=x.after_seq===''||x.after_seq==null?(ss.length?ss[ss.length-1].seq:0):+x.after_seq; ss.forEach(y=>{ if(y.seq>k) y.seq++; }); S.push({id:uid(),project_id:pr.id,seq:k+1,name:nm,days:+x.days||1,plan_start:td(),plan_end:x.plan_end||td(),owners:pr.engineer?[pr.engineer]:[],status:'Pending'}); }
+      else if(a.p_action==='rename'){ if(!nm) throw 'Enter the stage name.'; st.name=nm; }
+      else if(a.p_action==='up'||a.p_action==='down'){ var i=ss.indexOf(st), j=a.p_action==='up'?i-1:i+1; if(j>=0&&j<ss.length){ var t0=st.seq; st.seq=ss[j].seq; ss[j].seq=t0; } }
+      else if(a.p_action==='remove'){ if(st.status!=='Pending') throw 'Stage “'+st.name+'” has started or has hours – it cannot be removed. Use Skip instead.'; S.splice(S.indexOf(st),1); ss.forEach(y=>{ if(y.seq>st.seq) y.seq--; }); }
+      refresh(pr.id); save(); return {data:null,error:null}; }
     if(n==='pm_project_template'){ apply(a.p_project,a.p_template,a.p_days); save(); return {data:null,error:null}; }
     return null;
   }
@@ -304,6 +311,7 @@
     if(n.indexOf('cnc_')===0) return cncRpc(n,a);
     if(n.indexOf('pm_')===0){ try { var rr=pmRpc(n,a); if(rr) return rr; } catch(e){ return err(typeof e==='string'?e:e.message); } }
     if(n==='inv_next_code'){ var pf=String(a.p_prefix||'').toUpperCase(), mx=0; T('inv_items').forEach(function(i){ var m=new RegExp('^'+pf+'-(\\d+)$').exec(i.code||''); if(m) mx=Math.max(mx,+m[1]); }); return {data:/^[A-Z0-9]{2,4}$/.test(pf)?pf+'-'+pad(mx+1,3):null,error:null}; }
+    if(n==='my_access_as'){ if((window.__role||'admin')!=='admin') return err('Only the administrator can view as another user.'); window.__lastRpcOpts=arguments[2]; return {data:{email:a.p_email,name:window.__vaName||'Dhruv',is_admin:false,role:window.__vaRole||'editor',tabs:null,view_as:true},error:null}; }
     if(n==='my_access'){ if(window.__deny) return err('NOT_AUTHORISED:'+me()); return {data:{email:me(),name:window.__name||'Admin User',is_admin:(window.__role||'admin')==='admin'&&!window.__tabs,role:window.__role||'admin',tabs:window.__tabs||null,module:a.p_module},error:null}; }
     if(n==='hr_loan_summary') return {data:T('hr_loans').map(l=>{ var pm=T('hr_loan_payments').filter(x=>x.loan_id===l.id).reduce((s,x)=>s+ +x.amount,0); var pp=T('hr_payroll').filter(x=>x.status==='Final'&&x.loan_alloc&&x.loan_alloc[l.id]).reduce((s,x)=>s+ +x.loan_alloc[l.id],0); return {loan_id:l.id,paid_manual:pm,paid_payroll:pp,balance:+l.amount-pm-pp}; }),error:null};
     if(n==='hr_loan_history') return {data:T('hr_loan_payments').filter(x=>x.loan_id===a.p_loan).map(x=>({month:x.month,amount:x.amount,source:'Manual',note:x.note})).concat(T('hr_payroll').filter(x=>x.status==='Final'&&x.loan_alloc&&x.loan_alloc[a.p_loan]).map(x=>({month:x.month,amount:x.loan_alloc[a.p_loan],source:'Payroll',note:''}))),error:null};
@@ -318,7 +326,7 @@
     if(n==='rework_pending_count') return {data:T('rework_requests').filter(x=>x.status==='Pending').length,error:null};
     return err('unknown rpc '+n);
   }
-  window.supabase={createClient:function(){ return { from:function(t){ return new Q(t); }, rpc:function(n,a){ return Promise.resolve(rpc(n,a||{})); },
+  window.supabase={createClient:function(){ return { from:function(t){ return new Q(t); }, rpc:function(n,a,o){ (window.__rpcOpts=window.__rpcOpts||[]).push([n,o||null]); return Promise.resolve(rpc(n,a||{})); },
     functions:{ invoke:function(name,o){ var b=o.body; (window.__fn=window.__fn||[]).push({name:name,action:b.action,n:(b.log_ids||[]).length,back:!!b.back});
       return new Promise(function(res){ setTimeout(function(){
         if(window.__fnfail) return res({data:null,error:{message:'Edge Function returned a non-2xx status code',context:{json:function(){ return Promise.resolve({error:window.__fnfail}); }}}});
