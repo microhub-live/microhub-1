@@ -412,11 +412,17 @@
     }).join("") + "</div>";
     chartEvents(el, items, opts.noPct ? 0 : items.reduce(function (s, i) { return s + i.value; }, 0), fv, opts);
   }
+  // c.onClick (optional): the card becomes a button (e.g. "how was this worked out")
   function counts(el, list) {
     if (typeof el === "string") el = $(el);
     el.innerHTML = '<div class="counts">' + list.map(function (c, i) {
-      return '<div class="count ' + (c.cls || "g" + (i % 6 + 1)) + '"><div class="n">' + esc(c.value) + '</div><div class="l">' + esc(c.label) + "</div>" + (c.sub ? '<div class="s">' + esc(c.sub) + "</div>" : "") + "</div>";
+      return '<div class="count ' + (c.cls || "g" + (i % 6 + 1)) + (c.onClick ? ' clk" role="button" tabindex="0" data-ci="' + i + '" title="' + esc(c.tip || "Click to see how") : "") + '"><div class="n">' + esc(c.value) + '</div><div class="l">' + esc(c.label) + (c.onClick ? ' <span class="ci">ⓘ</span>' : "") + "</div>" + (c.sub ? '<div class="s">' + esc(c.sub) + "</div>" : "") + "</div>";
     }).join("") + "</div>";
+    el.querySelectorAll("[data-ci]").forEach(function (d) {
+      var c = list[+d.dataset.ci];
+      d.onclick = function () { c.onClick(c); };
+      d.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); c.onClick(c); } };
+    });
   }
 
   /* ======================= Excel (.xlsx) writer ======================= */
@@ -823,7 +829,7 @@
         return (VIEWAS ? rpc("my_access_as", { p_module: cfg.module, p_email: VIEWAS }) : rpc("my_access", { p_module: cfg.module })).then(function (me) {
           App.me = me; App.viewAs = !!VIEWAS; viewBanner(me);
           // a tab may use another tab's permission (perm), e.g. "Stock In" and "Stock Out" both use "move"
-          var tabs = cfg.tabs.filter(function (t) { return App.hasTab(t.perm || t.key) && (!t.adminOnly || me.role === "admin") && (!t.write || App.canWrite()); });
+          var tabs = cfg.tabs.filter(function (t) { return App.hasTab(t.perm || t.key) && (!t.adminOnly || me.role === "admin") && (!t.write || App.canWrite()) && (!t.values || me.is_admin === true || me.values === true); });
           if (!tabs.length) throw new Error("NOT_AUTHORISED:" + me.email);
           App.tabs = tabs;
           $("mh-who").innerHTML = esc(me.name) + ' <span class="badge">' + esc(me.role) + "</span>";

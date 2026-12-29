@@ -6,7 +6,7 @@
 (function () {
   "use strict";
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var VERSION = "R1.1";
+  var VERSION = "R1.2";
   var S = { from: "", rules: null, people: [] };
 
   function rpc(n, a) { return M.rpc(n, a); }
@@ -53,6 +53,66 @@
       "Write your hours every day in PMS → ✍ My work. Something not right? Press “Not fair? Tell the admin”.</p></div>";
   }
 
+  /* ======================= "how was it worked out" windows ======================= */
+  function infoModal(title, html) {
+    M.openModal("<h2>" + title + "</h2>" + html + '<div class="foot"><button class="btn pri" id="inf-x">Close</button></div>', { wide: true, noFocus: true });
+    $("inf-x").onclick = M.closeModal;
+  }
+  function line(label, val, cls) { return '<tr class="' + (cls || "") + '"><td>' + label + '</td><td class="num">' + val + "</td></tr>"; }
+  function calcTable(rows) { return '<table class="calc">' + rows.join("") + "</table>"; }
+  function helpX(r) { return 1 + M.num((r || S.rules || {}).help_pct) / 100; }
+  // staff: my hours on one project, stage by stage → counted hours → rupees (no project cost or profit)
+  function myProjectHow(x, rate) {
+    rpc("share_my_hours", { p_project: x.id }).then(function (d) {
+      d = d || {}; var rows = d.rows || [], hx = 1 + M.num(d.help_pct) / 100, own = 0, help = 0;
+      rows.forEach(function (r) { if (r.help) help += M.num(r.hours); else own += M.num(r.hours); });
+      var adj = d.adjust && M.num(d.adjust.pct) ? d.adjust : null, counted = M.num(x.points);
+      infoModal(esc(d.code || x.code) + " · how my share was worked out", '<div class="sub">' + esc(d.title || "") + "</div>" +
+        '<div id="mh-t"></div>' + calcTable([
+          line("My hours on my own stages", esc(hrs(own))),
+          help ? line("My help hours (accepted help request) × " + esc(hx), esc(hrs(help)) + " × " + esc(hx) + " = " + esc(hrs(M.r2(help * hx)))) : "",
+          adj ? line("Admin change " + esc((adj.pct > 0 ? "+" : "") + adj.pct + "%") + ' <span class="why">' + esc(adj.reason || "") + "</span>", esc((adj.pct > 0 ? "+" : "") + adj.pct + "%")) : "",
+          line("<b>Counted hours</b>", "<b>" + esc(pts(counted)) + "</b>", "tot"),
+          line("× rate of the period (same for everybody)", esc(rupee(rate))),
+          line("<b>My share from this project</b>", "<b>" + esc(inr(x.amount)) + "</b>", "big")]));
+      M.table($("mh-t"), { rows: rows, empty: "No hours written.", columns: [{ key: "date", label: "Date", fmt: function (r) { return esc(M.fmtDate(r.date)); } },
+        { key: "stage", label: "Stage", fmt: function (r) { return esc(r.stage || "") + (r.help ? ' <span class="pill ok">🙋 help</span>' : ""); } }, { key: "hours", label: "Hours", num: true }, { key: "note", label: "What" }] });
+    }).catch(function (e) { M.toast(M.msg(e), true); });
+  }
+  // admin: one project step by step – value → costs → profit → pool → owner part / team part
+  function projectHow(p, rate) {
+    var R = S.rules || {}, q = M.num(p.quality), base = M.r2(Math.max(M.num(p.net), 0) * M.num(R.pool_pct) / 100);
+    infoModal(esc(p.code) + " · how the pool was worked out", '<div class="sub">' + esc(p.title || "") + " · owner " + esc(p.owner || "-") + "</div>" + calcTable([
+      line("Order value", esc(inr(p.value))),
+      line("− Material", esc(inr(p.material))), line("− Bought-out", esc(inr(p.bought_out))), line("− Other cost", esc(inr(p.other))),
+      line("− Work hours cost (hours written × rate per person)", esc(inr(p.labour))),
+      line("− Office cost (" + esc(R.overhead_pct) + "% of the order value)", esc(inr(p.overhead))),
+      line("<b>= Profit</b>", "<b>" + esc(inr(p.net)) + "</b>", "tot"),
+      line("× " + esc(R.pool_pct) + "% to Team Share", esc(inr(base))),
+      line(q > 1 ? "× " + esc(q) + " delivered on time (+" + esc(R.ontime_pct) + "%)" : q < 1 ? "× " + esc(q) + " delivered late (−" + esc(R.late_pct) + "%)" : "× 1 (no deadline given)",
+        esc(p.target_date ? "deadline " + M.fmtDate(p.target_date) + " · delivered " + M.fmtDate(p.done_date) : "-")),
+      line("<b>= Pool of this project</b>", "<b>" + esc(inr(p.pool)) + "</b>", "big"),
+      line("→ Owner part (" + esc(R.owner_pct) + "%) to " + esc(p.owner || "-"), esc(inr(p.owner_amt))),
+      line("→ Team part: goes to the common pot, shared by counted hours at " + esc(rupee(rate)) + "/h", esc(inr(M.num(p.pool) - M.num(p.owner_amt))))]) +
+      '<h3>Who worked</h3><div id="ph-t"></div>');
+    M.table($("ph-t"), { rows: p.people || [], empty: "No hours written on this project.", columns: [{ key: "person", label: "Person" },
+      { key: "hours", label: "Hours", num: true, fmt: function (x) { return esc(hrs(x.hours)) + (M.num(x.help_hours) ? ' <span class="why">(' + esc(hrs(x.help_hours)) + " help)</span>" : ""); } },
+      { key: "points", label: "Counted h", num: true }, { key: "amt", label: "× " + rupee(rate), num: true, fmt: function (x) { return "<b>" + esc(inr(M.num(x.points) * rate)) + "</b>"; } },
+      { key: "adj", label: "Admin change", fmt: function (x) { return x.adj ? esc((x.adj > 0 ? "+" : "") + x.adj + "% · " + (x.adj_reason || "")) : ""; } }] });
+  }
+  // admin: one person – every project, counted hours × rate, + owner part
+  function personHow(x, rate) {
+    var rows = (x.projects || []).map(function (p) { return { code: p.code, kind: "Hours", hours: p.hours, help: p.help_hours, points: p.points, amount: p.amount }; })
+      .concat((x.owned || []).map(function (p) { return { code: p.code, kind: "Owner part", hours: "", help: "", points: "", amount: p.amount }; }));
+    infoModal(esc(x.person) + " · how the share was worked out", calcTable([
+      line("Counted hours (all projects)", esc(pts(x.points))), line("× rate of the period", esc(rupee(rate))),
+      line("= From hours", esc(inr(x.team_amt))), line("+ Owner part of own projects", esc(inr(x.owner_amt))),
+      line("<b>= Total</b>", "<b>" + esc(inr(x.total)) + "</b>", "big")]) + '<div id="ps-t"></div>');
+    M.table($("ps-t"), { rows: rows, columns: [{ key: "code", label: "Project" }, { key: "kind", label: "As" },
+      { key: "hours", label: "Hours", num: true, fmt: function (r) { return r.hours === "" ? "" : esc(hrs(r.hours)) + (M.num(r.help) ? ' <span class="why">(' + esc(hrs(r.help)) + " help)</span>" : ""); } },
+      { key: "points", label: "Counted h", num: true }, { key: "amount", label: "₹", num: true, fmt: function (r) { return "<b>" + esc(inr(r.amount)) + "</b>"; } }] });
+  }
+
   /* ======================= 💰 My share ======================= */
   function myTab(el) {
     return loadRules().then(function () { return rpc("share_my", { p_from: S.from }); }).then(function (d) {
@@ -71,16 +131,34 @@
         '<div class="sum-l">My hours <b>' + esc(M.r2(M.num(p.hours))) + "</b>" + (extra > 0 ? " + help extra <b>" + esc(extra) + "</b>" : extra < 0 ? " − admin change <b>" + esc(-extra) + "</b>" : "") +
         " = <b>" + esc(M.r2(M.num(p.points))) + " counted hours</b> × " + esc(rupee(rate)) + " = <b>" + esc(inr(p.team_amt)) + "</b>" +
         (M.num(p.owner_amt) ? " + owner part <b>" + esc(inr(p.owner_amt)) + "</b>" : "") + ' = <b class="big">' + esc(inr(p.total)) + "</b></div></div>");
-      M.counts("my-k", [{ label: d.approved ? "My share (final)" : "My share so far", value: inr(p.total), cls: "g6", sub: M.r2(M.num(p.points)) + " counted hours" },
-        { label: "From my hours", value: inr(p.team_amt), cls: "g1", sub: M.num(p.help_hours) ? hrs(p.help_hours) + " as helper" : "" },
-        { label: "As project owner", value: inr(p.owner_amt), cls: "g2", sub: (p.owned || []).length + " project(s)" },
-        { label: "Waiting for payment", value: inr(w.total), cls: "g3", sub: "about – comes when the customer pays" },
-        { label: "Hours on running projects", value: hrs(runH), cls: "g5", sub: (d.running || []).length + " project(s) – they count when delivered and paid" }]);
-      var rows = (p.projects || []).map(function (x) { return { code: x.code, hours: x.hours, help: x.help_hours, points: x.points, amount: x.amount, kind: "Work" }; })
+      var mine = function (title, list, note) {
+        infoModal(title, (note ? '<p class="why">' + note + "</p>" : "") + '<div id="my-how"></div>');
+        M.table($("my-how"), { rows: list, empty: "Nothing here yet.", columns: [{ key: "code", label: "Project" }, { key: "kind", label: "As" },
+          { key: "hours", label: "My hours", num: true, fmt: function (x) { return x.hours === "" ? "" : esc(hrs(x.hours)) + (M.num(x.help) ? ' <span class="why">(' + esc(hrs(x.help)) + " help)</span>" : ""); } },
+          { key: "points", label: "Counted h", num: true, fmt: function (x) { return x.points === "" ? "" : esc(pts(x.points)); } },
+          { key: "amount", label: "₹", num: true, fmt: function (x) { return x.amount == null ? '<span class="why">when paid</span>' : "<b>" + esc(inr(x.amount)) + "</b>"; } }],
+          actions: function (x) { return x.id && x.kind === "Hours" ? '<button class="btn sm" data-act="how">How?</button>' : ""; }, on: { how: function (x) { myProjectHow(x, rate); } },
+          foot: function (rs) { return ["Total", "", "", "", inr(rs.reduce(function (a, x) { return a + M.num(x.amount); }, 0)), ""]; } });
+      };
+      var workRows = (p.projects || []).map(function (x) { return { id: x.id, code: x.code, kind: "Hours", hours: x.hours, help: x.help_hours, points: x.points, amount: x.amount }; });
+      var ownRows = (p.owned || []).map(function (x) { return { id: x.id, code: x.code, kind: "Owner part", hours: "", help: "", points: "", amount: x.amount }; });
+      M.counts("my-k", [{ label: d.approved ? "My share (final)" : "My share so far", value: inr(p.total), cls: "g6", sub: M.r2(M.num(p.points)) + " counted hours",
+          onClick: function () { mine("How my share was worked out", workRows.concat(ownRows), "Each project: my counted hours × " + rupee(rate) + ". Press “How?” to see the hours stage by stage."); } },
+        { label: "From my hours", value: inr(p.team_amt), cls: "g1", sub: M.num(p.help_hours) ? hrs(p.help_hours) + " as helper" : "",
+          onClick: function () { mine("My hours, project by project", workRows, "Counted hours × " + rupee(rate) + " (help hours count " + helpX(r) + "×)."); } },
+        { label: "As project owner", value: inr(p.owner_amt), cls: "g2", sub: (p.owned || []).length + " project(s)",
+          onClick: function () { mine("Owner part of my projects", ownRows, "As owner I get " + esc(r.owner_pct) + "% of the pool of my own delivered and paid projects."); } },
+        { label: "Waiting for payment", value: inr(w.total), cls: "g3", sub: "about – comes when the customer pays",
+          onClick: function () { mine("Delivered – waiting for the customer's payment", (w.projects || []).map(function (x) { return { id: x.id, code: x.code, kind: "Hours", hours: x.hours, help: x.help_hours, points: x.points, amount: x.amount }; })
+            .concat((w.owned || []).map(function (x) { return { code: x.code, kind: "Owner part", hours: "", help: "", points: "", amount: x.amount }; })), "About – the exact amount is known when the payment comes and the period is approved."); } },
+        { label: "Hours on running projects", value: hrs(runH), cls: "g5", sub: (d.running || []).length + " project(s) – they count when delivered and paid",
+          onClick: function () { mine("My hours on projects still running", (d.running || []).map(function (x) { return { code: x.code, kind: x.state === "On hold" ? "On hold" : "Running", hours: x.hours, help: 0, points: "", amount: null }; }), "These hours count when the project is delivered and paid."); } }]);
+      var rows = (p.projects || []).map(function (x) { return { id: x.id, code: x.code, hours: x.hours, help: x.help_hours, points: x.points, amount: x.amount, kind: "Work" }; })
         .concat((p.owned || []).map(function (x) { return { code: x.code, hours: "", help: "", points: "", amount: x.amount, kind: "Owner" }; }));
       M.table($("my-pr"), { rows: rows, empty: "Nothing in this period yet. Your share comes when projects you worked on are delivered and paid.", columns: [
         { key: "code", label: "Project" }, { key: "kind", label: "As" }, { key: "hours", label: "Hours", num: true, fmt: function (x) { return x.hours === "" ? "" : esc(hrs(x.hours)) + (M.num(x.help) ? ' <span class="why">(' + esc(hrs(x.help)) + " help)</span>" : ""); } },
-        { key: "points", label: "Counted h", num: true, fmt: function (x) { return x.points === "" ? "" : esc(pts(x.points)); } }, { key: "amount", label: "Share", num: true, fmt: function (x) { return "<b>" + esc(inr(x.amount)) + "</b>"; } }] });
+        { key: "points", label: "Counted h", num: true, fmt: function (x) { return x.points === "" ? "" : esc(pts(x.points)); } }, { key: "amount", label: "Share", num: true, fmt: function (x) { return "<b>" + esc(inr(x.amount)) + "</b>"; } }],
+        actions: function (x) { return x.kind === "Work" ? '<button class="btn sm" data-act="how">How?</button>' : ""; }, on: { how: function (x) { myProjectHow(x, rate); } } });
       var next = (w.projects || []).map(function (x) { return { code: x.code, what: "Delivered – waiting for payment", hours: x.hours, amount: x.amount }; })
         .concat((d.running || []).map(function (x) { return { code: x.code, what: x.state === "On hold" ? "On hold" : "Running", hours: x.hours, amount: null }; }));
       M.table($("my-next"), { rows: next, empty: "No hours on running projects yet.", columns: [{ key: "code", label: "Project" }, { key: "what", label: "Now" },
@@ -164,17 +242,40 @@
       el.innerHTML = '<div class="card"><div class="bar"><h3 style="margin:0">📊 Team Share</h3>' + periodSel("ds-p") + (d.approved ? '<span class="pill ok">✔ Approved</span>' : '<span class="pill warn">Open</span>') + "</div><div id='ds-k'></div></div>" +
         ((d.flags || []).length ? '<div class="card gap warnbox"><b>✋ ' + d.flags.length + " note(s) from the team</b> – answer them in ✅ Approve.</div>" : "") +
         '<div class="grid dgrid gap">' + ["Share per person", "Pool per project", "Counted hours per team (stage type)", "Helper hours per person", "Owner part per owner", "Waiting for payment – per project"].map(function (h, i) { return '<div class="card"><h3>' + h + '</h3><div id="ds-' + i + '"></div></div>'; }).join("") + "</div>" +
-        '<div class="card gap"><h3 style="margin-top:0">To check</h3><div id="ds-chk"></div></div>';
-      M.counts("ds-k", [{ label: "Pool this period", value: lakh(t.pool), cls: "g6", sub: (t.projects || 0) + " paid project(s)" }, { label: "Owner part", value: lakh(t.owner_part), cls: "g2" },
-        { label: "Shared by hours", value: lakh(t.team_pot), cls: "g1", sub: "1 counted hour = " + rupee(t.rate) + " · " + pts(t.points) + " h" }, { label: "Waiting for payment", value: lakh((w.totals || {}).pool), cls: "g3", sub: ((w.totals || {}).projects || 0) + " delivered project(s)" },
-        { label: "People", value: (c.people || []).length, cls: "g5" }]);
+        '<p class="why gap">Click any card or chart slice to see how it was worked out.</p><div class="card gap"><h3 style="margin-top:0">To check</h3><div id="ds-chk"></div></div>';
+      var rate = M.num(t.rate), wrate = M.num((w.totals || {}).rate);
+      var projList = function (title, list, r2, note) {
+        infoModal(title, (note ? '<p class="why">' + note + "</p>" : "") + '<div id="pl-t"></div>');
+        M.table($("pl-t"), { rows: list, empty: "No project here.", columns: [{ key: "code", label: "Project", fmt: function (p) { return "<b>" + esc(p.code) + '</b><div class="why">' + esc(p.owner || "") + "</div>"; } },
+          { key: "value", label: "Value", num: true, fmt: function (p) { return esc(inr(p.value)); } },
+          { key: "cost", label: "Costs", num: true, fmt: function (p) { return esc(inr(M.num(p.material) + M.num(p.bought_out) + M.num(p.other))); } },
+          { key: "labour", label: "Hours cost", num: true, fmt: function (p) { return esc(inr(p.labour)); } }, { key: "overhead", label: "Office", num: true, fmt: function (p) { return esc(inr(p.overhead)); } },
+          { key: "net", label: "Profit", num: true, fmt: function (p) { return esc(inr(p.net)); } }, { key: "quality", label: "On time ×", num: true },
+          { key: "pool", label: "Pool", num: true, fmt: function (p) { return "<b>" + esc(inr(p.pool)) + "</b>"; } }, { key: "owner_amt", label: "Owner part", num: true, fmt: function (p) { return esc(inr(p.owner_amt)); } }],
+          actions: function () { return '<button class="btn sm" data-act="how">How?</button>'; }, on: { how: function (p) { projectHow(p, r2); } },
+          foot: function (rs) { var sm = function (k) { return inr(rs.reduce(function (a, p) { return a + M.num(p[k]); }, 0)); }; return ["Total", sm("value"), "", sm("labour"), sm("overhead"), sm("net"), "", sm("pool"), sm("owner_amt"), ""]; } });
+      };
+      var pplList = function (title) {
+        infoModal(title, '<p class="why">Counted hours × ' + esc(rupee(rate)) + " + owner part = share.</p><div id='pp-t'></div>");
+        M.table($("pp-t"), { rows: c.people || [], columns: [{ key: "person", label: "Person" }, { key: "hours", label: "Hours", num: true, fmt: function (x) { return esc(hrs(x.hours)); } },
+          { key: "points", label: "Counted h", num: true }, { key: "team_amt", label: "× " + rupee(rate), num: true, fmt: function (x) { return esc(inr(x.team_amt)); } },
+          { key: "owner_amt", label: "+ Owner part", num: true, fmt: function (x) { return esc(inr(x.owner_amt)); } }, { key: "total", label: "= Total", num: true, fmt: function (x) { return "<b>" + esc(inr(x.total)) + "</b>"; } }],
+          actions: function () { return '<button class="btn sm" data-act="how">How?</button>'; }, on: { how: function (x) { personHow(x, rate); } },
+          foot: function (rs) { return ["Total", "", "", "", "", inr(rs.reduce(function (a, x) { return a + M.num(x.total); }, 0)), ""]; } });
+      };
+      M.counts("ds-k", [{ label: "Pool this period", value: lakh(t.pool), cls: "g6", sub: (t.projects || 0) + " paid project(s)", onClick: function () { projList("Pool of the period – project by project", c.projects || [], rate, "Profit × " + esc((S.rules || {}).pool_pct) + "% × on-time factor = pool. Press “How?” for the steps."); } },
+        { label: "Owner part", value: lakh(t.owner_part), cls: "g2", onClick: function () { projList("Owner part – " + esc((S.rules || {}).owner_pct) + "% of each project's pool", c.projects || [], rate); } },
+        { label: "Shared by hours", value: lakh(t.team_pot), cls: "g1", sub: "1 counted hour = " + rupee(t.rate) + " · " + pts(t.points) + " h", onClick: function () { pplList("Rate per hour: " + inr(t.team_pot) + " ÷ " + pts(t.points) + " counted hours = " + rupee(rate)); } },
+        { label: "Waiting for payment", value: lakh((w.totals || {}).pool), cls: "g3", sub: ((w.totals || {}).projects || 0) + " delivered project(s)", onClick: function () { projList("Delivered – waiting for payment", w.projects || [], wrate, "These count in the period in which the payment comes."); } },
+        { label: "People", value: (c.people || []).length, cls: "g5", onClick: function () { pplList("Everybody's share"); } }]);
       var ppl = c.people || [];
-      M.pie("ds-0", ppl.map(function (p) { return { label: p.person, value: M.num(p.total) }; }), { donut: true, fmt: lakh, centerLabel: "to share" });
-      M.pie("ds-1", (c.projects || []).map(function (p) { return { label: p.code, value: M.num(p.pool) }; }).sort(function (a, b) { return b.value - a.value; }), { donut: true, top: 8, fmt: lakh, centerLabel: "pool" });
+      var byName = function (l, k, v) { return (l || []).filter(function (x) { return x[k] === v; })[0]; };
+      M.pie("ds-0", ppl.map(function (p) { return { label: p.person, value: M.num(p.total) }; }), { donut: true, fmt: lakh, centerLabel: "to share", onClick: function (l) { var x = byName(ppl, "person", l); if (x) personHow(x, rate); } });
+      M.pie("ds-1", (c.projects || []).map(function (p) { return { label: p.code, value: M.num(p.pool) }; }).sort(function (a, b) { return b.value - a.value; }), { donut: true, top: 8, fmt: lakh, centerLabel: "pool", onClick: function (l) { var x = byName(c.projects, "code", l); if (x) projectHow(x, rate); } });
       M.pie("ds-2", teamPoints(c), { donut: true, centerLabel: "hours", fmt: hrs });
       M.pie("ds-3", ppl.filter(function (p) { return M.num(p.help_hours); }).map(function (p) { return { label: p.person, value: M.num(p.help_hours) }; }), { donut: true, centerLabel: "help hours", fmt: hrs });
-      M.pie("ds-4", ppl.filter(function (p) { return M.num(p.owner_amt); }).map(function (p) { return { label: p.person, value: M.num(p.owner_amt) }; }), { donut: true, fmt: lakh, centerLabel: "owner part" });
-      M.pie("ds-5", (w.projects || []).map(function (p) { return { label: p.code, value: M.num(p.pool) }; }).sort(function (a, b) { return b.value - a.value; }), { donut: true, top: 8, fmt: lakh, centerLabel: "waiting" });
+      M.pie("ds-4", ppl.filter(function (p) { return M.num(p.owner_amt); }).map(function (p) { return { label: p.person, value: M.num(p.owner_amt) }; }), { donut: true, fmt: lakh, centerLabel: "owner part", onClick: function (l) { var x = byName(ppl, "person", l); if (x) personHow(x, rate); } });
+      M.pie("ds-5", (w.projects || []).map(function (p) { return { label: p.code, value: M.num(p.pool) }; }).sort(function (a, b) { return b.value - a.value; }), { donut: true, top: 8, fmt: lakh, centerLabel: "waiting", onClick: function (l) { var x = byName(w.projects, "code", l); if (x) projectHow(x, wrate); } });
       var chk = [];
       (c.projects || []).concat(w.projects || []).forEach(function (p) {
         if (!M.num(p.material) && !M.num(p.bought_out)) chk.push({ code: p.code, what: "No material / bought-out cost entered – profit looks too high" });
@@ -222,8 +323,9 @@
           { key: "net", label: "Profit", num: true, fmt: function (p) { var c = calcBy[p.id]; return c ? esc(inr(c.net)) : '<span class="why">-</span>'; } },
           { key: "pool", label: "Pool", num: true, fmt: function (p) { var c = calcBy[p.id]; return c ? "<b>" + esc(inr(c.pool)) + "</b>" : ""; } },
           { key: "pay", label: "Payment", fmt: function (p) { var x = sp[p.id] || {}; return x.include === false ? '<span class="why">not counted</span>' : x.paid ? '<span class="pill ok">✔ ' + esc(M.fmtDate(x.paid_date)) + "</span>" : '<span class="pill warn">waiting</span>'; } }],
-          actions: function () { return '<button class="btn sm" data-act="edit">Costs / payment</button> <button class="btn sm" data-act="ppl">People</button>'; },
-          on: { edit: function (p) { editCosts(p, sp[p.id] || {}); }, ppl: function (p) { peopleModal(p, calcBy[p.id], r[4]); } } });
+          actions: function (p) { return '<button class="btn sm" data-act="edit">Costs / payment</button> <button class="btn sm" data-act="ppl">People</button>' + (calcBy[p.id] ? ' <button class="btn sm" data-act="how">How?</button>' : ""); },
+          on: { edit: function (p) { editCosts(p, sp[p.id] || {}); }, ppl: function (p) { peopleModal(p, calcBy[p.id], r[4]); },
+            how: function (p) { var c = calcBy[p.id], paidIn = ((d.calc || {}).projects || []).some(function (x) { return x.id === p.id; }); projectHow(c, M.num(((paidIn ? d.calc : d.waiting) || {}).totals ? ((paidIn ? d.calc : d.waiting).totals.rate) : 0)); } } });
       };
       $("pj-q").oninput = M.debounce(draw, 150); $("pj-s").onchange = draw; $("pj-p").onchange = function () { S.from = this.value; A.show("projects"); }; draw();
     });
@@ -277,7 +379,8 @@
         { key: "person", label: "Person" }, { key: "hours", label: "Hours", num: true, fmt: function (x) { return esc(hrs(x.hours)); } }, { key: "help_hours", label: "Help hours", num: true, fmt: function (x) { return esc(hrs(x.help_hours)); } },
         { key: "points", label: "Counted h", num: true }, { key: "team_amt", label: "From hours", num: true, fmt: function (x) { return esc(inr(x.team_amt)); } }, { key: "owner_amt", label: "As owner", num: true, fmt: function (x) { return esc(inr(x.owner_amt)); } },
         { key: "total", label: "Total", num: true, fmt: function (x) { return "<b>" + esc(inr(x.total)) + "</b>"; } }],
-        foot: function (rows) { return ["Total", "", "", "", "", "", inr(rows.reduce(function (a, x) { return a + M.num(x.total); }, 0))]; } });
+        actions: function () { return '<button class="btn sm" data-act="how">How?</button>'; }, on: { how: function (x) { personHow(x, M.num((c.totals || {}).rate)); } },
+        foot: function (rows) { return ["Total", "", "", "", "", "", inr(rows.reduce(function (a, x) { return a + M.num(x.total); }, 0)), ""]; } });
       M.table($("ap-f"), { rows: d.flags || [], empty: "No open notes. 👍", columns: [{ key: "person", label: "From" }, { key: "created_at", label: "Date", fmt: function (x) { return esc(M.fmtDate(String(x.created_at).slice(0, 10))); } }, { key: "note", label: "Note" }],
         actions: function () { return '<button class="btn sm" data-act="ans">Answer</button>'; },
         on: { ans: function (x) { M.modalForm("<h2>Answer " + esc(x.person) + '</h2><p class="why">' + esc(x.note) + '</p><textarea id="an-t" rows="3" style="width:100%"></textarea>', "Send answer", function () {
