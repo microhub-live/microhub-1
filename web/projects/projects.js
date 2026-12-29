@@ -7,7 +7,8 @@
     { v: "R3.5", date: "2026-12-29", items: ["Stages not planned yet show an open (dashed) dot with nothing under it – “to schedule”; no late alarms until a plan is given",
       "Dashboard as clickable pie charts: status, owner, customer, stage now, planned / to schedule, deadline, value (admin), people, hours, PO month",
       "Hover a project-owner number (Team, My work): list of their pending projects; click for the full list",
-      "Hover a project code: project name, company name, prefix, quotation, owner, PO"] },
+      "Hover a project code: project name, company name, prefix, quotation, owner, PO",
+      "Dashboard (admin): per person – pending value, total order value, customers handled, delivered, on-time %, average order value; pick one person for their projects by customer, value and stage"] },
     { v: "R3.4", date: "2026-12-29", items: [
       "Projects from the Microhub project code list (Excel) – PMS goes live",
       "States named as in the office: ⏳ Pending · ⏸ Hold · ✔ Delivered – quick chips with counts on top of the status board",
@@ -600,7 +601,11 @@
         card("d-state", "All projects – status") + card("d-own", "Pending projects per owner") + card("d-cust", "Pending projects per customer") +
         card("d-stage", "Pending – where are they now?") + card("d-plan", "Pending – planned or still to schedule") + card("d-due", "Pending – deadline") +
         (P.money ? card("d-val", "Pending value per customer") : "") + card("d-load", "Open stages per person") + card("d-hrs", "Hours this month per person") +
-        card("d-why", "Why things get stuck / late (last 90 days)") + card("d-hold", "On hold – reasons") + card("d-po", "Projects per PO month (last 12 months)", true) + "</div>";
+        card("d-why", "Why things get stuck / late (last 90 days)") + card("d-hold", "On hold – reasons") + card("d-po", "Projects per PO month (last 12 months)", true) + "</div>" +
+        (P.money ? '<div class="card gap"><h3 style="margin-top:0">👤 Per person – who handles how much <span class="why">(admin only)</span></h3><div class="grid dgrid">' +
+          card("dp-val", "Pending value per owner") + card("dp-allv", "Total order value per owner (all projects)") + card("dp-cust", "Customers handled now per owner") +
+          card("dp-del", "Projects delivered per owner") + card("dp-ot", "On-time delivery per owner") + card("dp-avg", "Average order value per owner") + "</div>" +
+          '<div class="bar" style="margin-top:12px"><b>One person:</b> ' + sel("dp-who", M.uniq(P.projects.map(function (p) { return p.engineer; }).filter(Boolean)), "", "Choose a project owner") + '</div><div class="grid dgrid" id="dp-one"></div></div>' : "");
       M.counts("d-k", [{ label: "Pending projects", value: act.length, cls: "g1", sub: P.money ? lakh(sum(act)) : "" }, { label: "On hold", value: hold.length, cls: "g3", sub: P.money ? lakh(sum(hold)) : "" },
         { label: "Late", value: late.length, cls: "g4", sub: P.money && late.length ? lakh(sum(late)) : "" }, { label: "Due in 7 days", value: soon.length, cls: "g2" },
         { label: "Stuck stages", value: stuck.length, cls: "g4" }, { label: "Completed this month", value: doneM.length, cls: "g6", sub: doneM.length ? okM.length + " on time" : "" }]);
@@ -634,6 +639,33 @@
       var from = M.ymd(new Date(Date.now() - 90 * 86400000)), why = P.updates.filter(function (u) { return u.kind === "stuck" && u.u_date >= from; });
       M.pie("d-why", M.groupSum(why, function (u) { return String(u.note || "").split(" – ")[0]; }), { donut: true, centerLabel: "times" });
       M.pie("d-hold", M.groupSum(hold, function (p) { return String(p.hold_reason || "").split(" – ")[0] || "-"; }), { donut: true, centerLabel: "on hold", onClick: function (l) { plist("On hold: " + l, hold.filter(function (p) { return (String(p.hold_reason || "").split(" – ")[0] || "-") === l; })); } });
+      if (P.money) {
+        var owners = M.uniq(P.projects.map(function (p) { return p.engineer || "(no owner)"; }));
+        var ofP = function (o, l) { return l.filter(function (p) { return (p.engineer || "(no owner)") === o; }); };
+        var dlv = P.projects.filter(function (p) { return p.state === "Completed"; });
+        donut("dp-val", act.filter(function (p) { return val(p) > 0; }), function (p) { return p.engineer || "(no owner)"; }, "Pending value", { value: val, fmt: lakh, center: "pending value" });
+        donut("dp-allv", P.projects.filter(function (p) { return p.state !== "Cancelled" && val(p) > 0; }), function (p) { return p.engineer || "(no owner)"; }, "Order value", { value: val, fmt: lakh, center: "order value" });
+        var cust = owners.map(function (o) { return { label: o, value: M.uniq(ofP(o, act).map(function (p) { return p.customer || "-"; })).length }; }).sort(function (a, b) { return b.value - a.value; });
+        M.pie("dp-cust", cust, { donut: true, centerLabel: "customers", tip: function (l) { return '<div class="why" style="max-width:260px">' + esc(M.uniq(ofP(l, act).map(cLabel)).join(", ")) + "</div>"; } });
+        donut("dp-del", dlv, function (p) { return p.engineer || "(no owner)"; }, "Delivered");
+        // on time = delivered on or before the deadline; projects without a deadline are not counted
+        var ot = owners.map(function (o) { var d = ofP(o, dlv).filter(function (p) { return p.target_date && p.delivered_date; }); return { label: o, n: d.length, value: d.length ? Math.round(d.filter(function (p) { return p.delivered_date <= p.target_date; }).length * 100 / d.length) : 0 }; }).filter(function (x) { return x.n; });
+        if (ot.length) M.bars("dp-ot", ot, { noPct: true, fmt: function (v) { return v + "%"; }, tip: function (l, it) { return '<div class="why">' + it.n + " delivered with a deadline</div>"; } });
+        else $("dp-ot").innerHTML = '<div class="nodata">No data yet – it starts when delivered projects have a deadline.</div>';
+        var avg = owners.map(function (o) { var l = ofP(o, P.projects).filter(function (p) { return val(p) > 0; }); return { label: o, value: l.length ? Math.round(l.reduce(function (a, p) { return a + val(p); }, 0) / l.length) : 0 }; }).sort(function (a, b) { return b.value - a.value; });
+        M.bars("dp-avg", avg, { noPct: true, fmt: lakh });
+        var one = function () {
+          var o = $("dp-who").value, box = $("dp-one");
+          if (!o) { box.innerHTML = '<div class="why">Choose a person to see their projects by customer, status and stage.</div>'; return; }
+          var mine = ofP(o, P.projects), mineAct = ofP(o, act);
+          box.innerHTML = card("dpo-st", o + " – all projects by status") + card("dpo-cust", o + " – pending projects per customer") + card("dpo-cv", o + " – pending value per customer") + card("dpo-stage", o + " – pending: where are they now?");
+          donut("dpo-st", mine.filter(function (p) { return p.state !== "Cancelled"; }), function (p) { return stName(p.state); }, o, { order: ["Pending", "Hold", "Delivered"], colors: { Pending: "#2563eb", Hold: "#f59e0b", Delivered: "#16a34a" } });
+          donut("dpo-cust", mineAct, cLabel, o + " · customer");
+          donut("dpo-cv", mineAct.filter(function (p) { return val(p) > 0; }), cLabel, o + " · value", { value: val, fmt: lakh, center: "pending value" });
+          donut("dpo-stage", mineAct, curName, o + " · now at");
+        };
+        $("dp-who").onchange = one; one();
+      }
       // projects per PO month (bars: a time line reads better as bars)
       var mons = []; for (var i = 11; i >= 0; i--) { var d0 = new Date(); d0.setDate(1); d0.setMonth(d0.getMonth() - i); mons.push(M.ymd(d0).slice(0, 7)); }
       var byM = {}; P.projects.forEach(function (p) { var k = String(p.po_date || "").slice(0, 7); if (mons.indexOf(k) >= 0) (byM[k] = byM[k] || []).push(p); });
