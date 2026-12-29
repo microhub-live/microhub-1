@@ -11,7 +11,9 @@ with sync_playwright() as p:
     tabs=pg.eval_on_selector_all("#mh-tabs .tab","e=>e.map(x=>x.textContent)")
     check("admin: 7 tabs", len(tabs)==7 and tabs[0]=="💰 My share", tabs)
     t=pg.inner_text("#sec-my")
-    check("my share: counts + how it works", "My share so far" in t and "How Team Share works" in t and "1 hour on any project = 1 point" in t, t[:300])
+    check("my share: counts + how it works", "My share so far" in t and "3 simple rules" in t and "1 hour on any project = 1 counted hour" in t, t[:300])
+    sm=pg.inner_text("#sec-my .sum")
+    check("one-line sum: hours × rate = share", "1 counted hour = ₹" in sm and "counted hours ×" in sm and "=" in sm, sm)
     pg.screenshot(path="share_my.png", full_page=True)
     # not fair note
     pg.click("#my-flag"); pg.fill("#fl-n","My 4 hours on MH0700 are missing"); pg.click("#mh-ok"); pg.wait_for_timeout(500)

@@ -1,16 +1,18 @@
 /* Team Share: extra earning from project profit.
    Every delivered + paid project puts a part of its profit in one pool for the period. The pool is shared by
-   points: 1 hour of work on ANY project = the same points (so helping another project is worth as much as your own),
-   +bonus for accepted help requests, and the pool grows when projects are delivered on time. */
+   COUNTED HOURS: 1 hour written on ANY project = 1 counted hour (helping another project is worth as much as your own),
+   help-request hours count a bit more, and the pool grows when projects are delivered on time.
+   Share = counted hours × the rupee rate of the period – anyone can check it with a calculator. */
 (function () {
   "use strict";
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var VERSION = "R1.0";
+  var VERSION = "R1.1";
   var S = { from: "", rules: null, people: [] };
 
   function rpc(n, a) { return M.rpc(n, a); }
   function inr(n) { n = M.num(n); return "₹" + Math.round(n).toLocaleString("en-IN"); }
   function lakh(n) { n = M.num(n); return n >= 1e7 ? "₹" + M.r2(n / 1e7) + " Cr" : n >= 1e5 ? "₹" + M.r2(n / 1e5) + " L" : inr(n); }
+  function rupee(n) { n = M.num(n); return "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
   function pts(n) { return M.r2(M.num(n)).toLocaleString("en-IN"); }
   function hrs(n) { n = M.num(n); return n ? M.r2(n) + " h" : "0 h"; }
   function isAdm() { return A.me && (A.me.is_admin === true || (A.me.role === "admin" && A.seeValues())); }
@@ -41,13 +43,14 @@
   /* ---------- how it works (shown to everybody) ---------- */
   function howHtml(r) {
     r = r || {};
-    return '<div class="how"><h3>How Team Share works</h3><ol>' +
-      "<li><b>Every delivered project whose payment has come</b> puts <b>" + esc(r.pool_pct) + "%</b> of its profit in the pool of the period. Profit = order value − material − bought-out − other cost − work hours cost − " + esc(r.overhead_pct) + "% office cost.</li>" +
-      "<li><b>Delivered on time</b> → that project's pool +" + esc(r.ontime_pct) + "%. Late → −" + esc(r.late_pct) + "%. Each rework → −" + esc(r.rework_pct) + "%. <b>Everybody gains when projects go out fast and right.</b></li>" +
-      "<li>The <b>project owner</b> gets " + esc(r.owner_pct) + "% of the pool of their own projects (for handling the customer and the project).</li>" +
-      "<li>The rest of the pool is shared by <b>points</b>: <b>1 hour on any project = 1 point</b> – your own project or someone else's, it is the same. Hours on a stage you joined through an accepted <b>🙋 help request</b> count <b>+" + esc(r.help_pct) + "%</b>.</li>" +
-      "<li>Write your hours every day in PMS → ✍ My work (one line, ▲▼ hours). Hours above " + esc(r.cap_pct) + "% of the plan of a stage are shared in proportion – writing extra hours does not help anybody.</li>" +
-      "<li>Something not right? Use <b>“Not fair? Tell the admin”</b>. The admin approves each period; then the amount is final.</li></ol></div>";
+    return '<div class="how"><h3>How Team Share works – 3 simple rules</h3><ol>' +
+      "<li><b>Every hour you write counts.</b> 1 hour on any project = 1 counted hour – your own project or someone else's, it is the same. " +
+      "Hours where you <b>🙋 helped</b> on a request count <b>" + esc(1 + M.num(r.help_pct) / 100) + "×</b> (10 hours of help = " + esc(10 * (1 + M.num(r.help_pct) / 100)) + " counted hours).</li>" +
+      "<li><b>One rate for everybody:</b> every period has one rupee rate per counted hour, the same for all.</li>" +
+      "<li><b>Your share = your counted hours × the rate.</b> Project owners also get " + esc(r.owner_pct) + "% of the pool of their own projects.</li></ol>" +
+      '<p class="why" style="margin:8px 0 0">Where the money comes from: every delivered project whose payment has come gives ' + esc(r.pool_pct) + "% of its profit. " +
+      "<b>Delivered on time → +" + esc(r.ontime_pct) + "%, late → −" + esc(r.late_pct) + "%</b> for that project – everybody gains when projects go out on time. " +
+      "Write your hours every day in PMS → ✍ My work. Something not right? Press “Not fair? Tell the admin”.</p></div>";
   }
 
   /* ======================= 💰 My share ======================= */
@@ -63,16 +66,21 @@
         '<div class="grid gap"><div class="card"><h3 style="margin-top:0">My hours written (last 40)</h3><div class="why">Entries written by a team lead for you are marked ✍. Check them – if something is wrong, tell the admin.</div><div id="my-en"></div></div>' +
         '<div class="card"><h3 style="margin-top:0">Earlier periods</h3><div id="my-h"></div>' + ((d.flags || []).length ? '<h3>My notes to the admin</h3><div id="my-fl"></div>' : "") + "</div></div>" +
         '<div class="card gap">' + howHtml(r) + "</div>";
-      M.counts("my-k", [{ label: d.approved ? "My share (final)" : "My share so far", value: inr(p.total), cls: "g6", sub: pts(p.points) + " points · " + hrs(p.hours) },
-        { label: "From my work", value: inr(p.team_amt), cls: "g1", sub: M.num(p.help_hours) ? hrs(p.help_hours) + " as helper (+" + r.help_pct + "%)" : "" },
+      var rate = M.num((d.period_totals || {}).rate), extra = M.r2(M.num(p.points) - M.num(p.hours));
+      $("my-k").insertAdjacentHTML("beforebegin", '<div class="sum"><div class="sum-r">This period: <b>1 counted hour = ' + esc(rupee(rate)) + "</b></div>" +
+        '<div class="sum-l">My hours <b>' + esc(M.r2(M.num(p.hours))) + "</b>" + (extra > 0 ? " + help extra <b>" + esc(extra) + "</b>" : extra < 0 ? " − admin change <b>" + esc(-extra) + "</b>" : "") +
+        " = <b>" + esc(M.r2(M.num(p.points))) + " counted hours</b> × " + esc(rupee(rate)) + " = <b>" + esc(inr(p.team_amt)) + "</b>" +
+        (M.num(p.owner_amt) ? " + owner part <b>" + esc(inr(p.owner_amt)) + "</b>" : "") + ' = <b class="big">' + esc(inr(p.total)) + "</b></div></div>");
+      M.counts("my-k", [{ label: d.approved ? "My share (final)" : "My share so far", value: inr(p.total), cls: "g6", sub: M.r2(M.num(p.points)) + " counted hours" },
+        { label: "From my hours", value: inr(p.team_amt), cls: "g1", sub: M.num(p.help_hours) ? hrs(p.help_hours) + " as helper" : "" },
         { label: "As project owner", value: inr(p.owner_amt), cls: "g2", sub: (p.owned || []).length + " project(s)" },
-        { label: "Waiting for payment", value: inr(w.total), cls: "g3", sub: pts(w.points) + " points – comes when the customer pays" },
+        { label: "Waiting for payment", value: inr(w.total), cls: "g3", sub: "about – comes when the customer pays" },
         { label: "Hours on running projects", value: hrs(runH), cls: "g5", sub: (d.running || []).length + " project(s) – they count when delivered and paid" }]);
       var rows = (p.projects || []).map(function (x) { return { code: x.code, hours: x.hours, help: x.help_hours, points: x.points, amount: x.amount, kind: "Work" }; })
         .concat((p.owned || []).map(function (x) { return { code: x.code, hours: "", help: "", points: "", amount: x.amount, kind: "Owner" }; }));
       M.table($("my-pr"), { rows: rows, empty: "Nothing in this period yet. Your share comes when projects you worked on are delivered and paid.", columns: [
         { key: "code", label: "Project" }, { key: "kind", label: "As" }, { key: "hours", label: "Hours", num: true, fmt: function (x) { return x.hours === "" ? "" : esc(hrs(x.hours)) + (M.num(x.help) ? ' <span class="why">(' + esc(hrs(x.help)) + " help)</span>" : ""); } },
-        { key: "points", label: "Points", num: true, fmt: function (x) { return x.points === "" ? "" : esc(pts(x.points)); } }, { key: "amount", label: "Share", num: true, fmt: function (x) { return "<b>" + esc(inr(x.amount)) + "</b>"; } }] });
+        { key: "points", label: "Counted h", num: true, fmt: function (x) { return x.points === "" ? "" : esc(pts(x.points)); } }, { key: "amount", label: "Share", num: true, fmt: function (x) { return "<b>" + esc(inr(x.amount)) + "</b>"; } }] });
       var next = (w.projects || []).map(function (x) { return { code: x.code, what: "Delivered – waiting for payment", hours: x.hours, amount: x.amount }; })
         .concat((d.running || []).map(function (x) { return { code: x.code, what: x.state === "On hold" ? "On hold" : "Running", hours: x.hours, amount: null }; }));
       M.table($("my-next"), { rows: next, empty: "No hours on running projects yet.", columns: [{ key: "code", label: "Project" }, { key: "what", label: "Now" },
@@ -96,7 +104,7 @@
   function helpTab(el) {
     return Promise.all([rpc("share_help_list"), people(), loadRules()]).then(function (r) {
       var d = r[0] || {}, toMe = d.to_me || [], open = toMe.filter(function (x) { return x.status === "Asked"; });
-      el.innerHTML = '<div class="card"><h3 style="margin-top:0">🙋 Help requests</h3><p class="why">Stuck or late on a stage? Ask a colleague for help. When they accept, they are put on that stage and their hours there count <b>+' + esc(S.rules.help_pct) + "% points</b>. Helping is worth as much as working on your own project – and the whole team gains when a project goes out on time.</p>" +
+      el.innerHTML = '<div class="card"><h3 style="margin-top:0">🙋 Help requests</h3><p class="why">Stuck or late on a stage? Ask a colleague for help. When they accept, they are put on that stage and their hours there count <b>' + esc(1 + M.num(S.rules.help_pct) / 100) + "×</b> (10 hours of help = " + esc(10 * (1 + M.num(S.rules.help_pct) / 100)) + " counted hours). Helping is worth as much as working on your own project – and the whole team gains when a project goes out on time.</p>" +
         '<div class="bar"><button class="btn pri" id="hp-new">＋ Ask for help</button></div></div>' +
         '<div class="card gap"><h3 style="margin-top:0">Asked to me' + (open.length ? ' <span class="pill warn">' + open.length + " waiting</span>" : "") + '</h3><div id="hp-me"></div></div>' +
         '<div class="card gap"><h3 style="margin-top:0">Asked by me</h3><div id="hp-by"></div></div>';
@@ -155,15 +163,15 @@
       var c = d.calc || {}, t = c.totals || {}, w = d.waiting || {};
       el.innerHTML = '<div class="card"><div class="bar"><h3 style="margin:0">📊 Team Share</h3>' + periodSel("ds-p") + (d.approved ? '<span class="pill ok">✔ Approved</span>' : '<span class="pill warn">Open</span>') + "</div><div id='ds-k'></div></div>" +
         ((d.flags || []).length ? '<div class="card gap warnbox"><b>✋ ' + d.flags.length + " note(s) from the team</b> – answer them in ✅ Approve.</div>" : "") +
-        '<div class="grid dgrid gap">' + ["Share per person", "Pool per project", "Points per team (stage type)", "Helper hours per person", "Owner part per owner", "Waiting for payment – per project"].map(function (h, i) { return '<div class="card"><h3>' + h + '</h3><div id="ds-' + i + '"></div></div>'; }).join("") + "</div>" +
+        '<div class="grid dgrid gap">' + ["Share per person", "Pool per project", "Counted hours per team (stage type)", "Helper hours per person", "Owner part per owner", "Waiting for payment – per project"].map(function (h, i) { return '<div class="card"><h3>' + h + '</h3><div id="ds-' + i + '"></div></div>'; }).join("") + "</div>" +
         '<div class="card gap"><h3 style="margin-top:0">To check</h3><div id="ds-chk"></div></div>';
       M.counts("ds-k", [{ label: "Pool this period", value: lakh(t.pool), cls: "g6", sub: (t.projects || 0) + " paid project(s)" }, { label: "Owner part", value: lakh(t.owner_part), cls: "g2" },
-        { label: "Shared by points", value: lakh(t.team_pot), cls: "g1", sub: pts(t.points) + " points" }, { label: "Waiting for payment", value: lakh((w.totals || {}).pool), cls: "g3", sub: ((w.totals || {}).projects || 0) + " delivered project(s)" },
+        { label: "Shared by hours", value: lakh(t.team_pot), cls: "g1", sub: "1 counted hour = " + rupee(t.rate) + " · " + pts(t.points) + " h" }, { label: "Waiting for payment", value: lakh((w.totals || {}).pool), cls: "g3", sub: ((w.totals || {}).projects || 0) + " delivered project(s)" },
         { label: "People", value: (c.people || []).length, cls: "g5" }]);
       var ppl = c.people || [];
       M.pie("ds-0", ppl.map(function (p) { return { label: p.person, value: M.num(p.total) }; }), { donut: true, fmt: lakh, centerLabel: "to share" });
       M.pie("ds-1", (c.projects || []).map(function (p) { return { label: p.code, value: M.num(p.pool) }; }).sort(function (a, b) { return b.value - a.value; }), { donut: true, top: 8, fmt: lakh, centerLabel: "pool" });
-      M.pie("ds-2", teamPoints(c), { donut: true, centerLabel: "points", fmt: pts });
+      M.pie("ds-2", teamPoints(c), { donut: true, centerLabel: "hours", fmt: hrs });
       M.pie("ds-3", ppl.filter(function (p) { return M.num(p.help_hours); }).map(function (p) { return { label: p.person, value: M.num(p.help_hours) }; }), { donut: true, centerLabel: "help hours", fmt: hrs });
       M.pie("ds-4", ppl.filter(function (p) { return M.num(p.owner_amt); }).map(function (p) { return { label: p.person, value: M.num(p.owner_amt) }; }), { donut: true, fmt: lakh, centerLabel: "owner part" });
       M.pie("ds-5", (w.projects || []).map(function (p) { return { label: p.code, value: M.num(p.pool) }; }).sort(function (a, b) { return b.value - a.value; }), { donut: true, top: 8, fmt: lakh, centerLabel: "waiting" });
@@ -173,6 +181,7 @@
         if (!(p.people || []).length) chk.push({ code: p.code, what: "No hours written on this project – the team part has nobody to go to" });
         if (M.num(p.net) < 0) chk.push({ code: p.code, what: "Loss: costs are more than the order value – no pool" });
       });
+      (c.over_plan || []).forEach(function (o) { chk.push({ code: o.code, what: o.stage + ": " + hrs(o.hours) + " written, plan " + hrs(o.plan) + " – check, and change in 📁 Projects → People if needed" }); });
       M.table($("ds-chk"), { rows: chk, empty: "Nothing to check. 👍", columns: [{ key: "code", label: "Project" }, { key: "what", label: "Check" }] });
       $("ds-p").onchange = function () { S.from = this.value; A.show("dash"); };
     });
@@ -234,15 +243,15 @@
   }
   function peopleModal(p, c, adj) {
     var ppl = (c && c.people) || [], max = M.num((S.rules || {}).max_adjust) || 25;
-    M.openModal("<h2>" + esc(p.project_code) + " · who worked</h2><div class='sub'>Hours written in PMS. The admin can change a person's points by up to ±" + max + "% with a reason (e.g. worked without writing hours, or helped a lot).</div><div id='pm-t'></div>" +
+    M.openModal("<h2>" + esc(p.project_code) + " · who worked</h2><div class='sub'>Hours written in PMS. The admin can change a person's counted hours by up to ±" + max + "% with a reason (e.g. worked without writing hours, or wrote too many).</div><div id='pm-t'></div>" +
       '<div class="foot"><button class="btn pri" id="pm-x">Close</button></div>', { wide: true, noFocus: true });
     M.table($("pm-t"), { rows: ppl, empty: c ? "No hours written on this project." : "Enter the costs first (or tick payment) to see the people.", columns: [
       { key: "person", label: "Person" }, { key: "hours", label: "Hours", num: true, fmt: function (x) { return esc(hrs(x.hours)) + (M.num(x.help_hours) ? ' <span class="why">(' + esc(hrs(x.help_hours)) + " help)</span>" : ""); } },
-      { key: "points", label: "Points", num: true }, { key: "adj", label: "Change", fmt: function (x) { return x.adj ? esc((x.adj > 0 ? "+" : "") + x.adj + "% · " + (x.adj_reason || "")) : ""; } }],
+      { key: "points", label: "Counted h", num: true }, { key: "adj", label: "Change", fmt: function (x) { return x.adj ? esc((x.adj > 0 ? "+" : "") + x.adj + "% · " + (x.adj_reason || "")) : ""; } }],
       actions: function () { return '<button class="btn sm" data-act="adj">± Change</button>'; },
       on: { adj: function (x) {
         var cur = adj.filter(function (a) { return a.project_id === p.id && a.person === x.person; })[0];
-        M.modalForm("<h2>" + esc(x.person) + " on " + esc(p.project_code) + "</h2>" + M.formHtml([{ key: "pct", label: "Change points by % (−" + max + " to +" + max + ", 0 = none)", type: "number" }, { key: "reason", label: "Reason (the person sees the result)", full: true }],
+        M.modalForm("<h2>" + esc(x.person) + " on " + esc(p.project_code) + "</h2>" + M.formHtml([{ key: "pct", label: "Change counted hours by % (−" + max + " to +" + max + ", 0 = none)", type: "number" }, { key: "reason", label: "Reason (the person sees the result)", full: true }],
           { pct: cur ? cur.pct : 0, reason: cur ? cur.reason : "" }, "aj-"), "Save", function () {
           var o = M.readForm([{ key: "pct", type: "number" }, { key: "reason" }], "aj-");
           if (Math.abs(o.pct) > max) throw new Error("Change can be at most ±" + max + "%.");
@@ -261,12 +270,12 @@
       el.innerHTML = '<div class="card"><div class="bar"><h3 style="margin:0">✅ Approve the period</h3>' + periodSel("ap-p") +
         (d.approved ? '<span class="pill ok">✔ Approved ' + esc(M.fmtDate(String(d.approved_at || "").slice(0, 10))) + " by " + esc(d.approved_by || "") + '</span><button class="btn sm" id="ap-re">Open again</button>'
           : '<button class="btn pri" id="ap-ok"' + (ppl.length ? "" : " disabled") + ">✔ Approve – make it final</button>") +
-        '<span class="grow"></span><button class="btn sm" id="ap-x">⬇ Excel</button></div><p class="why">After approval the amounts are fixed (later changes in hours or costs do not change them) and every person sees “final”. Give the amounts with the salary (HR → Add-ons).</p><div id="ap-t"></div></div>' +
+        '<span class="grow"></span><button class="btn sm" id="ap-x">⬇ Excel</button></div><p class="why"><b>1 counted hour = ' + esc(rupee((c.totals || {}).rate)) + '</b> in this period. After approval the amounts are fixed (later changes in hours or costs do not change them) and every person sees “final”. Give the amounts with the salary (HR → Add-ons).</p><div id="ap-t"></div></div>' +
         '<div class="card gap"><h3 style="margin-top:0">✋ Notes from the team</h3><div id="ap-f"></div></div>' +
         '<div class="card gap"><h3 style="margin-top:0">Approved periods</h3><div id="ap-h"></div></div>';
       M.table($("ap-t"), { rows: ppl, empty: "Nothing to share in this period: no project is delivered + paid in it yet (📁 Projects).", columns: [
         { key: "person", label: "Person" }, { key: "hours", label: "Hours", num: true, fmt: function (x) { return esc(hrs(x.hours)); } }, { key: "help_hours", label: "Help hours", num: true, fmt: function (x) { return esc(hrs(x.help_hours)); } },
-        { key: "points", label: "Points", num: true }, { key: "team_amt", label: "From work", num: true, fmt: function (x) { return esc(inr(x.team_amt)); } }, { key: "owner_amt", label: "As owner", num: true, fmt: function (x) { return esc(inr(x.owner_amt)); } },
+        { key: "points", label: "Counted h", num: true }, { key: "team_amt", label: "From hours", num: true, fmt: function (x) { return esc(inr(x.team_amt)); } }, { key: "owner_amt", label: "As owner", num: true, fmt: function (x) { return esc(inr(x.owner_amt)); } },
         { key: "total", label: "Total", num: true, fmt: function (x) { return "<b>" + esc(inr(x.total)) + "</b>"; } }],
         foot: function (rows) { return ["Total", "", "", "", "", "", inr(rows.reduce(function (a, x) { return a + M.num(x.total); }, 0))]; } });
       M.table($("ap-f"), { rows: d.flags || [], empty: "No open notes. 👍", columns: [{ key: "person", label: "From" }, { key: "created_at", label: "Date", fmt: function (x) { return esc(M.fmtDate(String(x.created_at).slice(0, 10))); } }, { key: "note", label: "Note" }],
@@ -278,30 +287,29 @@
       if ($("ap-ok")) $("ap-ok").onclick = function () { if (!confirm("Approve " + pLabel(S.from) + "? The amounts become final.")) return; rpc("share_approve", { p_from: S.from, p_approve: true }).then(function () { M.toast("Approved."); A.show("approve", true); }).catch(function (e) { M.toast(M.msg(e), true); }); };
       if ($("ap-re")) $("ap-re").onclick = function () { if (!confirm("Open " + pLabel(S.from) + " again? The amounts are worked out fresh until you approve again.")) return; rpc("share_approve", { p_from: S.from, p_approve: false }).then(function () { A.show("approve", true); }).catch(function (e) { M.toast(M.msg(e), true); }); };
       $("ap-x").onclick = function () {
-        M.exportExcel("Team share " + pLabel(S.from), [{ name: "People", header: ["Person", "Hours", "Help hours", "Points", "From work", "As owner", "Total"], rows: ppl.map(function (x) { return [x.person, M.num(x.hours), M.num(x.help_hours), M.num(x.points), M.num(x.team_amt), M.num(x.owner_amt), M.num(x.total)]; }) },
-          { name: "Projects", header: ["Project", "Owner", "Value", "Material", "Bought-out", "Other", "Work hours cost", "Office cost", "Profit", "Quality", "Pool", "Owner part"], rows: (c.projects || []).map(function (p) { return [p.code, p.owner, M.num(p.value), M.num(p.material), M.num(p.bought_out), M.num(p.other), M.num(p.labour), M.num(p.overhead), M.num(p.net), M.num(p.quality), M.num(p.pool), M.num(p.owner_amt)]; }) }]);
+        M.exportExcel("Team share " + pLabel(S.from), [{ name: "People", header: ["Person", "Hours", "Help hours", "Counted hours", "Rate ₹/h", "From hours", "As owner", "Total"], rows: ppl.map(function (x) { return [x.person, M.num(x.hours), M.num(x.help_hours), M.num(x.points), M.num((c.totals || {}).rate), M.num(x.team_amt), M.num(x.owner_amt), M.num(x.total)]; }) },
+          { name: "Projects", header: ["Project", "Owner", "Value", "Material", "Bought-out", "Other", "Work hours cost", "Office cost", "Profit", "On time ×", "Pool", "Owner part"], rows: (c.projects || []).map(function (p) { return [p.code, p.owner, M.num(p.value), M.num(p.material), M.num(p.bought_out), M.num(p.other), M.num(p.labour), M.num(p.overhead), M.num(p.net), M.num(p.quality), M.num(p.pool), M.num(p.owner_amt)]; }) }]);
       };
     });
   }
 
   /* ======================= ⚙ Rules (admin) ======================= */
+  var TEAMS = ["Owner / Sales", "Mechanical design", "Electrical", "Software", "Purchase", "Machining", "Assembly", "Testing & QC", "Other"];
   var RULE_FIELDS = [
     { key: "pool_pct", label: "Pool: % of project profit", help: "e.g. 10 = ₹10,000 from ₹1,00,000 profit" }, { key: "overhead_pct", label: "Office cost: % of order value", help: "rent, power, office – taken off before profit" },
-    { key: "owner_pct", label: "Project owner: % of the pool of own projects" }, { key: "help_pct", label: "Helper bonus: + % points on accepted help" },
-    { key: "ontime_pct", label: "Delivered on time: + % pool" }, { key: "late_pct", label: "Delivered late: − % pool" }, { key: "rework_pct", label: "Each rework: − % pool" },
-    { key: "cap_pct", label: "Hours count up to % of the stage plan", help: "120 = hours above plan +20% are shared in proportion" }, { key: "max_adjust", label: "Admin change of points: at most ± %" },
+    { key: "owner_pct", label: "Project owner: % of the pool of own projects" }, { key: "help_pct", label: "Help hours count extra: + %", help: "20 = 10 hours of help count as 12" },
+    { key: "ontime_pct", label: "Delivered on time: + % pool" }, { key: "late_pct", label: "Delivered late: − % pool" },
+    { key: "cap_pct", label: "Show in “To check” when a stage has more than % of its plan", help: "120 = more than plan +20% (all hours still count)" }, { key: "max_adjust", label: "Admin change of counted hours: at most ± %" },
     { key: "default_rate", label: "Work hour cost when no rate is given (₹/h)" }, { key: "usd_rate", label: "USD → ₹ rate for USD orders" }];
   function rulesTab(el) {
     return Promise.all([loadRules(), M.all("share_rates", { order: "person" }), M.all("share_stage_team", { order: "stage" }), people(), M.all("pm_stages", { select: "name" })]).then(function (r) {
-      var R = S.rules, rates = r[1], map = r[2], teams = Object.keys(R.teams || {});
+      var R = S.rules, rates = r[1], map = r[2], teams = TEAMS.slice();
       var stageNames = M.uniq(r[4].map(function (x) { return x.name; }).concat(map.map(function (x) { return x.stage; })));
       el.innerHTML = '<div class="grid"><div class="card"><h3 style="margin-top:0">⚙ Rules</h3><div class="fgrid">' + RULE_FIELDS.map(function (f) { return M.fieldHtml({ key: f.key, label: f.label, type: "number", help: f.help }, R[f.key], "ru-"); }).join("") +
         M.fieldHtml({ key: "period", label: "Period", type: "select", options: [{ value: "quarter", label: "Quarter (Apr–Jun, Jul–Sep, Oct–Dec, Jan–Mar)" }, { value: "month", label: "Month" }] }, R.period, "ru-") +
         M.fieldHtml({ key: "show_pool", label: "Team can see the total pool of the period", type: "checkbox" }, !!R.show_pool, "ru-") +
-        '</div><h3>Points per hour by team</h3><p class="why">1 = same for all (best for team spirit). Raise a team only if its hour is clearly harder to get.</p><div class="fgrid">' +
-        teams.map(function (t, i) { return '<div><label>' + esc(t) + '</label><input type="number" step="0.1" min="0.5" max="2" id="tw-' + i + '" value="' + esc(R.teams[t]) + '"></div>'; }).join("") +
         '</div><div class="err" id="ru-err"></div><div class="foot"><button class="btn pri" id="ru-ok">Save rules</button></div></div>' +
-        '<div><div class="card"><h3 style="margin-top:0">Stage → team</h3><p class="why">Which team a PMS stage belongs to (for the team chart and the team weight).</p><div id="st-t"></div></div>' +
+        '<div><div class="card"><h3 style="margin-top:0">Stage → team</h3><p class="why">Which team a PMS stage belongs to (only for the team chart).</p><div id="st-t"></div></div>' +
         '<div class="card gap"><h3 style="margin-top:0">Work hour cost per person (₹/h)</h3><p class="why">Used to take the work hours cost off the profit. Monthly salary ÷ 208 is a good start (26 days × 8 h). Only the admin sees this.</p><div class="bar"><button class="btn sm" id="rt-new">＋ Person</button></div><div id="rt-t"></div></div></div></div>' +
         '<div class="card gap"><p class="why">Team Share ' + VERSION + "</p></div>";
       $("ru-ok").onclick = function () {
@@ -310,8 +318,7 @@
           if (o.pool_pct > 50) throw new Error("Pool above 50% of profit is not allowed.");
           if (o.owner_pct > 50) throw new Error("Owner part above 50% is not allowed.");
           if (o.max_adjust > 50) throw new Error("Admin change above ±50% is not allowed.");
-          o.period = $("ru-period").value; o.show_pool = $("ru-show_pool").checked; o.teams = {};
-          teams.forEach(function (t, i) { var v = Number($("tw-" + i).value); if (!(v >= 0.5 && v <= 2)) throw new Error(t + ": points per hour between 0.5 and 2."); o.teams[t] = v; });
+          o.period = $("ru-period").value; o.show_pool = $("ru-show_pool").checked;
         } catch (e) { $("ru-err").textContent = M.msg(e); return; }
         M.update("share_rules", 1, { rules: o, updated_by: A.me.name, updated_at: new Date().toISOString() }).then(function () { S.rules = o; M.toast("Rules saved."); }).catch(function (e) { $("ru-err").textContent = M.msg(e); });
       };
