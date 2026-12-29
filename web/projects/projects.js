@@ -2,8 +2,15 @@
    one status board with dots, a very simple daily input, and each person's own performance. Values and customer names: admin only. */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var VERSION = "R3.3";
+  var VERSION = "R3.4";
   var CHANGELOG = [
+    { v: "R3.4", date: "2026-12-29", items: [
+      "Projects from the Microhub project code list (Excel) – PMS goes live",
+      "States named as in the office: ⏳ Pending · ⏸ Hold · ✔ Delivered – quick chips with counts on top of the status board",
+      "Project owner filter shows how many pending projects each owner handles",
+      "New project: type the project code yourself (e.g. MH0618) or leave it empty for the next one",
+      "Customer names only for people with the 💰 values right (admin); others see the prefix",
+      "Standard fixture template = the 18 stages of the project code list"] },
     { v: "R3.3", date: "2026-12-28", items: [
       "Templates: clear words instead of “default” / “in use” – ⭐ New projects start with this template · ✔ Show this template when making a project"] },
     { v: "R3.2", date: "2026-12-28", items: [
@@ -71,7 +78,7 @@
       P.admin = A.viewAs ? (A.me.is_admin === true || A.me.role === "admin") : r[8] === true;
       P.money = A.seeValues();
       P.values = {}; if (P.money) (r[9] || []).forEach(function (v) { P.values[v.project_id] = v; });
-      return P.admin && !P.customers.length ? safe(M.all("customers", { order: "prefix" })).then(function (c) { P.customers = c; return P; }) : P;
+      return (P.admin || P.money) && !P.customers.length ? safe(M.all("customers", { order: "prefix" })).then(function (c) { P.customers = c; return P; }) : P;
     });
   }
   // after a change: reload and draw the tab again
@@ -90,6 +97,9 @@
   function nowSt(s) { var p = byId(s.project_id); if (!p || !active(p) || !open(s)) return false; if (s.status === "Working" || s.status === "Stuck") return true; var c = cur(p); return !!c && c.id === s.id; }
   function sLate(s) { return open(s) && s.plan_end && s.plan_end < today(); }
   function active(p) { return p.state === "Active"; }
+  // what people call the states: Pending (being made), Hold, Delivered
+  var ST_NAME = { Active: "Pending", "On hold": "Hold", Completed: "Delivered", Cancelled: "Cancelled" };
+  function stName(s) { return ST_NAME[s] || s; }
   function live(p) { return p.state === "Active" || p.state === "On hold"; }
   function pLate(p) { return live(p) && p.target_date && p.target_date < today(); }
   function dLeft(p) { return p.target_date ? Math.round((Date.parse(p.target_date) - Date.parse(today())) / 86400000) : null; }
@@ -131,7 +141,7 @@
   function shortD(d) { if (!d) return ""; var x = new Date(d + "T00:00:00"); return x.getDate() + " " + ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][x.getMonth()]; }
   function sUps(s) { return P.updates.filter(function (u) { return u.stage_id === s.id; }); }
   function pUps(p) { return P.updates.filter(function (u) { return u.project_id === p.id; }); }
-  function custName(p) { if (!P.admin) return ""; var c = P.customers.filter(function (x) { return x.id === p.customer_id || x.prefix === p.customer; })[0]; return c ? c.company_name : ""; }
+  function custName(p) { if (!P.money) return ""; var c = P.customers.filter(function (x) { return x.id === p.customer_id || x.prefix === p.customer; })[0]; return c ? c.company_name : ""; }
   function custHtml(p) { var n = custName(p); return (p.customer ? '<span class="cpx">' + esc(p.customer) + "</span>" : "") + (n ? ' <span class="why">' + esc(n) + "</span>" : ""); }
   function val(p) { var v = P.values[p.id]; return v ? M.num(v.po_value) : 0; }
   function money(p) { var v = P.values[p.id]; if (!v || !M.num(v.po_value)) return ""; return v.po_currency === "USD" ? "USD " + M.num(v.po_value).toLocaleString("en-US") : M.money(v.po_value); }
@@ -142,8 +152,8 @@
   function peopleNames() { var n = P.people.map(function (x) { return x.name; }); P.projects.forEach(function (p) { if (p.engineer && n.indexOf(p.engineer) < 0) n.push(p.engineer); }); return n.sort(); }
   function prioTag(p) { return p.priority === "Urgent" ? '<span class="ptag u">Urgent</span>' : p.priority === "High" ? '<span class="ptag h">High</span>' : ""; }
   function dueHtml(p) {
-    if (p.state === "On hold") return '<span class="hold">⏸ On hold</span><div class="why">' + esc(p.hold_reason || "") + "</div>";
-    if (p.state === "Completed") return '<span class="okc">✔ Completed</span><div class="why">' + esc(M.fmtDate(p.delivered_date)) + "</div>";
+    if (p.state === "On hold") return '<span class="hold">⏸ Hold</span><div class="why">' + esc(p.hold_reason || "") + "</div>";
+    if (p.state === "Completed") return '<span class="okc">✔ Delivered</span><div class="why">' + esc(M.fmtDate(p.delivered_date)) + "</div>";
     if (p.state === "Cancelled") return '<span class="why">Cancelled</span>';
     if (!p.target_date) return '<span class="why">no deadline</span>';
     var d = dLeft(p);
@@ -201,7 +211,7 @@
   // tooltip on the project code: name, customer, owner, PO, deadline, stage in hand
   function projTip(p) {
     var c = cur(p), n = custName(p);
-    return "<b>" + esc(p.project_code) + " · " + esc(p.title || "") + "</b>" + (p.state !== "Active" ? '<div class="tst ' + (p.state === "On hold" ? "late" : "skip") + '">' + esc(p.state) + (p.hold_reason ? " – " + esc(p.hold_reason) : "") + "</div>" : "") +
+    return "<b>" + esc(p.project_code) + " · " + esc(p.title || "") + "</b>" + (p.state !== "Active" ? '<div class="tst ' + (p.state === "On hold" ? "late" : "skip") + '">' + esc(stName(p.state)) + (p.hold_reason ? " – " + esc(p.hold_reason) : "") + "</div>" : "") +
       "<table>" + [["Customer", (p.customer || "") + (n ? " – " + n : "")], ["Owner", p.engineer || "-"], ["PO", (p.po_number || "-") + (p.po_date ? " · " + M.fmtDate(p.po_date) : "")],
         ["Deadline", p.target_date ? M.fmtDate(p.target_date) + (dLeft(p) != null && live(p) ? " · " + (dLeft(p) < 0 ? -dLeft(p) + " d late" : dLeft(p) + " d left") : "") : "-"],
         ["Now", c ? c.name + ((c.owners || []).length ? " · " + c.owners.join(", ") : "") : "-"], ["Progress", (p.progress || 0) + "%"]]
@@ -209,16 +219,20 @@
   }
   function board(el) {
     return loadAll().then(function () {
-      var owners = M.uniq(P.projects.map(function (p) { return p.engineer; }).filter(Boolean)).sort();
+      var owners = M.uniq(P.projects.map(function (p) { return p.engineer; }).filter(Boolean)).sort().map(function (o) {
+        var n = P.projects.filter(function (p) { return p.engineer === o && p.state === "Active"; }).length; return { v: o, l: o + " (" + n + " pending)" }; });
+      var nSt = function (st) { return P.projects.filter(function (p) { return p.state === st; }).length; };
+      var chips = '<div class="stchips" id="b-chips">' + [["Active", "⏳ Pending"], ["On hold", "⏸ Hold"], ["Completed", "✔ Delivered"], ["*", "All"]].map(function (c) {
+        return '<button type="button" class="stchip' + (BF.state === c[0] ? " on" : "") + '" data-stc="' + c[0] + '">' + c[1] + " <b>" + (c[0] === "*" ? P.projects.length : nSt(c[0])) + "</b></button>"; }).join("") + "</div>";
       var custs = M.uniq(P.projects.map(function (p) { return p.customer; }).filter(Boolean)).sort().map(function (c) {
-        var x = P.customers.filter(function (k) { return k.prefix === c; })[0]; return { v: c, l: c + (P.admin && x ? " – " + x.company_name : "") }; });
+        var x = P.customers.filter(function (k) { return k.prefix === c; })[0]; return { v: c, l: c + (P.money && x ? " – " + x.company_name : "") }; });
       var tpls = P.templates.filter(function (t) { return P.projects.some(function (p) { return p.template_id === t.id; }); }).map(function (t) { return { v: t.id, l: t.name }; });
       var nowNames = M.uniq(P.projects.map(function (p) { var c = cur(p); return c ? c.name : ""; }).filter(Boolean));
       el.innerHTML = '<div class="bhead"><div><h2 style="margin:0">Status board</h2><div class="why">Hover a project code for its name and details, a dot for who / hours / dates. Click a stage name to see only projects at that stage.</div></div>' +
         '<div style="display:flex;gap:6px"><button class="btn" id="b-big" title="Bigger board for team discussion">' + (BF.big ? "⤡ Normal view" : "⛶ Full screen") + "</button>" + (canMgr() ? '<button class="btn pri" id="b-new">＋ New project</button>' : "") + "</div></div>" +
-        '<div class="bar bfl"><input id="b-q" placeholder="🔍 Code, name, customer, PO…" value="' + esc(BF.q) + '">' +
+        chips + '<div class="bar bfl"><input id="b-q" placeholder="🔍 Code, name, customer, PO…" value="' + esc(BF.q) + '">' +
         sel("b-cu", custs, BF.cust, "All customers") + sel("b-pe", peopleNames(), BF.person, "👤 Anyone's work") + sel("b-ow", owners, BF.owner, "All project owners") +
-        sel("b-st", [{ v: "Active", l: "Running" }, { v: "On hold", l: "On hold" }, { v: "live", l: "Running + on hold" }, { v: "Completed", l: "Completed" }, { v: "Cancelled", l: "Cancelled" }, { v: "*", l: "All" }], BF.state) +
+        sel("b-st", [{ v: "Active", l: "Pending" }, { v: "On hold", l: "Hold" }, { v: "live", l: "Pending + Hold" }, { v: "Completed", l: "Delivered" }, { v: "Cancelled", l: "Cancelled" }, { v: "*", l: "All" }], BF.state) +
         sel("b-now", nowNames, BF.now, "Any stage in hand") + sel("b-pr", ["Urgent", "High", "Normal"], BF.prio, "Any priority") +
         (tpls.length > 1 ? sel("b-tp", tpls, BF.tpl, "All templates") : "") +
         sel("b-due", [{ v: "late", l: "⏰ Deadline passed" }, { v: "7", l: "Due in 7 days" }, { v: "30", l: "Due in 30 days" }, { v: "none", l: "No deadline" }], BF.due, "Any deadline") +
@@ -283,6 +297,8 @@
           }).join("") + "</tbody></table>";
       };
       $("b-q").oninput = draw;
+      $("b-chips").onclick = function (e) { var b = e.target.closest("[data-stc]"); if (!b) return; $("b-st").value = b.dataset.stc; BF.state = b.dataset.stc; board(el); };
+      $("b-st").addEventListener("change", function () { document.querySelectorAll("#b-chips .stchip").forEach(function (x) { x.classList.toggle("on", x.dataset.stc === $("b-st").value); }); });
       ["b-ow", "b-st", "b-only", "b-cu", "b-pe", "b-now", "b-pr", "b-tp", "b-due"].forEach(function (id) { if ($(id)) $(id).onchange = draw; });
       $("b-clr").onclick = function () { BF = { q: "", owner: "", state: "Active", only: "", cust: "", prio: "", tpl: "", now: "", due: "", col: "", big: BF.big, person: "" }; board(el); };
       $("b-big").onclick = function () { BF.big = !BF.big; board(el); };
@@ -362,7 +378,7 @@
     var ss = stOf(p), ups = pUps(p), work = ups.filter(function (u) { return u.kind === "work"; }), mg = canMgr(), sted = mg || (canLog() && p.engineer === me());
     var btn = function (id, l, cls) { return '<button class="btn ' + (cls || "") + '" id="' + id + '">' + l + "</button>"; };
     M.openModal("<h2>" + esc(p.project_code) + " · " + esc(p.title) + "</h2>" +
-      '<div class="sub">' + custHtml(p) + " · owner <b>" + esc(p.engineer || "-") + "</b> · " + esc(p.state) + (p.state === "On hold" ? " – " + esc(p.hold_reason || "") : "") + "</div>" +
+      '<div class="sub">' + custHtml(p) + " · owner <b>" + esc(p.engineer || "-") + "</b> · " + esc(stName(p.state)) + (p.state === "On hold" ? " – " + esc(p.hold_reason || "") : "") + "</div>" +
       '<div class="pinfo">' + [["PO", (p.po_number || "-") + (p.po_date ? " · " + M.fmtDate(p.po_date) : "")], ["Committed", p.committed_days ? p.committed_days + " days" : "-"], ["Deadline", p.target_date ? M.fmtDate(p.target_date) : "-"],
         ["Progress", (p.progress || 0) + "%"], ["Hours", fmtH(hrs(work)) + " of " + fmtH(ss.reduce(function (a, x) { return a + (x.status === "Skipped" ? 0 : planH(x)); }, 0))], ["Template", (P.templates.filter(function (t) { return t.id === p.template_id; })[0] || {}).name || "-"]]
         .concat(P.money ? [["Value", money(p) || "-"]] : []).map(function (x) { return '<div><div class="why">' + esc(x[0]) + "</div><b>" + esc(x[1]) + "</b></div>"; }).join("") + "</div>" +
@@ -372,7 +388,7 @@
           (s.status === "Pending" ? '<button class="btn xs bad" data-se="remove" data-sid="' + esc(s.id) + '" title="Remove">✕</button>' : "") : "") + "</td></tr>"; }).join("") +
       (ss.length ? "" : '<tr><td colspan="8" class="empty">No stages yet.' + (mg ? " Choose a template below." : "") + "</td></tr>") + "</tbody></table></div>" + (sted ? '<div style="margin-top:6px"><button class="btn sm" id="pm-add">＋ Add stage</button> <span class="why">Add, rename, move or remove stages for this project only.</span></div>' : "") +
       '<h3 style="margin:14px 0 4px">History</h3><div class="tl">' + (ups.length ? ups.slice(0, 40).map(function (u) { var s = stById(u.stage_id); return '<div class="ev ' + esc(u.kind || "") + '"><div class="h">' + esc(M.fmtDate(u.u_date)) + " · <b>" + esc(u.person) + "</b>" + (s ? " · " + esc(s.name) : "") + (M.num(u.hours) ? " · " + M.r2(u.hours) + " h" : "") + "</div><div>" + esc(u.note) + "</div></div>"; }).join("") : '<div class="why">No history yet.</div>') + "</div>" +
-      '<div class="err" id="pm-err"></div><div class="foot">' + (mg ? btn("pm-ed", "✎ Edit details") + (p.state === "Active" ? btn("pm-hold", "⏸ Put on hold") + btn("pm-done", "✔ Completed / dispatched", "pri") : p.state === "On hold" ? btn("pm-res", "▶ Resume", "pri") : btn("pm-res", "▶ Make active again")) + (p.state !== "Cancelled" ? btn("pm-can", "Cancel project", "bad") : "") + btn("pm-tpl", "Stages from template") : "") +
+      '<div class="err" id="pm-err"></div><div class="foot">' + (mg ? btn("pm-ed", "✎ Edit details") + (p.state === "Active" ? btn("pm-hold", "⏸ Put on hold") + btn("pm-done", "✔ Delivered", "pri") : p.state === "On hold" ? btn("pm-res", "▶ Resume", "pri") : btn("pm-res", "▶ Make active again")) + (p.state !== "Cancelled" ? btn("pm-can", "Cancel project", "bad") : "") + btn("pm-tpl", "Stages from template") : "") +
       (canLog() && p.state === "Active" ? btn("pm-log", "✍ Write my work") : "") + '<span style="flex:1"></span><button class="btn" id="pm-x">Close</button></div>', { wide: true, noFocus: true });
     $("pm-x").onclick = M.closeModal;
     document.querySelectorAll("#mh-modalbox [data-os]").forEach(function (b) { b.onclick = function () { stageModal(stById(b.dataset.os)); }; });
@@ -401,7 +417,7 @@
     if ($("pm-ed")) $("pm-ed").onclick = function () { projectForm(p); };
     if ($("pm-hold")) $("pm-hold").onclick = function () { M.modalForm("<h2>⏸ On hold · " + esc(p.project_code) + '</h2><p class="hint">Why is the project on hold?</p>' + reasonPick("hr", "hold"), "Put on hold", function () { var r = readReason("hr"); if (!r) throw new Error("Choose or write the reason."); return rpc("pm_project_state", { p_project: p.id, p_state: "On hold", p_reason: r }).then(done(p.project_code + " on hold.")); }); };
     if ($("pm-res")) $("pm-res").onclick = function () { st("Active"); };
-    if ($("pm-done")) $("pm-done").onclick = function () { if (window.confirm("Mark " + p.project_code + " as completed / dispatched?")) st("Completed"); };
+    if ($("pm-done")) $("pm-done").onclick = function () { if (window.confirm("Mark " + p.project_code + " as delivered?")) st("Completed"); };
     if ($("pm-can")) $("pm-can").onclick = function () { var r = window.prompt("Why is " + p.project_code + " cancelled?"); if (r) st("Cancelled", r); };
     if ($("pm-log")) $("pm-log").onclick = function () { logModal(p, cur(p)); };
     if ($("pm-tpl")) $("pm-tpl").onclick = function () {
@@ -415,9 +431,10 @@
   function projectForm(p) {
     var r = p || {}, v = p ? P.values[p.id] || {} : {}, s = P.settings || {};
     var next = s.project_prefix ? s.project_prefix + String(s.project_next).padStart(s.project_pad || 1, "0") : "";
-    var cust = P.customers.length ? P.customers.filter(function (c) { return c.status !== "Inactive" || c.id === r.customer_id; }).map(function (c) { return { v: c.id, l: c.prefix + (P.admin ? " – " + c.company_name : "") }; }) : [];
-    M.modalForm("<h2>" + (p ? "Edit " + esc(p.project_code) : "＋ New project") + "</h2>" + (p ? "" : '<div class="sub">Project code is given automatically: <b>' + esc(next) + "</b> (series in Templates & settings)</div>") +
-      '<div class="fgrid"><div class="full"><label for="pf-t">Project name <span class="req">*</span></label><input id="pf-t" value="' + esc(r.title || "") + '" placeholder="e.g. TC51 Toggle fixture"></div>' +
+    var cust = P.customers.length ? P.customers.filter(function (c) { return c.status !== "Inactive" || c.id === r.customer_id; }).map(function (c) { return { v: c.id, l: c.prefix + (P.money ? " – " + c.company_name : "") }; }) : [];
+    M.modalForm("<h2>" + (p ? "Edit " + esc(p.project_code) : "＋ New project") + "</h2>" +
+      '<div class="fgrid">' + (p ? "" : '<div><label for="pf-code">Project code</label><input id="pf-code" placeholder="' + esc(next ? "empty = next: " + next : "e.g. MH0618") + '" style="text-transform:uppercase"><div class="why">Type the code you gave (e.g. MH0618), or leave it empty for the next one in the series.</div></div>') +
+      '<div class="' + (p ? "full" : "") + '"><label for="pf-t">Project name <span class="req">*</span></label><input id="pf-t" value="' + esc(r.title || "") + '" placeholder="e.g. TC51 Toggle fixture"></div>' +
       '<div><label for="pf-c">Customer</label>' + (cust.length ? sel("pf-c", cust, r.customer_id, "Select…") : '<input id="pf-c" value="' + esc(r.customer || "") + '" placeholder="prefix">') + "</div>" +
       '<div><label for="pf-o">Owner (who takes care) <span class="req">*</span></label>' + sel("pf-o", peopleNames(), r.engineer || "", "Select…") + "</div>" +
       '<div><label for="pf-pn">PO number</label><input id="pf-pn" value="' + esc(r.po_number || "") + '"></div><div><label for="pf-pd">PO date</label><input id="pf-pd" type="date" value="' + esc(r.po_date || today()) + '"></div>' +
@@ -428,7 +445,7 @@
       (P.money ? '<div><label for="pf-v">Order value</label><div style="display:flex;gap:6px"><input id="pf-v" type="number" min="0" value="' + esc(v.po_value || "") + '">' + sel("pf-cu", ["INR", "USD"], v.po_currency || "INR") + "</div></div>" : "") +
       '<div class="full"><label for="pf-n">Notes</label><input id="pf-n" value="' + esc(r.notes || "") + '"></div></div>',
       p ? "Save" : "＋ Create project", function () {
-        var o = { id: p ? p.id : "", title: $("pf-t").value.trim(), engineer: $("pf-o").value, po_number: $("pf-pn").value.trim(), po_date: $("pf-pd").value, committed_days: $("pf-d").value, template_id: $("pf-tp").value, priority: $("pf-pr").value, notes: $("pf-n").value.trim() };
+        var o = { id: p ? p.id : "", project_code: $("pf-code") ? $("pf-code").value.trim().toUpperCase() : "", title: $("pf-t").value.trim(), engineer: $("pf-o").value, po_number: $("pf-pn").value.trim(), po_date: $("pf-pd").value, committed_days: $("pf-d").value, template_id: $("pf-tp").value, priority: $("pf-pr").value, notes: $("pf-n").value.trim() };
         if (cust.length) o.customer_id = $("pf-c").value; else o.customer = $("pf-c").value.trim();
         if (P.money) { o.po_value = $("pf-v").value; o.po_currency = $("pf-cu").value; }
         if (!o.title) throw new Error("Enter the project name."); if (!o.engineer) throw new Error("Choose the owner."); if (!o.committed_days) throw new Error("Choose the committed days (deadline).");
@@ -507,7 +524,7 @@
         }).join("") + "</div>" : '<div class="why">No open stage with your name. 👍</div>') + "</div>" +
         '<div class="card gap"><h3 style="margin-top:0">Projects I own (' + myP.length + ')</h3><div id="my-p"></div></div></div>' +
         '<div><div class="card"><h3 style="margin-top:0">📈 My performance</h3><div class="why">Your own numbers – to see what is going well and what can be better. ' + sel("my-per", [{ v: 30, l: "Last 30 days" }, { v: 90, l: "Last 90 days" }, { v: 365, l: "Last year" }], 30) + '</div><div id="my-perf"></div></div>' +
-        '<div class="card gap"><h3 style="margin-top:0">👥 Team load</h3><div class="why">Running projects and open stages per person.</div><div id="my-team"></div></div>' +
+        '<div class="card gap"><h3 style="margin-top:0">👥 Team load</h3><div class="why">Pending projects and open stages per person.</div><div id="my-team"></div></div>' +
         '<div class="card gap"><h3 style="margin-top:0">My last entries</h3><div id="my-last"></div></div></div></div>';
       if (canLog()) {
         wireLog("lg-", null, null);
@@ -551,14 +568,14 @@
       var okM = doneM.filter(function (p) { return !p.target_date || p.delivered_date <= p.target_date; });
       var sum = function (l) { return l.reduce(function (a, p) { return a + val(p); }, 0); };
       el.innerHTML = '<div id="d-k"></div><div class="grid">' +
-        '<div class="card"><h3>Running projects – where are they now?</h3><div id="d-stage"></div></div>' +
+        '<div class="card"><h3>Pending projects – where are they now?</h3><div id="d-stage"></div></div>' +
         '<div class="card"><h3>Why things get stuck / late (last 90 days)</h3><div id="d-why"></div></div>' +
         '<div class="card"><h3>On hold – reasons</h3><div id="d-hold"></div></div>' +
         '<div class="card"><h3>Stages in hand now per person</h3><div id="d-load"></div></div>' +
         '<div class="card"><h3>Hours this month per person</h3><div id="d-hrs"></div></div>' +
-        '<div class="card"><h3>Running projects per owner</h3><div id="d-own"></div></div></div>' +
+        '<div class="card"><h3>Pending projects per owner</h3><div id="d-own"></div></div></div>' +
         '<div class="card gap"><h3>⏰ Late, stuck and due in 7 days</h3><div id="d-late"></div></div>';
-      M.counts("d-k", [{ label: "Running projects", value: act.length, cls: "g1", sub: P.money ? lakh(sum(act)) : "" }, { label: "On hold", value: hold.length, cls: "g3", sub: P.money ? lakh(sum(hold)) : "" },
+      M.counts("d-k", [{ label: "Pending projects", value: act.length, cls: "g1", sub: P.money ? lakh(sum(act)) : "" }, { label: "On hold", value: hold.length, cls: "g3", sub: P.money ? lakh(sum(hold)) : "" },
         { label: "Late", value: late.length, cls: "g4", sub: P.money && late.length ? lakh(sum(late)) : "" }, { label: "Due in 7 days", value: soon.length, cls: "g2" },
         { label: "Stuck stages", value: stuck.length, cls: "g4" }, { label: "Completed this month", value: doneM.length, cls: "g6", sub: doneM.length ? okM.length + " on time" : "" }]);
       var plist = function (title, l) { listModal(title, l); };
@@ -595,7 +612,7 @@
   function projectsTab(el) {
     return loadAll().then(function () {
       el.innerHTML = '<div class="bhead"><h2 style="margin:0">Projects</h2>' + (canMgr() ? '<button class="btn pri" id="pj-new">＋ New project</button>' : "") + "</div>" +
-        '<div class="bar"><input id="pj-q" placeholder="🔍 Search…">' + sel("pj-s", [{ v: "live", l: "Running + on hold" }, { v: "Active", l: "Running" }, { v: "On hold", l: "On hold" }, { v: "Completed", l: "Completed" }, { v: "Cancelled", l: "Cancelled" }, { v: "*", l: "All" }], "live") +
+        '<div class="bar"><input id="pj-q" placeholder="🔍 Search…">' + sel("pj-s", [{ v: "Active", l: "Pending" }, { v: "On hold", l: "Hold" }, { v: "live", l: "Pending + Hold" }, { v: "Completed", l: "Delivered" }, { v: "Cancelled", l: "Cancelled" }, { v: "*", l: "All" }], "live") +
         sel("pj-o", M.uniq(P.projects.map(function (p) { return p.engineer; }).filter(Boolean)).sort(), "", "All owners") + '<span class="grow"></span><button class="btn sm" id="pj-x">⬇ Excel</button></div><div id="pj-t"></div>';
       var rows = function () {
         var q = $("pj-q").value.trim().toLowerCase(), s = $("pj-s").value, o = $("pj-o").value;

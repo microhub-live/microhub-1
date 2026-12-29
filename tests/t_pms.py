@@ -11,7 +11,7 @@ with sync_playwright() as p:
     check("board empty", "No projects" in pg.inner_text("#sec-board"))
     # new project
     pg.click("#b-new"); pg.wait_for_selector("#pf-t")
-    check("new project: code auto MH0001, days chips, owner, template, value (admin)", "MH0001" in pg.inner_text("#mh-modalbox") and pg.locator(".dchips [data-d]").count()==6 and pg.locator("#pf-v").count()==1)
+    check("new project: code auto MH0001, days chips, owner, template, value (admin)", "MH0001" in (pg.get_attribute("#pf-code","placeholder") or "") and pg.locator(".dchips [data-d]").count()==6 and pg.locator("#pf-v").count()==1)
     pg.click("#mh-ok"); pg.wait_for_timeout(200); check("name compulsory", "name" in merr(pg).lower(), merr(pg))
     pg.fill("#pf-t","TC51 Toggle fixture"); pg.select_option("#pf-c","cu0"); pg.select_option("#pf-o","Parth"); pg.click(".dchips [data-d='30']"); pg.wait_for_timeout(100)
     check("deadline preview", "deadline" in pg.inner_text("#pf-dl"))
@@ -59,7 +59,7 @@ with sync_playwright() as p:
     pg.select_option("#b-st","On hold"); pg.wait_for_timeout(200); check("on hold list with reason", "Payment pending" in pg.inner_text("#b-t"))
     # dashboard
     tab(pg,"dash"); k=pg.inner_text("#d-k")
-    check("dashboard: running 1 (value), on hold 1 (value), stuck 1", "Running projects" in k and "₹1.5 L" in k and "₹80,000" in k.replace("₹0.8 L","₹80,000") or "₹0.8 L" in k, k)
+    check("dashboard: running 1 (value), on hold 1 (value), stuck 1", "Pending projects" in k and "₹1.5 L" in k and "₹80,000" in k.replace("₹0.8 L","₹80,000") or "₹0.8 L" in k, k)
     check("stuck reasons chart", "Waiting for customer" in pg.inner_text("#d-why"))
     # settings: template + series
     tab(pg,"settings"); pg.wait_for_selector("#tp-n")
@@ -82,8 +82,8 @@ with sync_playwright() as p:
     tab(pg,"board"); pg.wait_for_timeout(300); pg.select_option("#b-st","live"); pg.wait_for_timeout(300)
     hd=pg.eval_on_selector_all("#b-t th.stc span","e=>e.map(x=>x.innerText)")
     check("board shows the template's new stage as a column, in order", "Warranty call" in hd and hd.index("Warranty call")==hd.index("Packing + dispatch")+1, hd)
-    check("📄 revision button on top bar", pg.is_visible("#pm-ver") and "R3.3" in pg.inner_text("#pm-ver"))
-    pg.click("#pm-ver"); pg.wait_for_timeout(200); check("revision history opens", "R3.3" in pg.inner_text("#mh-modalbox")); pg.click("#vm-x")
+    check("📄 revision button on top bar", pg.is_visible("#pm-ver") and "R3.4" in pg.inner_text("#pm-ver"))
+    pg.click("#pm-ver"); pg.wait_for_timeout(200); check("revision history opens", "R3.4" in pg.inner_text("#mh-modalbox")); pg.click("#vm-x")
     tab(pg,"settings"); pg.wait_for_selector("#tp-n")
     pg.fill("#s-qs","/{FY}"); pg.wait_for_timeout(100); check("quotation series preview kept", "/" in pg.inner_text("#s-qv"))
     # projects export
