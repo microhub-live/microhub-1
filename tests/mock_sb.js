@@ -147,6 +147,7 @@
     var log=function(pid,sid,kind,h,note,d){ U.unshift({id:uid(),project_id:pid,stage_id:sid||null,person:who,person_email:window.__email||'a@x.com',work_type:'x',hours:h||0,note:note,kind:kind,u_date:d||td(),created_at:now()}); };
     if(n==='pm_people') return {data:['Admin User','Parth','Meet','Yash'].map(x=>({name:x,email:x.toLowerCase()+'@x.com'})),error:null};
     if(n==='pm_is_admin') return {data:adm,error:null};
+    if(n==='pm_customer_names') return {data:(T('customers')||[]).map(c=>({prefix:c.prefix,company_name:c.company_name})),error:null};
     if(n==='pm_values') return {data:adm?T('pm_money'):[],error:null};
     if(n==='pm_project_save'){ var p=a.p; if(!mgr) throw 'You do not have the right to add or change projects.'; if(!p.title) throw 'Enter the project name.'; if(!p.engineer) throw 'Choose the project owner.';
       var days=+p.committed_days||null, pod=p.po_date||td(), c=(T('customers')||[]).find(x=>x.id===p.customer_id), pr;

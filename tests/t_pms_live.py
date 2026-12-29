@@ -1,16 +1,18 @@
 from h import *
 SEED="""() => { var t=window.__mock.t; t.customers=[{id:'cu0',prefix:'TEL',company_name:'Tata Electronics',status:'Active',country:'India'}]; window.__save(); }"""
-def newp(pg,code,name,owner):
+def newp(pg,code,name,owner,ok=True):
     pg.click("#b-new"); pg.wait_for_selector("#pf-t")
     if code: pg.fill("#pf-code",code)
-    pg.fill("#pf-t",name); pg.select_option("#pf-c","cu0"); pg.select_option("#pf-o",owner); pg.click(".dchips [data-d='30']"); pg.click("#mh-ok"); pg.wait_for_timeout(600)
+    pg.fill("#pf-t",name); pg.select_option("#pf-c","cu0"); pg.select_option("#pf-o",owner); pg.click(".dchips [data-d='30']"); pg.click("#mh-ok")
+    if ok: pg.wait_for_selector("#mh-modal", state="hidden", timeout=8000); pg.wait_for_timeout(300)
+    else: pg.wait_for_timeout(600)
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path="/usr/bin/google-chrome",args=["--no-sandbox"])
     pg,errs=page(b); pg.goto(BASE+"/projects/"); pg.wait_for_selector("#mh-app:not(.hide)"); pg.evaluate(SEED); pg.click("#mh-refresh"); pg.wait_for_timeout(500)
     newp(pg,"mh0618","Typed code fixture","Parth")
     pr=db(pg,"pm_projects")
     check("typed code is used (uppercase)", [x["project_code"] for x in pr]==["MH0618"], [x["project_code"] for x in pr])
-    newp(pg,"MH0618","Same code","Meet")
+    newp(pg,"MH0618","Same code","Meet",ok=False)
     check("same code again is refused", "already used" in merr(pg), merr(pg))
     pg.click("#mh-cancel"); pg.wait_for_timeout(200)
     newp(pg,"","Auto code","Meet"); newp(pg,"","Auto 2","Meet")
@@ -32,6 +34,28 @@ with sync_playwright() as p:
     check("owner filter shows pending count", any("Parth (1 pending)"==o for o in ow) and any("Meet (0 pending)"==o for o in ow), ow)
     st=pg.eval_on_selector_all("#b-st option","e=>e.map(x=>x.textContent)")
     check("state list words: Pending, Hold, Delivered", "Pending" in st and "Hold" in st and "Delivered" in st, st)
+    # not scheduled stages: open dashed dot, nothing under it, no alarm
+    pg.evaluate("()=>{var t=window.__mock.t; t.pm_stages.forEach(function(s){ s.plan_start=null; s.plan_end=null; s.plan_hours=0; s.days=0; }); window.__save();}")
+    pg.click("#mh-refresh"); pg.wait_for_timeout(600); pg.click("#b-chips [data-stc='Active']"); pg.wait_for_timeout(300)
+    check("to-schedule dots: dashed, no hours, no alarm", pg.locator("#b-t i.d.wait.ns").count()>0 and pg.locator("#b-t .dm").count()==0 and pg.locator("#b-t i.d.late").count()==0, [pg.locator("#b-t i.d.wait.ns").count(), pg.locator("#b-t .dm").count()])
+    pg.hover("#b-t i.d.ns >> nth=0"); pg.wait_for_timeout(150)
+    check("dot hover says to schedule", "To schedule" in pg.inner_text("#pm-tip") and "Not scheduled yet" in pg.inner_text("#pm-tip"), pg.inner_text("#pm-tip"))
+    pg.hover("#b-t .pc >> nth=0"); pg.wait_for_timeout(150); tip=pg.inner_text("#pm-tip")
+    check("code hover: name + company", "Typed code fixture" in tip and "Tata Electronics" in tip, tip)
+    pg.mouse.move(2,2)
+    # dashboard pies
+    pg.click("#mh-tabs .tab[data-tab='dash']"); pg.wait_for_timeout(500)
+    check("dashboard: pie charts, no project table", pg.locator("#sec-dash .chart svg").count()>=6 and pg.locator("#sec-dash table").count()==0, pg.locator("#sec-dash .chart svg").count())
+    pg.locator("#d-plan .legend [data-i]").first.click(); pg.wait_for_timeout(300)
+    check("click a slice: list opens", pg.is_visible("#lm-t"))
+    pg.click("#lm-x"); pg.wait_for_timeout(200)
+    # team: owner number hover + click
+    pg.click("#mh-tabs .tab[data-tab='team']"); pg.wait_for_timeout(500)
+    pg.hover("#tm-t .ownn >> nth=0"); pg.wait_for_timeout(150); tip=pg.inner_text("#pm-tip")
+    check("owner number hover lists the projects", "pending project" in tip and "MH0618" in tip or "MH" in tip, tip)
+    pg.click("#tm-t .ownn >> nth=0"); pg.wait_for_timeout(300)
+    check("owner number click opens the list", pg.is_visible("#lm-t"))
+    pg.click("#lm-x")
     check("no JS errors", not errs, errs)
     b.close()
 print("FAILED:", FAILS or "none")

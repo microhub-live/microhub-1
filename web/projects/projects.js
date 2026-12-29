@@ -2,8 +2,12 @@
    one status board with dots, a very simple daily input, and each person's own performance. Values and customer names: admin only. */
 (function () {
   var M = MH, A = M.App, $ = M.$, esc = M.esc;
-  var VERSION = "R3.4";
+  var VERSION = "R3.5";
   var CHANGELOG = [
+    { v: "R3.5", date: "2026-12-29", items: ["Stages not planned yet show an open (dashed) dot with nothing under it – “to schedule”; no late alarms until a plan is given",
+      "Dashboard as clickable pie charts: status, owner, customer, stage now, planned / to schedule, deadline, value (admin), people, hours, PO month",
+      "Hover a project-owner number (Team, My work): list of their pending projects; click for the full list",
+      "Hover a project code: project name, company name, prefix, quotation, owner, PO"] },
     { v: "R3.4", date: "2026-12-29", items: [
       "Projects from the Microhub project code list (Excel) – PMS goes live",
       "States named as in the office: ⏳ Pending · ⏸ Hold · ✔ Delivered – quick chips with counts on top of the status board",
@@ -55,7 +59,7 @@
       "My performance for each person; team load for everybody; detailed team performance for the admin",
       "Order values and customer names are shown only to the admin (users see the customer prefix)"] },
     { v: "R1.x", date: "2026-12-15", items: ["Projects, status board by status, daily updates, team, reports, settings"] }];
-  var P = { projects: [], stages: [], updates: [], templates: [], tstages: [], lists: [], settings: null, people: [], customers: [], values: {}, admin: false, money: false };
+  var P = { cn: {}, projects: [], stages: [], updates: [], templates: [], tstages: [], lists: [], settings: null, people: [], customers: [], values: {}, admin: false, money: false };
   var PRIO = ["Normal", "High", "Urgent"];
   var DAYS = [15, 20, 30, 45, 60, 90];
   var ST_ICON = { done: "✔", work: "●", stuck: "!", late: "⏰", wait: "", skip: "–" };
@@ -69,7 +73,7 @@
       M.all("pm_projects", { order: "project_code" }), safe(M.all("pm_stages", { order: "id" })), M.all("pm_updates", { order: "created_at", asc: false }),
       safe(M.all("pm_templates", { order: "sort" })), safe(M.all("pm_template_stages", { order: "seq" })), M.all("pm_lists", { order: "sort" }),
       M.sb.from("pm_settings").select("*").eq("id", 1).maybeSingle().then(function (r) { return r.data; }),
-      safe(rpc("pm_people")), safe(rpc("pm_is_admin").then(function (x) { return x; })), safe(rpc("pm_values"))
+      safe(rpc("pm_people")), safe(rpc("pm_is_admin").then(function (x) { return x; })), safe(rpc("pm_values")), safe(rpc("pm_customer_names"))
     ]).then(function (r) {
       P.projects = r[0].filter(function (p) { return !/^CUT-/.test(p.project_code) && p.status !== "CNC cutting"; });
       headerBits();
@@ -77,6 +81,7 @@
       // while the admin views as another user, show what that user would see
       P.admin = A.viewAs ? (A.me.is_admin === true || A.me.role === "admin") : r[8] === true;
       P.money = A.seeValues();
+      P.cn = {}; (r[10] || []).forEach(function (c) { P.cn[c.prefix] = c.company_name; });
       P.values = {}; if (P.money) (r[9] || []).forEach(function (v) { P.values[v.project_id] = v; });
       return (P.admin || P.money) && !P.customers.length ? safe(M.all("customers", { order: "prefix" })).then(function (c) { P.customers = c; return P; }) : P;
     });
@@ -143,6 +148,8 @@
     var k = b.dataset.hm, t = +e.dataset.v + (k === "+h" ? 60 : k === "-h" ? -60 : k === "+m" ? HM_STEP : -HM_STEP);
     hmSet(e.id, t / 60);
   });
+  // a stage without plan date and hours is "not scheduled yet": an open dot, nothing under it
+  function unplanned(s) { return !s.plan_end && !s.plan_start && !planH(s); }
   function planH(s) { return s.plan_hours != null ? M.num(s.plan_hours) : M.num(s.days) * 8; }
   function loggedH(s) { return hrs(sUps(s).filter(function (u) { return u.kind === "work"; })); }
   function firstName(n) { return String(n || "").split(/\s+/)[0]; }
@@ -173,23 +180,35 @@
   /* ---------- hover card for a stage dot ---------- */
   function tipHtml(s) {
     var p = byId(s.project_id), ups = sUps(s).filter(function (u) { return u.kind === "work"; }), by = M.groupSum(ups, function (u) { return u.person; }, function (u) { return u.hours; });
-    var st = { done: "✔ Done", work: "● Working", stuck: "! Stuck", late: "⏰ Late", wait: "Waiting", skip: "Skipped" }[dot(s)];
+    var st = { done: "✔ Done", work: "● Working", stuck: "! Stuck", late: "⏰ Late", wait: unplanned(s) ? "○ To schedule" : "Waiting", skip: "Skipped" }[dot(s)];
     return "<b>" + esc(p ? p.project_code : "") + " · " + esc(s.name) + '</b><div class="tst ' + dot(s) + '">' + st + "</div>" +
-      "<table>" + [["Who", (s.owners || []).join(", ") || "-"], ["Planned", fmtH(planH(s)) + " of work"], ["Complete by", (s.plan_end ? M.fmtDate(s.plan_end) : "-") + (s.plan_start ? " (from " + M.fmtDate(s.plan_start) + ")" : "")],
+      "<table>" + [["Who", (s.owners || []).join(", ") || "-"], (unplanned(s) && open(s) ? ["Plan", "Not scheduled yet – click to give hours and dates"] : null), (planH(s) ? ["Planned", fmtH(planH(s)) + " of work"] : null), (s.plan_end || s.plan_start ? ["Complete by", (s.plan_end ? M.fmtDate(s.plan_end) : "-") + (s.plan_start ? " (from " + M.fmtDate(s.plan_start) + ")" : "")] : null),
         s.status === "Done" ? ["Done", M.fmtDateTime(s.done_at) + " · " + (s.done_by || "")] : s.started_at ? ["Started", M.fmtDateTime(s.started_at)] : null,
         ["Hours written", fmtH(hrs(ups)) + (by.length ? " · " + by.map(function (x) { return x.label + " " + fmtH(x.value); }).join(", ") : "")],
         s.status === "Stuck" ? ["Stuck", (s.stuck_reason || "") + " · since " + M.fmtDate(String(s.stuck_since || "").slice(0, 10))] : null,
         s.delay_reason ? ["Why late", s.delay_reason] : sLate(s) ? ["Why late", "not written yet"] : null]
         .filter(Boolean).map(function (r) { return "<tr><td>" + esc(r[0]) + "</td><td>" + esc(r[1]) + "</td></tr>"; }).join("") + "</table>" + (canStage(s) ? '<div class="why">Click to update</div>' : "");
   }
+  // pending projects of one owner (for the hover list on a number)
+  function ownList(name) { return P.projects.filter(function (p) { return active(p) && p.engineer === name; }).sort(function (a, b) { return String(a.project_code).localeCompare(String(b.project_code), undefined, { numeric: true }); }); }
+  function ownN(name, n) { return n ? '<span class="ownn" data-own="' + esc(name) + '" title="">' + n + "</span>" : "0"; }
+  function ownTip(name) {
+    var l = ownList(name), max = 25;
+    return "<b>" + esc(name) + " · " + l.length + " pending project(s)</b><table>" + l.slice(0, max).map(function (p) {
+      var n = custName(p) || (P.cn || {})[p.customer] || p.customer || "";
+      return "<tr><td>" + esc(p.project_code) + "</td><td>" + esc(p.title || "") + (n ? ' <span class="why">· ' + esc(n) + "</span>" : "") + "</td></tr>"; }).join("") + "</table>" +
+      (l.length > max ? '<div class="why">… and ' + (l.length - max) + " more</div>" : "") + '<div class="why">Click to open the list</div>';
+  }
   function wireTips(box) {
     var tip = $("pm-tip");
     if (!tip) { tip = document.createElement("div"); tip.id = "pm-tip"; tip.className = "pm-tip hide"; document.body.appendChild(tip); }
     box.addEventListener("mouseover", function (e) {
+      var ow = e.target.closest("[data-own]"); if (ow) { tip.innerHTML = ownTip(ow.dataset.own); tip.classList.remove("hide"); return; }
       var pt = e.target.closest("[data-pt]"); if (pt) { var pp = byId(pt.dataset.pt); if (pp) { tip.innerHTML = projTip(pp); tip.classList.remove("hide"); } return; }
       var d = e.target.closest("[data-st]"); if (!d) return; var s = stById(d.dataset.st); if (!s) return; tip.innerHTML = tipHtml(s); tip.classList.remove("hide"); });
     box.addEventListener("mousemove", function (e) { if (tip.classList.contains("hide")) return; var x = e.clientX + 16, y = e.clientY + 14; if (x + 330 > window.innerWidth) x = e.clientX - 340; if (y + tip.offsetHeight > window.innerHeight) y = e.clientY - tip.offsetHeight - 10; tip.style.left = x + "px"; tip.style.top = y + "px"; });
-    box.addEventListener("mouseout", function (e) { if (e.target.closest("[data-st],[data-pt]")) tip.classList.add("hide"); });
+    box.addEventListener("mouseout", function (e) { if (e.target.closest("[data-st],[data-pt],[data-own]")) tip.classList.add("hide"); });
+    box.addEventListener("click", function (e) { var ow = e.target.closest("[data-own]"); if (!ow) return; e.stopPropagation(); tip.classList.add("hide"); listModal(ow.dataset.own + " · pending projects", ownList(ow.dataset.own)); });
   }
 
   /* ======================= 📋 Status board ======================= */
@@ -197,8 +216,8 @@
   // one cell of the board: dot + planned hours, who, complete-by date
   function cellHtml(s) {
     var d = dot(s), lg = loggedH(s), ph = planH(s), mine = !BF.person || (s.owners || []).indexOf(BF.person) >= 0;
-    var hTxt = (s.status === "Working" || s.status === "Stuck" || s.status === "Done") && lg ? fmtHs(lg).replace(/h$/, "") + "/" + fmtHs(ph) : fmtHs(ph);
-    return '<div class="cw' + (mine ? "" : " dim") + '"><i class="d ' + d + '" data-st="' + esc(s.id) + '">' + ST_ICON[d] + "</i>" + (s.status === "Skipped" ? "" : '<div class="dm' + (lg > ph && ph ? " lt" : "") + '" data-st="' + esc(s.id) + '">' + esc(hTxt) + "</div>") + "</div>";
+    var hTxt = (s.status === "Working" || s.status === "Stuck" || s.status === "Done") && lg ? (ph ? fmtHs(lg).replace(/h$/, "") + "/" + fmtHs(ph) : fmtHs(lg)) : ph ? fmtHs(ph) : "";
+    return '<div class="cw' + (mine ? "" : " dim") + '"><i class="d ' + d + (d === "wait" && unplanned(s) ? " ns" : "") + '" data-st="' + esc(s.id) + '">' + ST_ICON[d] + "</i>" + (s.status === "Skipped" || !hTxt ? "" : '<div class="dm' + (lg > ph && ph ? " lt" : "") + '" data-st="' + esc(s.id) + '">' + esc(hTxt) + "</div>") + "</div>";
   }
   // admin: delete a stage name from every project and template
   function purgeModal(name, after, tplId) {
@@ -218,11 +237,11 @@
   }
   // tooltip on the project code: name, customer, owner, PO, deadline, stage in hand
   function projTip(p) {
-    var c = cur(p), n = custName(p);
+    var c = cur(p), n = custName(p) || (P.cn || {})[p.customer] || "", qm = /Quotation: ([^\n]+)/.exec(p.notes || "");
     return "<b>" + esc(p.project_code) + " · " + esc(p.title || "") + "</b>" + (p.state !== "Active" ? '<div class="tst ' + (p.state === "On hold" ? "late" : "skip") + '">' + esc(stName(p.state)) + (p.hold_reason ? " – " + esc(p.hold_reason) : "") + "</div>" : "") +
-      "<table>" + [["Customer", (p.customer || "") + (n ? " – " + n : "")], ["Owner", p.engineer || "-"], ["PO", (p.po_number || "-") + (p.po_date ? " · " + M.fmtDate(p.po_date) : "")],
+      "<table>" + [["Company", n || p.customer || "-"], ["Prefix", p.customer || "-"], ["Owner", p.engineer || "-"]].concat(qm ? [["Quotation", qm[1]]] : []).concat([ ["PO", (p.po_number || "-") + (p.po_date ? " · " + M.fmtDate(p.po_date) : "")],
         ["Deadline", p.target_date ? M.fmtDate(p.target_date) + (dLeft(p) != null && live(p) ? " · " + (dLeft(p) < 0 ? -dLeft(p) + " d late" : dLeft(p) + " d left") : "") : "-"],
-        ["Now", c ? c.name + ((c.owners || []).length ? " · " + c.owners.join(", ") : "") : "-"], ["Progress", (p.progress || 0) + "%"]]
+        ["Now", c ? c.name + ((c.owners || []).length ? " · " + c.owners.join(", ") : "") : "-"], ["Progress", (p.progress || 0) + "%"]])
         .concat(P.money && money(p) ? [["Value", money(p)]] : []).map(function (r) { return "<tr><td>" + esc(r[0]) + "</td><td>" + esc(r[1]) + "</td></tr>"; }).join("") + '</table><div class="why">Click to open</div>';
   }
   function board(el) {
@@ -246,7 +265,7 @@
         sel("b-due", [{ v: "late", l: "⏰ Deadline passed" }, { v: "7", l: "Due in 7 days" }, { v: "30", l: "Due in 30 days" }, { v: "none", l: "No deadline" }], BF.due, "Any deadline") +
         sel("b-only", [{ v: "late", l: "⏰ Late (project or stage)" }, { v: "stuck", l: "! Stuck only" }, { v: "mine", l: "👤 Mine" }], BF.only, "All projects") +
         '<button class="btn sm" id="b-clr">✕ Clear filters</button></div>' +
-        '<div class="bar"><span id="b-col" class="bcol"></span><span class="legend"><i class="d done">✔</i> done <i class="d work">●</i> working <i class="d stuck">!</i> stuck <i class="d late">⏰</i> late <i class="d wait"></i> waiting <i class="d skip">–</i> skipped <span class="nd lg">N/A</span> not in plan · number under a dot = hours (written / planned) · hover a dot for who, dates and reasons</span></div>' +
+        '<div class="bar"><span id="b-col" class="bcol"></span><span class="legend"><i class="d done">✔</i> done <i class="d work">●</i> working <i class="d stuck">!</i> stuck <i class="d late">⏰</i> late <i class="d wait"></i> waiting <i class="d wait ns"></i> to schedule <i class="d skip">–</i> skipped <span class="nd lg">N/A</span> not in plan · number under a dot = hours (written / planned) · hover a dot for who, dates and reasons</span></div>' +
         '<div id="b-k"></div><div class="bwrap' + (BF.big ? " big" : "") + '" id="b-t"></div>';
       document.body.classList.toggle("pm-big", BF.big);
       var ah = document.querySelector(".app-head"); if (ah) document.documentElement.style.setProperty("--pmhead", ah.offsetHeight + "px");
@@ -544,7 +563,7 @@
       }
       el.querySelectorAll(".myrow").forEach(function (r) { r.onclick = function () { stageModal(stById(r.dataset.st)); }; });
       M.table($("my-p"), { rows: myP, empty: "You do not own a running project.", columns: [
-        { key: "project_code", label: "Project", fmt: function (p) { return '<span class="pc" data-p="' + esc(p.id) + '">' + esc(p.project_code) + "</span> " + prioTag(p) + '<div class="why">' + esc(p.title) + "</div>"; } },
+        { key: "project_code", label: "Project", fmt: function (p) { return '<span class="pc" data-p="' + esc(p.id) + '" data-pt="' + esc(p.id) + '">' + esc(p.project_code) + "</span> " + prioTag(p) + '<div class="why">' + esc(p.title) + "</div>"; } },
         { key: "cur", label: "Now at", fmt: function (p) { var c = cur(p); return c ? '<i class="d ' + dot(c) + '">' + ST_ICON[dot(c)] + "</i> " + esc(c.name) : "-"; } },
         { key: "progress", label: "Progress", fmt: progBar }, { key: "target_date", label: "Deadline", fmt: dueHtml }] });
       $("my-p").addEventListener("click", function (e) { var pc = e.target.closest("[data-p]"); if (pc) projectModal(byId(pc.dataset.p)); });
@@ -558,7 +577,8 @@
       $("my-per").onchange = drawPerf; drawPerf();
       var tl = peopleNames().map(function (n) { return perf(n, 30); }).filter(function (t) { return t.owned || t.openSt; });
       M.table($("my-team"), { rows: tl, empty: "No running work.", columns: [{ key: "name", label: "Person", fmt: function (t) { return "<b>" + esc(t.name) + "</b>" + (t.name === nm ? " (you)" : ""); } },
-        { key: "owned", label: "Projects owned", num: true }, { key: "openSt", label: "Stages in hand", num: true }, { key: "loadH", label: "Hours still to do", num: true, fmt: function (t) { return t.loadH ? esc(fmtH(t.loadH)) : "-"; } }, { key: "lateSt", label: "Late", num: true, fmt: function (t) { return t.lateSt ? '<span class="late">' + t.lateSt + "</span>" : "0"; } }] });
+        { key: "owned", label: "Projects owned", num: true, fmt: function (t) { return ownN(t.name, t.owned); } }, { key: "openSt", label: "Stages in hand", num: true }, { key: "loadH", label: "Hours still to do", num: true, fmt: function (t) { return t.loadH ? esc(fmtH(t.loadH)) : "-"; } }, { key: "lateSt", label: "Late", num: true, fmt: function (t) { return t.lateSt ? '<span class="late">' + t.lateSt + "</span>" : "0"; } }] });
+      if (!$("my-team").__tips) { $("my-team").__tips = 1; wireTips($("my-team")); }
       var last = P.updates.filter(function (u) { return u.person === nm && u.kind === "work"; }).slice(0, 10);
       M.table($("my-last"), { rows: last, empty: "Nothing written yet.", columns: [{ key: "u_date", label: "Date", fmt: function (u) { return esc(M.fmtDate(u.u_date)); } },
         { key: "p", label: "Project · stage", fmt: function (u) { var p = byId(u.project_id), s = stById(u.stage_id); return esc((p ? p.project_code : "") + (s ? " · " + s.name : "")); } },
@@ -575,31 +595,50 @@
       var m = today().slice(0, 7), doneM = P.projects.filter(function (p) { return p.state === "Completed" && String(p.delivered_date || "").slice(0, 7) === m; });
       var okM = doneM.filter(function (p) { return !p.target_date || p.delivered_date <= p.target_date; });
       var sum = function (l) { return l.reduce(function (a, p) { return a + val(p); }, 0); };
-      el.innerHTML = '<div id="d-k"></div><div class="grid">' +
-        '<div class="card"><h3>Pending projects – where are they now?</h3><div id="d-stage"></div></div>' +
-        '<div class="card"><h3>Why things get stuck / late (last 90 days)</h3><div id="d-why"></div></div>' +
-        '<div class="card"><h3>On hold – reasons</h3><div id="d-hold"></div></div>' +
-        '<div class="card"><h3>Stages in hand now per person</h3><div id="d-load"></div></div>' +
-        '<div class="card"><h3>Hours this month per person</h3><div id="d-hrs"></div></div>' +
-        '<div class="card"><h3>Pending projects per owner</h3><div id="d-own"></div></div></div>' +
-        '<div class="card gap"><h3>⏰ Late, stuck and due in 7 days</h3><div id="d-late"></div></div>';
+      var card = function (id, h, wide) { return '<div class="card' + (wide ? " dwide" : "") + '"><h3>' + h + '</h3><div id="' + id + '"></div></div>'; };
+      el.innerHTML = '<div id="d-k"></div><div class="grid dgrid">' +
+        card("d-state", "All projects – status") + card("d-own", "Pending projects per owner") + card("d-cust", "Pending projects per customer") +
+        card("d-stage", "Pending – where are they now?") + card("d-plan", "Pending – planned or still to schedule") + card("d-due", "Pending – deadline") +
+        (P.money ? card("d-val", "Pending value per customer") : "") + card("d-load", "Open stages per person") + card("d-hrs", "Hours this month per person") +
+        card("d-why", "Why things get stuck / late (last 90 days)") + card("d-hold", "On hold – reasons") + card("d-po", "Projects per PO month (last 12 months)", true) + "</div>";
       M.counts("d-k", [{ label: "Pending projects", value: act.length, cls: "g1", sub: P.money ? lakh(sum(act)) : "" }, { label: "On hold", value: hold.length, cls: "g3", sub: P.money ? lakh(sum(hold)) : "" },
         { label: "Late", value: late.length, cls: "g4", sub: P.money && late.length ? lakh(sum(late)) : "" }, { label: "Due in 7 days", value: soon.length, cls: "g2" },
         { label: "Stuck stages", value: stuck.length, cls: "g4" }, { label: "Completed this month", value: doneM.length, cls: "g6", sub: doneM.length ? okM.length + " on time" : "" }]);
       var plist = function (title, l) { listModal(title, l); };
+      // every slice: hover = the first projects in it, click = the full list
+      var codes = function (l) { var x = l.slice(0, 12).map(function (p) { return esc(p.project_code); }).join(", "); return '<div class="why" style="max-width:260px">' + x + (l.length > 12 ? " …" : "") + "</div>"; };
+      var donut = function (id, list, keyFn, title, o) {
+        o = o || {}; var groups = {};
+        list.forEach(function (p) { var k = keyFn(p); (groups[k] = groups[k] || []).push(p); });
+        var items = Object.keys(groups).map(function (k) { return { label: k, value: o.value ? groups[k].reduce(function (a, p) { return a + o.value(p); }, 0) : groups[k].length }; }).sort(function (a, b) { return o.order ? o.order.indexOf(a.label) - o.order.indexOf(b.label) : b.value - a.value; });
+        M.pie(id, items, { donut: true, top: o.top || 8, colors: o.colors, fmt: o.fmt, centerLabel: o.center || "projects", center: o.value ? null : list.length,
+          tip: function (l) { return groups[l] ? codes(groups[l]) : ""; }, onClick: function (l) { if (groups[l]) plist(title + ": " + l, groups[l]); } });
+      };
+      var cLabel = function (p) { return (P.cn || {})[p.customer] || custName(p) || p.customer || "(no customer)"; };
       var curName = function (p) { var c = cur(p); return c ? c.name : "(no stage)"; };
-      M.bars("d-stage", M.groupSum(act, curName), { onClick: function (l) { plist("Now at " + l, act.filter(function (p) { return curName(p) === l; })); } });
+      donut("d-state", P.projects.filter(function (p) { return p.state !== "Cancelled"; }), function (p) { return stName(p.state); }, "Status",
+        { order: ["Pending", "Hold", "Delivered"], colors: { Pending: "#2563eb", Hold: "#f59e0b", Delivered: "#16a34a" } });
+      donut("d-own", act, function (p) { return p.engineer || "(no owner)"; }, "Owner");
+      donut("d-cust", act, cLabel, "Customer");
+      donut("d-stage", act, curName, "Now at");
+      donut("d-plan", act, function (p) { var ss = stOf(p).filter(open); return !ss.length ? "Nothing open" : ss.every(unplanned) ? "To schedule" : ss.some(unplanned) ? "Partly planned" : "Planned"; }, "Plan",
+        { colors: { "To schedule": "#94a3b8", "Partly planned": "#f59e0b", Planned: "#16a34a", "Nothing open": "#0ea5e9" } });
+      donut("d-due", act, function (p) { var d = dLeft(p); return !p.target_date ? "No deadline yet" : d < 0 ? "Late" : d <= 7 ? "Due in 7 days" : "Later"; }, "Deadline",
+        { order: ["Late", "Due in 7 days", "Later", "No deadline yet"], colors: { Late: "#dc2626", "Due in 7 days": "#f59e0b", Later: "#16a34a", "No deadline yet": "#94a3b8" } });
+      if (P.money) donut("d-val", act.filter(function (p) { return val(p) > 0; }), cLabel, "Value", { value: val, fmt: lakh, center: "pending value" });
+      var openSt = P.stages.filter(function (s) { return nowSt(s) && !unplanned(s); }), per = {};
+      openSt.forEach(function (s) { (s.owners || []).forEach(function (o) { per[o] = (per[o] || 0) + 1; }); });
+      M.pie("d-load", Object.keys(per).map(function (k) { return { label: k, value: per[k] }; }).sort(function (a, b) { return b.value - a.value; }), { donut: true, centerLabel: "stages" });
+      var mu = P.updates.filter(function (u) { return u.kind === "work" && String(u.u_date).slice(0, 7) === m; });
+      M.pie("d-hrs", M.groupSum(mu, function (u) { return u.person; }, function (u) { return u.hours; }), { donut: true, centerLabel: "hours", fmt: function (v) { return M.r2(v) + " h"; } });
       var from = M.ymd(new Date(Date.now() - 90 * 86400000)), why = P.updates.filter(function (u) { return u.kind === "stuck" && u.u_date >= from; });
       M.pie("d-why", M.groupSum(why, function (u) { return String(u.note || "").split(" – ")[0]; }), { donut: true, centerLabel: "times" });
-      M.pie("d-hold", M.groupSum(hold, function (p) { return String(p.hold_reason || "").split(" – ")[0] || "-"; }), { donut: true, centerLabel: "on hold", onClick: function (l) { plist("On hold: " + l, hold.filter(function (p) { return String(p.hold_reason || "").split(" – ")[0] === l; })); } });
-      var openSt = P.stages.filter(nowSt), per = {};
-      openSt.forEach(function (s) { (s.owners || []).forEach(function (o) { per[o] = (per[o] || 0) + 1; }); });
-      M.bars("d-load", Object.keys(per).map(function (k) { return { label: k, value: per[k] }; }).sort(function (a, b) { return b.value - a.value; }));
-      var mu = P.updates.filter(function (u) { return u.kind === "work" && String(u.u_date).slice(0, 7) === m; });
-      M.bars("d-hrs", M.groupSum(mu, function (u) { return u.person; }, function (u) { return u.hours; }), { fmt: function (v) { return M.r2(v) + " h"; } });
-      M.bars("d-own", M.groupSum(act, function (p) { return p.engineer || "(none)"; }), { onClick: function (l) { plist("Owner: " + l, act.filter(function (p) { return (p.engineer || "(none)") === l; })); } });
-      var rows = act.filter(function (p) { var d = dLeft(p); return pLate(p) || stOf(p).some(function (s) { return s.status === "Stuck" || sLate(s); }) || (d != null && d <= 7); });
-      projTable($("d-late"), rows, "Nothing late, stuck or due this week. 👍");
+      M.pie("d-hold", M.groupSum(hold, function (p) { return String(p.hold_reason || "").split(" – ")[0] || "-"; }), { donut: true, centerLabel: "on hold", onClick: function (l) { plist("On hold: " + l, hold.filter(function (p) { return (String(p.hold_reason || "").split(" – ")[0] || "-") === l; })); } });
+      // projects per PO month (bars: a time line reads better as bars)
+      var mons = []; for (var i = 11; i >= 0; i--) { var d0 = new Date(); d0.setDate(1); d0.setMonth(d0.getMonth() - i); mons.push(M.ymd(d0).slice(0, 7)); }
+      var byM = {}; P.projects.forEach(function (p) { var k = String(p.po_date || "").slice(0, 7); if (mons.indexOf(k) >= 0) (byM[k] = byM[k] || []).push(p); });
+      M.bars("d-po", mons.map(function (k) { return { label: M.monthLabel(k + "-01"), value: (byM[k] || []).length, k: k }; }), { top: 12, noPct: true,
+        onClick: function (l, it) { plist("PO month " + l, byM[it.k] || []); }, tip: function (l, it) { return codes(byM[it.k] || []); } });
     });
   }
   function projTable(box, rows, empty) {
@@ -609,7 +648,8 @@
       { key: "cur", label: "Now at / problem", fmt: function (p) { var c = cur(p), sk = stOf(p).filter(function (s) { return s.status === "Stuck"; })[0]; return (c ? '<i class="d ' + dot(c) + '">' + ST_ICON[dot(c)] + "</i> " + esc(c.name) : "-") + (sk ? '<div class="late">! ' + esc(sk.name) + ": " + esc(sk.stuck_reason || "") + "</div>" : "") + (p.state === "On hold" ? '<div class="hold">⏸ ' + esc(p.hold_reason || "") + "</div>" : ""); }, sort: function (p) { var c = cur(p); return c ? c.seq : 99; } },
       { key: "progress", label: "Progress", fmt: progBar, sort: function (p) { return p.progress || 0; } },
       { key: "target_date", label: "Deadline", fmt: dueHtml, sort: function (p) { return p.target_date || "9999"; } }].concat(P.money ? [{ key: "val", label: "Value", num: true, fmt: money, sort: val }] : []) });
-    box.addEventListener("click", function (e) { var pc = e.target.closest("[data-p]"); if (pc) projectModal(byId(pc.dataset.p)); });
+    box.addEventListener("click", function (e) { var pc = e.target.closest("[data-p]"); if (pc) { var t = $("pm-tip"); if (t) t.classList.add("hide"); projectModal(byId(pc.dataset.p)); } });
+    if (!box.__tips) { box.__tips = 1; wireTips(box); }
   }
   function listModal(title, rows) {
     M.openModal("<h2>" + esc(title) + '</h2><div class="sub">' + rows.length + ' project(s)</div><div id="lm-t"></div><div class="foot"><button class="btn pri" id="lm-x">Close</button></div>', { wide: true, noFocus: true });
@@ -645,13 +685,14 @@
         (P.admin ? '<div class="bar">' + sel("tm-per", [{ v: 30, l: "Last 30 days" }, { v: 90, l: "Last 90 days" }, { v: 365, l: "Last year" }], 90) + "</div>" : "") + '<div id="tm-t"></div></div>';
       var draw = function () {
         var d = P.admin ? +$("tm-per").value : 30, rows = peopleNames().map(function (n) { return perf(n, d); }).filter(function (t) { return t.owned || t.openSt || t.done || t.hours; });
-        var cols = [{ key: "name", label: "Person", fmt: function (t) { return "<b>" + esc(t.name) + "</b>"; } }, { key: "owned", label: "Projects owned", num: true }, { key: "openSt", label: "Stages in hand", num: true },
+        var cols = [{ key: "name", label: "Person", fmt: function (t) { return "<b>" + esc(t.name) + "</b>"; } }, { key: "owned", label: "Projects owned", num: true, fmt: function (t) { return ownN(t.name, t.owned); } }, { key: "openSt", label: "Stages in hand", num: true },
           { key: "loadH", label: "Hours still to do", num: true, fmt: function (t) { return t.loadH ? esc(fmtH(t.loadH)) : "-"; } },
           { key: "lateSt", label: "Late now", num: true, fmt: function (t) { return t.lateSt ? '<span class="late">' + t.lateSt + "</span>" : "0"; } }, { key: "stuck", label: "Stuck now", num: true }];
         if (P.admin) cols = cols.concat([{ key: "done", label: "Stages finished", num: true }, { key: "onTime", label: "On time", num: true, fmt: function (t) { return t.onTime == null ? "-" : t.onTime + "%"; }, sort: function (t) { return t.onTime == null ? -1 : t.onTime; } },
           { key: "delay", label: "Avg delay", num: true, fmt: function (t) { return t.delay ? t.delay + " d" : "-"; } }, { key: "hours", label: "Hours written", num: true },
           { key: "delivered", label: "Projects delivered", num: true, fmt: function (t) { return t.delivered + (t.delOnTime == null ? "" : ' <span class="why">' + t.delOnTime + "% on time</span>"); } }]);
         M.table($("tm-t"), { rows: rows, columns: cols, empty: "No work yet." });
+        if (!$("tm-t").__tips) { $("tm-t").__tips = 1; wireTips($("tm-t")); }
       };
       if ($("tm-per")) $("tm-per").onchange = draw; draw();
     });

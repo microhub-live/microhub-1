@@ -126,7 +126,7 @@
   }
   async function rpcFresh(name, args) { var r = await sb.rpc(name, args || {}); if (r.error) throw r.error; return r.data; }
   // read-only answers (lists, rights, settings) are kept like table reads; the rest always go to the server
-  var RPC_KEEP = /^(pm_people|pm_is_admin|pm_values|cnc_projects|cnc_rights|hr_loan_summary|mail_setup|cards_setup|crm_project_owners)$/;
+  var RPC_KEEP = /^(pm_people|pm_is_admin|pm_values|pm_customer_names|cnc_projects|cnc_rights|hr_loan_summary|mail_setup|cards_setup|crm_project_owners)$/;
   function rpc(name, args) {
     if (!RPC_KEEP.test(name)) return rpcFresh(name, args);
     var key = "rpc:" + name + "|" + JSON.stringify(args || {}), c = CACHE[key];
