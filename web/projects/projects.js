@@ -66,14 +66,14 @@
   function loadAll() {
     var safe = function (p) { return p.catch(function () { return []; }); };
     return Promise.all([
-      M.all("pm_projects", { order: "project_code" }), safe(M.all("pm_stages", { order: "seq" })), M.all("pm_updates", { order: "created_at", asc: false }),
+      M.all("pm_projects", { order: "project_code" }), safe(M.all("pm_stages", { order: "id" })), M.all("pm_updates", { order: "created_at", asc: false }),
       safe(M.all("pm_templates", { order: "sort" })), safe(M.all("pm_template_stages", { order: "seq" })), M.all("pm_lists", { order: "sort" }),
       M.sb.from("pm_settings").select("*").eq("id", 1).maybeSingle().then(function (r) { return r.data; }),
       safe(rpc("pm_people")), safe(rpc("pm_is_admin").then(function (x) { return x; })), safe(rpc("pm_values"))
     ]).then(function (r) {
       P.projects = r[0].filter(function (p) { return !/^CUT-/.test(p.project_code) && p.status !== "CNC cutting"; });
       headerBits();
-      P.stages = r[1]; P.updates = r[2]; P.templates = r[3]; P.tstages = r[4]; P.lists = r[5]; P.settings = r[6]; P.people = r[7] || [];
+      P.stages = r[1]; index(); P.updates = r[2]; P.templates = r[3]; P.tstages = r[4]; P.lists = r[5]; P.settings = r[6]; P.people = r[7] || [];
       // while the admin views as another user, show what that user would see
       P.admin = A.viewAs ? (A.me.is_admin === true || A.me.role === "admin") : r[8] === true;
       P.money = A.seeValues();
@@ -88,9 +88,17 @@
   var today = function () { return M.today(); };
   function me() { return (A.me && A.me.name) || ""; }
   function list(kind) { return P.lists.filter(function (x) { return x.kind === kind && x.active; }).map(function (x) { return x.name; }); }
-  function byId(id) { return P.projects.filter(function (p) { return p.id === id; })[0]; }
-  function stOf(p) { return P.stages.filter(function (s) { return s.project_id === p.id; }).sort(function (a, b) { return a.seq - b.seq; }); }
-  function stById(id) { return P.stages.filter(function (s) { return s.id === id; })[0]; }
+  // look-ups by id, built once after each load (hundreds of projects x 18 stages: no searching the whole list each time)
+  var IX = { p: {}, s: {}, ps: {} };
+  function index() {
+    IX = { p: {}, s: {}, ps: {} };
+    P.projects.forEach(function (p) { IX.p[p.id] = p; });
+    P.stages.forEach(function (s) { IX.s[s.id] = s; (IX.ps[s.project_id] = IX.ps[s.project_id] || []).push(s); });
+    Object.keys(IX.ps).forEach(function (k) { IX.ps[k].sort(function (a, b) { return a.seq - b.seq; }); });
+  }
+  function byId(id) { return IX.p[id]; }
+  function stOf(p) { return (IX.ps[p.id] || []).slice(); }
+  function stById(id) { return IX.s[id]; }
   function cur(p) { var s = stOf(p); return s.filter(function (x) { return x.status === "Working" || x.status === "Stuck"; })[0] || s.filter(function (x) { return x.status === "Pending"; })[0] || null; }
   function open(s) { return s.status !== "Done" && s.status !== "Skipped"; }
   // a stage someone works on now: working / stuck, or the next stage of a running project (not stages far ahead)
@@ -625,7 +633,7 @@
         M.exportExcel("Projects " + today(), [{ name: "Projects", header: ["Project", "Name", "Customer"].concat(P.admin ? ["Customer name"] : []).concat(["Owner", "State", "Hold reason", "Now at", "Progress %", "PO", "PO date", "Committed days", "Deadline", "Delivered", "Hours"]).concat(P.money ? ["Value", "Currency"] : []),
           rows: rows().map(function (p) { var c = cur(p), v = P.values[p.id] || {}; return [p.project_code, p.title, p.customer].concat(P.admin ? [custName(p)] : []).concat([p.engineer, p.state, p.hold_reason || "", c ? c.name : "", p.progress || 0, p.po_number, p.po_date || "", p.committed_days || "", p.target_date || "", p.delivered_date || "", hrs(pUps(p).filter(function (u) { return u.kind === "work"; }))]).concat(P.money ? [M.num(v.po_value), v.po_currency || "INR"] : []); }) },
           { name: "Stages", header: ["Project", "#", "Stage", "Who", "Status", "Plan start", "Plan end", "Started", "Done", "Done by", "Stuck reason", "Hours"],
-            rows: P.stages.filter(function (s) { return rows().indexOf(byId(s.project_id)) >= 0; }).map(function (s) { var p = byId(s.project_id); return [p.project_code, s.seq, s.name, (s.owners || []).join(", "), s.status, s.plan_start || "", s.plan_end || "", s.started_at ? M.fmtDateTime(s.started_at) : "", s.done_at ? M.fmtDateTime(s.done_at) : "", s.done_by || "", s.stuck_reason || "", hrs(sUps(s).filter(function (u) { return u.kind === "work"; }))]; }) }]);
+            rows: (function () { var keep = {}; rows().forEach(function (p) { keep[p.id] = 1; }); return P.stages.filter(function (s) { return keep[s.project_id]; }); })().map(function (s) { var p = byId(s.project_id); return [p.project_code, s.seq, s.name, (s.owners || []).join(", "), s.status, s.plan_start || "", s.plan_end || "", s.started_at ? M.fmtDateTime(s.started_at) : "", s.done_at ? M.fmtDateTime(s.done_at) : "", s.done_by || "", s.stuck_reason || "", hrs(sUps(s).filter(function (u) { return u.kind === "work"; }))]; }) }]);
       };
     });
   }
