@@ -191,12 +191,15 @@
       r[2].forEach(function (x) { sp[x.project_id] = x; }); r[3].forEach(function (x) { mon[x.project_id] = x; });
       ((d.calc || {}).projects || []).concat((d.waiting || {}).projects || []).forEach(function (p) { calcBy[p.id] = p; });
       var F = { q: "", show: "todo" };
-      el.innerHTML = '<div class="card"><h3 style="margin-top:0">📁 Delivered projects</h3><p class="why">Enter the costs of each delivered project and tick <b>Payment received</b> with the date – the project then counts in the period of that date. Untick “count in” for a project that should not be shared (e.g. trading, repair).</p>' +
-        '<div class="bar"><input id="pj-q" type="search" placeholder="🔍 Code, name, owner"><select id="pj-s"><option value="todo">Waiting for payment</option><option value="period">Paid in ' + esc(pLabel(S.from)) + '</option><option value="nocost">No cost entered</option><option value="out">Not counted</option><option value="*">All delivered</option></select>' + periodSel("pj-p") + '</div><div id="pj-t"></div></div>';
+      el.innerHTML = '<div class="card"><h3 style="margin-top:0">📁 Delivered projects</h3><p class="why">Enter the costs of each delivered project and tick <b>Payment received</b> with the date – the project then counts in the period of that date. Untick “count in” for a project that should not be shared (e.g. trading, repair). Projects from the Excel list (delivered before Team Share) are kept apart under “Old”.</p>' +
+        '<div class="bar"><input id="pj-q" type="search" placeholder="🔍 Code, name, owner"><select id="pj-s"><option value="todo">Waiting for payment</option><option value="period">Paid in ' + esc(pLabel(S.from)) + '</option><option value="nocost">No cost entered</option><option value="out">Not counted</option><option value="old">Old – from the Excel list</option><option value="*">All delivered</option></select>' + periodSel("pj-p") + '</div><div id="pj-t"></div></div>';
       var draw = function () {
         F.q = $("pj-q").value.trim().toLowerCase(); F.show = $("pj-s").value;
         var rows = all.filter(function (p) {
-          var x = sp[p.id] || {}, inc = x.include !== false;
+          var x = sp[p.id] || {}, inc = x.include !== false, old = p.created_by === "excel-import" && !sp[p.id];
+          // projects from the Excel list (delivered before Team Share) stay out unless the admin opens one
+          if (F.show === "old") { if (!old) return false; }
+          else if (F.show !== "*" && old) return false;
           if (F.show === "todo" && !(inc && !x.paid)) return false;
           if (F.show === "period" && !(calcBy[p.id] && x.paid)) return false;
           if (F.show === "nocost" && !(inc && !M.num(x.material) && !M.num(x.bought_out))) return false;
