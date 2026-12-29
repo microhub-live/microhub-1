@@ -304,7 +304,7 @@
               '<td class="pg" title="' + (p.progress || 0) + '% done"><div class="pmini"><div style="width:' + (p.progress || 0) + '%"></div></div><span>' + (p.progress || 0) + "%</span></td>" + (P.money ? '<td class="num">' + esc(money(p)) + "</td>" : "") + "</tr>";
           }).join("") + "</tbody></table>";
       };
-      $("b-q").oninput = draw;
+      $("b-q").oninput = M.debounce(draw, 150);
       $("b-chips").onclick = function (e) { var b = e.target.closest("[data-stc]"); if (!b) return; $("b-st").value = b.dataset.stc; BF.state = b.dataset.stc; board(el); };
       $("b-st").addEventListener("change", function () { document.querySelectorAll("#b-chips .stchip").forEach(function (x) { x.classList.toggle("on", x.dataset.stc === $("b-st").value); }); });
       ["b-ow", "b-st", "b-only", "b-cu", "b-pe", "b-now", "b-pr", "b-tp", "b-due"].forEach(function (id) { if ($(id)) $(id).onchange = draw; });
@@ -627,7 +627,7 @@
         return P.projects.filter(function (p) { return (s === "*" || (s === "live" ? live(p) : p.state === s)) && (!o || p.engineer === o) && (!q || [p.project_code, p.title, p.customer, custName(p), p.engineer, p.po_number].join(" ").toLowerCase().indexOf(q) >= 0); });
       };
       var draw = function () { projTable($("pj-t"), rows()); };
-      $("pj-q").oninput = draw; $("pj-s").onchange = draw; $("pj-o").onchange = draw; draw();
+      $("pj-q").oninput = M.debounce(draw, 150); $("pj-s").onchange = draw; $("pj-o").onchange = draw; draw();
       if ($("pj-new")) $("pj-new").onclick = function () { projectForm(null); };
       $("pj-x").onclick = function () {
         M.exportExcel("Projects " + today(), [{ name: "Projects", header: ["Project", "Name", "Customer"].concat(P.admin ? ["Customer name"] : []).concat(["Owner", "State", "Hold reason", "Now at", "Progress %", "PO", "PO date", "Committed days", "Deadline", "Delivered", "Hours"]).concat(P.money ? ["Value", "Currency"] : []),

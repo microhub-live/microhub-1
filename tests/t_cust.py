@@ -55,7 +55,7 @@ with sync_playwright() as p:
     flt("Inquiries","With inquiries"); pg.wait_for_timeout(150); check("filter: customers with inquiries", rows()==1 and "TEL" in pg.inner_text("#sec-list tbody")); flt("Inquiries","No inquiry yet"); pg.wait_for_timeout(150); check("filter: no inquiry yet", rows()==1 and "TAT" in pg.inner_text("#sec-list tbody")); flt("Inquiries","")
     check("TEL shows 1 inquiry + 1 project", "1" in pg.inner_text("#sec-list tbody tr:has-text('TEL') td:nth-child(8)") and "1" in pg.inner_text("#sec-list tbody tr:has-text('TEL') td:nth-child(9)"))
     pg.locator("#sec-list .bar select").first.select_option("Space"); pg.wait_for_timeout(150); check("filter by segment", rows()==1 and "TAT" in pg.inner_text("#sec-list tbody")); pg.locator("#sec-list .bar select").first.select_option("")
-    pg.fill("#sec-list input[type=search]","27ABCDE"); pg.wait_for_timeout(150); check("search by GST", rows()==1 and "TEL" in pg.inner_text("#sec-list tbody")); pg.fill("#sec-list input[type=search]","")
+    pg.fill("#sec-list input[type=search]","27ABCDE"); pg.wait_for_timeout(350); check("search by GST", rows()==1 and "TEL" in pg.inner_text("#sec-list tbody")); pg.fill("#sec-list input[type=search]",""); pg.wait_for_timeout(350)
     pg.click("#sec-list tbody tr:has-text('TEL') button[data-act=view]"); pg.wait_for_timeout(300); v=pg.inner_text("#mh-modalbox")
     check("view: details + linked lead + project", "Tata Electronics Ltd" in v and "L-0001" in v and "BMS board ICT" in v and "MH0001" in v and "27ABCDE1234F1Z5" in v, v[:400])
     pg.click("#mh-vclose"); pg.wait_for_timeout(200)

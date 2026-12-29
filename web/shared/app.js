@@ -4,6 +4,20 @@
   "use strict";
   var SUPABASE_URL = "https://pmgtullddcendspvyogg.supabase.co";
   var SUPABASE_KEY = "sb_publishable_D_eYgwr1Jk-Abgov7qFgFw_vaoktTWF"; // publishable key: safe in the browser; data is protected by row-level security
+  // a thin moving line at the top (and a busy mouse pointer) while the server is answering: every click shows at once that it was taken
+  if (global.fetch && !global.__mhBusy) {
+    global.__mhBusy = { n: 0, t: null };
+    var st = document.createElement("style");
+    st.textContent = "html.mh-busy body{cursor:progress}html.mh-busy:before{content:'';position:fixed;z-index:99999;top:0;left:0;height:3px;width:40%;background:#2563eb;border-radius:0 3px 3px 0;animation:mhbusy 1s ease-in-out infinite}@keyframes mhbusy{0%{left:-40%}100%{left:100%}}";
+    (document.head || document.documentElement).appendChild(st);
+    var busy = function (d) {
+      var b = global.__mhBusy; b.n = Math.max(0, b.n + d); clearTimeout(b.t);
+      if (b.n) b.t = setTimeout(function () { document.documentElement.classList.add("mh-busy"); }, 120);
+      else document.documentElement.classList.remove("mh-busy");
+    };
+    var fetch0 = global.fetch.bind(global);
+    global.fetch = function () { busy(1); var p; try { p = fetch0.apply(null, arguments); } catch (e) { busy(-1); throw e; } return p.then(function (r) { busy(-1); return r; }, function (e) { busy(-1); throw e; }); };
+  }
   var sb = global.__mhSb || (global.__mhSb = global.supabase.createClient(SUPABASE_URL, SUPABASE_KEY));
   /* "View as" (admin): look at the portal and the systems as another user. Read only: every database call runs as a
      read-only request (rpc over GET), and writes / uploads / sending are refused in the browser. */
@@ -79,7 +93,49 @@
   }
 
   /* ======================= data ======================= */
-  async function rpc(name, args) { var r = await sb.rpc(name, args || {}); if (r.error) throw r.error; return r.data; }
+  // Short memory of what was read, so moving between tabs is instant (no fetching everything again).
+  // Anything that changes data (insert / update / delete / an action), the ↻ Refresh button and
+  // every reload after a save empty it, so the screen never keeps old data after a change.
+  var CACHE = {}, CACHE_MS = 30000;
+  var READ_RPC = /^(my_access|my_access_as|portal_me|portal_me_as|pm_people|pm_is_admin|pm_values|cnc_projects|cnc_rights|hr_loan_summary|hr_loan_history|mail_setup|cards_setup|rework_pending_count|inv_next_code|crm_project_owners|admin_overview|admin_integrations|agent_schema)$/;
+  function cacheClear() { CACHE = {}; }
+  // wait until typing pauses before redrawing a long list
+  function debounce(fn, ms) { var t; return function () { var a = arguments, me = this; clearTimeout(t); t = setTimeout(function () { fn.apply(me, a); }, ms || 150); }; }
+  function copy(x) { try { return typeof structuredClone === "function" ? structuredClone(x) : JSON.parse(JSON.stringify(x)); } catch (e) { return JSON.parse(JSON.stringify(x)); } }
+  // a write empties the memory when it starts and again when the answer comes
+  function afterWrite(o) {
+    if (!o || typeof o.then !== "function") return o;
+    var th = o.then;
+    o.then = function (a, b) { return th.call(o, function (v) { cacheClear(); return a ? a(v) : v; }, function (e) { cacheClear(); if (b) return b(e); throw e; }); };
+    return o;
+  }
+  if (!sb.__mhWrapped) {
+    sb.__mhWrapped = true;
+    var from0 = sb.from.bind(sb);
+    sb.from = function (t) {
+      var q = from0(t);
+      ["insert", "update", "upsert", "delete"].forEach(function (m) {
+        var f = q[m]; if (typeof f !== "function") return;
+        q[m] = function () { cacheClear(); return afterWrite(f.apply(q, arguments)); };
+      });
+      return q;
+    };
+    var rpc0 = sb.rpc.bind(sb);
+    sb.rpc = function (n) { var r = rpc0.apply(null, arguments); return READ_RPC.test(n) ? r : (cacheClear(), afterWrite(r)); };
+    if (sb.functions && sb.functions.invoke) { var inv0 = sb.functions.invoke.bind(sb.functions); sb.functions.invoke = function () { cacheClear(); return afterWrite(inv0.apply(null, arguments)); }; }
+  }
+  async function rpcFresh(name, args) { var r = await sb.rpc(name, args || {}); if (r.error) throw r.error; return r.data; }
+  // read-only answers (lists, rights, settings) are kept like table reads; the rest always go to the server
+  var RPC_KEEP = /^(pm_people|pm_is_admin|pm_values|cnc_projects|cnc_rights|hr_loan_summary|mail_setup|cards_setup|crm_project_owners)$/;
+  function rpc(name, args) {
+    if (!RPC_KEEP.test(name)) return rpcFresh(name, args);
+    var key = "rpc:" + name + "|" + JSON.stringify(args || {}), c = CACHE[key];
+    if (!c || Date.now() - c.t > CACHE_MS) {
+      c = CACHE[key] = { t: Date.now(), p: rpcFresh(name, args) };
+      var mine = CACHE; c.p.catch(function () { if (mine[key] === c) delete mine[key]; });
+    }
+    return c.p.then(copy);
+  }
   function applyFilters(q, o) {
     o = o || {};
     Object.keys(o.eq || {}).forEach(function (k) { q = q.eq(k, o.eq[k]); });
@@ -89,7 +145,16 @@
     Object.keys(o.inn || {}).forEach(function (k) { q = q.in(k, o.inn[k]); });
     return q;
   }
-  async function all(table, o) {
+  function all(table, o) {
+    var key = table + "|" + JSON.stringify(o || {}), c = CACHE[key];
+    if (!c || Date.now() - c.t > CACHE_MS) {
+      c = CACHE[key] = { t: Date.now(), p: allFresh(table, o) };
+      var mine = CACHE;
+      c.p.catch(function () { if (mine[key] === c) delete mine[key]; });
+    }
+    return c.p.then(copy);
+  }
+  async function allFresh(table, o) {
     o = o || {};
     var out = [], from = 0, step = 1000;
     for (;;) {
@@ -787,6 +852,7 @@
       });
     },
     show: function (key, force) {
+      if (force) cacheClear();
       var t = App.tabs.filter(function (x) { return x.key === key; })[0] || App.tabs[0];
       App.cur = t.key;
       document.querySelectorAll("#mh-tabs .tab").forEach(function (b) { b.classList.toggle("on", b.dataset.tab === t.key); });
@@ -935,7 +1001,7 @@
       });
     };
     ctx.form = form; ctx.view = view; ctx.apply = apply;
-    if (cfg.search) $(fid + "-q").oninput = apply;
+    if (cfg.search) $(fid + "-q").oninput = debounce(apply, 150);
     flt.forEach(function (f, i) { $(fid + "-f" + i).onchange = apply; });
     if (cfg.canAdd) $(fid + "-add").onclick = function () { form(null); };
     if (cfg.toolbar) cfg.toolbar($(fid + "-tb"), ctx);
@@ -960,7 +1026,7 @@
   }
 
   global.MH = {
-    sb: sb, App: App, $: $, esc: esc, msg: msg, num: num, r2: r2, fmtNum: fmtNum, money: money, pad: pad, ymd: ymd, today: today,
+    sb: sb, cacheClear: cacheClear, debounce: debounce, App: App, $: $, esc: esc, msg: msg, num: num, r2: r2, fmtNum: fmtNum, money: money, pad: pad, ymd: ymd, today: today,
     parseYmd: parseYmd, fmtDate: fmtDate, fmtDateTime: fmtDateTime, monthStart: monthStart, monthLabel: monthLabel, uniq: uniq,
     groupSum: groupSum, toast: toast, rpc: rpc, all: all, one: one, insert: insert, update: update, remove: remove, upsert: upsert,
     openModal: openModal, closeModal: closeModal, modalForm: modalForm, formHtml: formHtml, vis: vis, readForm: readForm, fieldHtml: fieldHtml,

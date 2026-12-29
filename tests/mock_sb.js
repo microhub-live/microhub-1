@@ -93,7 +93,7 @@
   Q.prototype.upsert=function(rows,o){ this.op='upsert'; this.payload=rows; this.conf=(o&&o.onConflict||'id').split(','); return this; };
   Q.prototype.single=function(){ this.one=true; return this; };
   Q.prototype.maybeSingle=function(){ this.one=true; return this; };
-  Q.prototype.then=function(res,rej){ var r; try { r=this.run(); save(); } catch(e){ r=err(typeof e==='string'?e:e.message); } return Promise.resolve(r).then(res,rej); };
+  Q.prototype.then=function(res,rej){ var r; try { r=this.run(); save(); } catch(e){ r=err(typeof e==='string'?e:e.message); } window.__nreq=(window.__nreq||0)+1; (window.__reqs=window.__reqs||[]).push(this.t); var L=window.__lat||0; return (L?new Promise(function(ok){ setTimeout(function(){ ok(r); },L); }):Promise.resolve(r)).then(res,rej); };
   function clone(x){ return JSON.parse(JSON.stringify(x)); }
   function dupCheck(t,r){ var u=UNIQ[t]; if(!u) return; var hit=T(t).find(x=>x.id!==r.id && u.every(k=>String(x[k]).toLowerCase()===String(r[k]).toLowerCase())); if(hit) throw 'duplicate key value violates unique constraint'; }
   Q.prototype.run=function(){
@@ -333,7 +333,7 @@
     if(n==='rework_pending_count') return {data:T('rework_requests').filter(x=>x.status==='Pending').length,error:null};
     return err('unknown rpc '+n);
   }
-  window.supabase={createClient:function(){ return { from:function(t){ return new Q(t); }, rpc:function(n,a,o){ (window.__rpcOpts=window.__rpcOpts||[]).push([n,o||null]); return Promise.resolve(rpc(n,a||{})); },
+  window.supabase={createClient:function(){ return { from:function(t){ return new Q(t); }, rpc:function(n,a,o){ (window.__rpcOpts=window.__rpcOpts||[]).push([n,o||null]); window.__nreq=(window.__nreq||0)+1; (window.__reqs=window.__reqs||[]).push('rpc:'+n); var r=rpc(n,a||{}), L=window.__lat||0; return L?new Promise(function(ok){ setTimeout(function(){ ok(r); },L); }):Promise.resolve(r); },
     functions:{ invoke:function(name,o){ var b=o.body; (window.__fn=window.__fn||[]).push({name:name,action:b.action,n:(b.log_ids||[]).length,back:!!b.back});
       return new Promise(function(res){ setTimeout(function(){
         if(window.__fnfail) return res({data:null,error:{message:'Edge Function returned a non-2xx status code',context:{json:function(){ return Promise.resolve({error:window.__fnfail}); }}}});

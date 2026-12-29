@@ -85,11 +85,11 @@ with sync_playwright() as p:
     check("leads table: Lead, Date, Company, Project name, Engineer, then actions", hdr[:5]==["Lead","Date","Company","Project name","Engineer"] and "Phone" not in hdr and "Country" not in hdr and "Email" not in hdr and len(hdr)<=6, hdr)
     check("engineer name shown in the row", "Admin User" in pg.inner_text("#sec-leads tbody tr:has-text('Acme')"))
     check("prefix shown with the company", pg.locator("#sec-leads tbody tr:has-text('Acme') .pfx").inner_text()=="ACE")
-    pg.fill("#sec-leads input[type=search]","GAM"); pg.wait_for_timeout(150); check("search by prefix", pg.locator("#sec-leads tbody tr").count()==1); pg.fill("#sec-leads input[type=search]","")
+    pg.fill("#sec-leads input[type=search]","GAM"); pg.wait_for_timeout(350); check("search by prefix", pg.locator("#sec-leads tbody tr").count()==1); pg.fill("#sec-leads input[type=search]",""); pg.wait_for_timeout(350)
     check("admin sees total value in summary", "Total approx. value" in pg.inner_text("#sec-leads"))
     acts=pg.eval_on_selector_all("#sec-leads tbody tr:has-text('Acme') button","e=>e.map(x=>x.dataset.act)")
     check("buttons: View, Update, Quotation, Edit, Delete", acts==["view","upd","quote","edit","del"], acts)
-    pg.fill("#sec-leads input[type=search]","inverter"); pg.wait_for_timeout(150); check("search by project name", pg.locator("#sec-leads tbody tr").count()==1); pg.fill("#sec-leads input[type=search]","")
+    pg.fill("#sec-leads input[type=search]","inverter"); pg.wait_for_timeout(350); check("search by project name", pg.locator("#sec-leads tbody tr").count()==1); pg.fill("#sec-leads input[type=search]",""); pg.wait_for_timeout(350)
     xp=dl(pg, pg.locator("#sec-leads button:has-text('Excel')").first, "leads_full.xlsx"); xh=xlsx_rows(xp)
     hrow=[r for r in xh if r and "Lead" in r][0]
     check("Excel export still has all details", all(x in hrow for x in ["Project name","Contact","Phone","Email","Country","Sales person","Engineer","Stage","Quotation"]), hrow)
@@ -106,7 +106,7 @@ with sync_playwright() as p:
     sels.nth(6).select_option(""); sels.nth(7).select_option("Hot"); pg.wait_for_timeout(150); check("filter by type", rows()==1)
     sels.nth(7).select_option(""); sels.nth(3).select_option("Rohan"); pg.wait_for_timeout(150); check("filter by sales person", rows()==3)
     sels.nth(3).select_option(""); sels.nth(4).select_option("Germany"); pg.wait_for_timeout(150); check("filter by country", rows()==1)
-    sels.nth(4).select_option(""); pg.fill("#sec-leads input[type=search]","9876"); pg.wait_for_timeout(150); check("search by phone", rows()==1); pg.fill("#sec-leads input[type=search]","")
+    sels.nth(4).select_option(""); pg.fill("#sec-leads input[type=search]","9876"); pg.wait_for_timeout(350); check("search by phone", rows()==1); pg.fill("#sec-leads input[type=search]",""); pg.wait_for_timeout(350)
     # update
     pg.click("#sec-leads tbody tr:has-text('Acme') button[data-act=upd]"); pg.fill("#u-note","Visited, quotation sent"); pg.select_option("#u-stage","Quotation Sent"); pg.fill("#u-next_followup","2026-12-01"); modal_ok(pg)
     acme=[x for x in db(pg,"crm_leads") if x["company"]=="Acme Electronics"][0]

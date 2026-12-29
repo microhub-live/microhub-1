@@ -487,7 +487,7 @@
   }
   // list of quotations for one lead, with New / Open / PDF / PO received / Lost
   function quoteList(l) {
-    loadPeople().then(function () { return loadQuotes(l.id); }).then(function (qs) {
+    Promise.all([loadPeople(), loadQuotes(l.id)]).then(function (r) { var qs = r[1];
       if (!qs.length && canLeads()) { chooseMode(l); return; }
       M.openModal("<h2>Quotations · " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " · " + esc(l.contact_name || "") + " · engineer " + esc(l.handled_by || "-") + '</div><div id="ql-t"></div>' +
         '<div class="foot">' + (canLeads() ? '<button class="btn pri" id="ql-new">+ New quotation</button>' : "") + '<button class="btn" id="ql-close">Close</button></div>', { wide: true, noFocus: true });

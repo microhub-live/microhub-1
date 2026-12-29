@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<link rel="preconnect" href="https://pmgtullddcendspvyogg.supabase.co" crossorigin><link rel="preconnect" href="https://cdn.jsdelivr.net">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Pogo Pin Stock Dashboard</title>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
@@ -554,9 +555,9 @@ async function fetchAll(table, order, asc) {
   return out;
 }
 async function getMe() {
-  var r = await sb.rpc("get_me");
+  var both = await Promise.all([sb.rpc("get_me"), sb.rpc("my_access", { p_module: "pogopin" })]);
+  var r = both[0], acc = both[1];
   if (r.error) throw r.error;
-  var acc = await sb.rpc("my_access", { p_module: "pogopin" });
   r.data.tabs = acc.data ? acc.data.tabs : null;
   // 💰 values / cost ticked for this user in Administration (admins always)
   SV = !!(acc.data && (acc.data.values === true || acc.data.is_admin === true));
@@ -568,9 +569,10 @@ async function loadLists() {
   S.lists = r[0]; S.projects = r[1] || [];
 }
 async function getData() {
-  var me = await getMe();
-  var res = await Promise.all([fetchAll("pins", "grp", true), fetchAll("log", "ts", false),
-    fetchAll("pin_lists", "sort", true).catch(function () { return []; }), rpc("pin_projects").catch(function () { return []; })]);
+  // who I am and the stock come at the same time (no waiting one after the other)
+  var all2 = await Promise.all([getMe(), Promise.all([fetchAll("pins", "grp", true), fetchAll("log", "ts", false),
+    fetchAll("pin_lists", "sort", true).catch(function () { return []; }), rpc("pin_projects").catch(function () { return []; })])]);
+  var me = all2[0], res = all2[1];
   return {
     me: me,
     pins: res[0].map(function (p) {
