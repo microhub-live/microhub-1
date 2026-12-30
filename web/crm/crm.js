@@ -313,9 +313,30 @@
   // value of the last quotation sent; a dot with the count when there are more – hover lists all
   function quoteValHtml(l) {
     var s = qstat[l.id]; if (!s || !s.list.length) return '<span class="hint">–</span>';
-    var last = s.list[s.list.length - 1], tip = s.list.map(function (q) { return (q.quote_no || "-") + " · " + M.fmtDate(qDate(q)) + " · " + qMoney(q) + (q.status === "Won" ? " · PO ✔" : q.status === "Lost" ? " · lost" : ""); }).join("\n");
-    return '<span class="qv" title="' + esc(tip) + '"><b>' + esc(qMoney(last)) + "</b>" + (s.list.length > 1 ? '<span class="qn">' + s.list.length + "</span>" : "") + "</span>";
+    var last = s.list[s.list.length - 1];
+    return '<span class="qv"><b>' + esc(qMoney(last)) + "</b>" + (s.list.length > 1 ? '<span class="qn" data-ql="' + esc(l.id) + '" tabindex="0">' + s.list.length + " quotes</span>" : "") + "</span>";
   }
+  // small card with every quotation of the lead: no., date, value (hover the "N quotes" mark, or tap it on a phone)
+  function quoteListTip(id) {
+    var s = qstat[id]; if (!s) return "";
+    return "<b>" + s.list.length + ' quotations sent</b><table class="qt"><tr><th>Quotation</th><th>Date</th><th class="num">Value</th></tr>' + s.list.slice().reverse().map(function (q, i) {
+      return "<tr" + (i === 0 ? ' class="last"' : "") + "><td>" + esc(q.quote_no || "-") + (q.status === "Won" ? ' <span class="pill ok">PO</span>' : q.status === "Lost" ? ' <span class="pill bad">lost</span>' : "") + "</td><td>" + esc(M.fmtDate(qDate(q))) + '</td><td class="num">' + esc(qMoney(q)) + "</td></tr>";
+    }).join("") + '</table><div class="hint">Top line = last quotation (the value shown in the list)</div>';
+  }
+  (function () {
+    var tip = null, show = function (el) {
+      if (!tip) { tip = document.createElement("div"); tip.className = "qtip hide"; document.body.appendChild(tip); }
+      tip.innerHTML = quoteListTip(el.dataset.ql); tip.classList.remove("hide");
+      var r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+      tip.style.left = Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w)) + "px";
+      tip.style.top = (r.bottom + h + 8 > window.innerHeight ? r.top - h - 6 : r.bottom + 6) + window.scrollY + "px";
+    }, hide = function () { if (tip) tip.classList.add("hide"); };
+    document.addEventListener("mouseover", function (e) { var el = e.target.closest && e.target.closest("[data-ql]"); if (el) show(el); });
+    document.addEventListener("mouseout", function (e) { if (e.target.closest && e.target.closest("[data-ql]")) hide(); });
+    document.addEventListener("click", function (e) { var el = e.target.closest && e.target.closest("[data-ql]"); if (el) { e.stopPropagation(); show(el); } else hide(); }, true);
+    document.addEventListener("focusin", function (e) { var el = e.target.closest && e.target.closest("[data-ql]"); if (el) show(el); });
+    document.addEventListener("focusout", function (e) { if (e.target.closest && e.target.closest("[data-ql]")) hide(); });
+  })();
   function quoteSent(l) { var s = qstat[l.id]; return !!(s && s.sent); }
   /* quotation currency: INR (₹) or USD ($) */
   function curSym(c) { return c === "USD" ? "$" : "₹"; }
@@ -1668,7 +1689,7 @@
           { key: "project_name", label: "Project name", fmt: function (l) { return l.project_name ? esc(l.project_name) : '<span class="hint">–</span>'; }, text: function (l) { return l.project_name || ""; } },
           { key: "handled_by", label: "Engineer", fmt: function (l) { return l.handled_by ? "👷 " + esc(l.handled_by) : '<span class="hint">–</span>'; }, text: function (l) { return l.handled_by || ""; } },
           { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } },
-          { key: "qval", label: "Quote value", num: true, money: true, fmt: quoteValHtml, text: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : ""; }, sort: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : -1; } }],
+          { key: "qval", label: "Quote value", num: true, fmt: quoteValHtml, text: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : ""; }, sort: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : -1; } }],
         exportCols: [
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
@@ -1681,7 +1702,7 @@
           { key: "qstat", label: "Quotation", fmt: qPill, text: function (l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Sent" : "Not sent"; }, sort: function (l) { return poGot(l) ? 2 : quoteSent(l) ? 1 : 0; } },
           { key: "age", label: "Age", text: function (l) { return ageInfo(l).text; } },
           { key: "qcount", label: "Quotations sent", num: true, text: function (l) { var s = qstat[l.id]; return s ? s.list.length : 0; } },
-          { key: "qval", label: "Last quote value", num: true, money: true, text: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : ""; } },
+          { key: "qval", label: "Last quote value", num: true, text: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : ""; } },
           { key: "next_followup", label: "Follow-up", fmt: function (l) { return esc(M.fmtDate(l.next_followup)); }, text: function (l) { return l.next_followup || ""; } }],
         pdfCols: [{ key: "lead_no", label: "Lead" }, { key: "lead_date", label: "Date", text: function (l) { return M.fmtDate(l.lead_date); } },
           { key: "customer_prefix", label: "Prefix" }, { key: "company", label: "Company" }, { key: "project_name", label: "Project name" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" },
@@ -1692,7 +1713,7 @@
           var c = function (t) { return rows.filter(function (l) { return l.temperature === t; }).length; };
           var qt = rows.reduce(function (s, l) { var q = lastQuote(l); return s + (q && (!q.currency || q.currency === "INR") ? M.num(q.total) : 0); }, 0);
           var wait = rows.filter(function (l) { return isOpen(l) && !quoteSent(l) && daysSince(l.lead_date) > AGE_WARN; }).length;
-          return '<p class="summary"><b>' + rows.length + "</b> lead(s)" + (seeMoney() ? " &middot; Total approx. value <b>" + M.money(tot) + "</b> &middot; Quoted (last quotation of each lead) <b>" + M.money(qt) + "</b>" : "") +
+          return '<p class="summary"><b>' + rows.length + "</b> lead(s)" + (seeMoney() ? " &middot; Total approx. value <b>" + M.money(tot) + "</b>" : "") + " &middot; Quoted (last quotation of each lead) <b>" + M.money(qt) + "</b>" +
             (wait ? ' &middot; <span class="agebad">⏳ <b>' + wait + "</b> without quotation for more than " + AGE_WARN + " days</span>" : "") + " &middot; Hot <b>" + c("Hot") + "</b> &middot; Medium <b>" + c("Medium") + "</b> &middot; Cold <b>" + c("Cold") + "</b></p>";
         },
         viewTitle: function (l) { return l.company; }, view: leadView,
@@ -1829,6 +1850,9 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R10.6", date: "2026-12-30", items: [
+      "Leads: Quote value is shown to everybody who works on leads and quotations (not only the admin)",
+      "Leads: when a lead has more than one quotation, hover (or tap) the small number for a list – quotation no., date and value of each"] },
     { v: "R10.5", date: "2026-12-30", items: [
       "Leads: hot leads get a red blinking dot – they need action",
       "Leads: “Age” column – days since the inquiry came, and whether the quotation went (and in how many days) or is still pending; red when a quotation waits too long",
