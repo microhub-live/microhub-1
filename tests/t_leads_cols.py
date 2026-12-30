@@ -1,0 +1,34 @@
+from h import *
+import datetime
+d=lambda n: (datetime.date.today()-datetime.timedelta(days=n)).isoformat()
+SEED="""(x) => { var t=window.__mock.t;
+ t.crm_leads=[{id:'l1',lead_no:'L-001',lead_date:x.d20,company:'Tata Electronics',temperature:'Hot',stage:'Inquiry stage',approx_value:500000},
+  {id:'l2',lead_no:'L-002',lead_date:x.d10,company:'Bosch',temperature:'Hot',stage:'Quotation Sent',approx_value:300000},
+  {id:'l3',lead_no:'L-003',lead_date:x.d3,company:'Siemens',temperature:'Cold',stage:'New',approx_value:100000},
+  {id:'l4',lead_no:'L-004',lead_date:x.d40,company:'Old Co',temperature:'Hot',stage:'Won',approx_value:100000}];
+ t.crm_quotations=[{id:'q1',lead_id:'l2',quote_no:'CSQ/101/26-27',status:'Sent',total:250000,currency:'INR',sent_at:x.d8+'T10:00:00Z'},
+  {id:'q2',lead_id:'l2',quote_no:'CSQ/115/26-27',status:'Sent',total:236000,currency:'INR',sent_at:x.d5+'T10:00:00Z'},
+  {id:'q3',lead_id:'l2',quote_no:'CSQ/120/26-27',status:'Draft',total:999999,currency:'INR'},
+  {id:'q4',lead_id:'l4',quote_no:'CSQ/090/26-27',status:'Won',total:95000,currency:'INR',sent_at:x.d38+'T10:00:00Z'}];
+ window.__save(); }"""
+X={"d20":d(20),"d10":d(10),"d3":d(3),"d40":d(40),"d8":d(8),"d5":d(5),"d38":d(38)}
+with sync_playwright() as p:
+    b=p.chromium.launch(executable_path="/usr/bin/google-chrome",args=["--no-sandbox"])
+    pg,errs=page(b,w=1500); pg.goto(BASE+"/crm/#leads"); pg.wait_for_selector("#mh-app:not(.hide)"); pg.evaluate(SEED,X); pg.click("#mh-refresh"); pg.wait_for_timeout(800)
+    row=lambda n: pg.inner_text("#sec-leads tbody tr:has-text('%s')"%n)
+    check("hot open leads have the red dot (2), won hot lead not", pg.locator("#sec-leads .hotdot").count()==2)
+    check("L-001: 20 days, no quotation yet, red", "20 days" in row("L-001") and "no quotation yet" in row("L-001") and pg.locator("#sec-leads tr:has-text('L-001') .agebad").count()>=1, row("L-001"))
+    check("L-002: quoted in 2 days, last value 2,36,000 with dot 2", "quoted in 2 days" in row("L-002") and "2,36,000" in row("L-002") and pg.inner_text("#sec-leads tr:has-text('L-002') .qn")=="2", row("L-002"))
+    tip=pg.get_attribute("#sec-leads tr:has-text('L-002') .qv","title")
+    check("hover lists both sent quotations, not the draft", "CSQ/101" in tip and "CSQ/115" in tip and "CSQ/120" not in tip, tip)
+    check("L-004: PO received", "PO received" in row("L-004"))
+    s=pg.inner_text("#sec-leads .summary")
+    check("summary: quoted total + waiting count", "Quoted" in s and "without quotation for more than 7 days" in s, s)
+    pg.select_option("#sec-leads select[data-f=age]","No quotation after 7 days") if pg.locator("#sec-leads select[data-f=age]").count() else None
+    pg.screenshot(path="leads_cols.png", clip={"x":0,"y":0,"width":1500,"height":700})
+    check("no JS errors", not errs, errs)
+    pg2,e2=page(b, init="window.__role='editor'; window.__values=false;"); pg2.goto(BASE+"/crm/#leads"); pg2.wait_for_selector("#mh-app:not(.hide)"); pg2.evaluate(SEED,X); pg2.click("#mh-refresh"); pg2.wait_for_timeout(800)
+    check("user without value right: no Quote value column", "Quote value" not in pg2.inner_text("#sec-leads thead") and pg2.locator("#sec-leads .qv").count()==0, pg2.inner_text("#sec-leads thead"))
+    check("…but sees hot dot and age", pg2.locator("#sec-leads .hotdot").count()==2 and "20 days" in pg2.inner_text("#sec-leads tbody"))
+    b.close()
+print("FAILED:", FAILS or "none")

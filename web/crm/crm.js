@@ -280,14 +280,41 @@
   /* orange = quotation pending, yellow = quotation sent, green = PO received (quotation won) */
   var qstat = {}, qcount = { all: 0, sent: 0, po: 0 };
   function loadQStat() {
-    return M.all("crm_quotations", { select: "lead_id,status" }).then(function (qs) {
+    return M.all("crm_quotations", { select: "lead_id,status,quote_no,total,currency,sent_at,quote_date,created_at" }).then(function (qs) {
       qstat = {}; qcount = { all: qs.length, sent: 0, po: 0 };
       qs.forEach(function (q) {
-        var s = qstat[q.lead_id] || (qstat[q.lead_id] = { n: 0, sent: 0, po: 0 });
-        s.n++; if (q.status !== "Draft") { s.sent++; qcount.sent++; }
+        var s = qstat[q.lead_id] || (qstat[q.lead_id] = { n: 0, sent: 0, po: 0, list: [] });
+        s.n++; if (q.status !== "Draft") { s.sent++; qcount.sent++; s.list.push(q); }
         if (q.status === "Won") { s.po++; qcount.po++; }
       });
+      // sent quotations of a lead, oldest first: the last one is the value shown, the first one tells when the lead was first quoted
+      Object.keys(qstat).forEach(function (k) { qstat[k].list.sort(function (a, b) { return String(qDate(a)).localeCompare(String(qDate(b))); }); });
     }).catch(function () { qstat = {}; qcount = { all: 0, sent: 0, po: 0 }; });
+  }
+  function qDate(q) { return q.sent_at ? String(q.sent_at).slice(0, 10) : q.quote_date || String(q.created_at || "").slice(0, 10); }
+  function qMoney(q) { return (q.currency && q.currency !== "INR" ? q.currency + " " + M.num(q.total).toLocaleString("en-IN") : M.money(q.total)); }
+  function lastQuote(l) { var s = qstat[l.id]; return s && s.list.length ? s.list[s.list.length - 1] : null; }
+  function daysSince(d) { if (!d) return null; return Math.max(0, Math.round((Date.parse(M.today()) - Date.parse(String(d).slice(0, 10))) / 86400000)); }
+  function isOpen(l) { return l.stage !== "Won" && l.stage !== "Lost"; }
+  // red blinking dot: hot lead that is still open
+  function hotDot(l) { return l.temperature === "Hot" && isOpen(l) ? '<span class="hotdot" title="Hot lead – needs action"></span>' : ""; }
+  // age: days since the inquiry; quoted in how many days, or still waiting (red after 7 days)
+  var AGE_WARN = 7;
+  function ageInfo(l) {
+    var d = daysSince(l.lead_date), s = qstat[l.id], first = s && s.list.length ? s.list[0] : null;
+    if (d == null) return { d: null, html: '<span class="hint">–</span>', text: "" };
+    var dTxt = d === 0 ? "today" : d + (d === 1 ? " day" : " days");
+    if (poGot(l)) return { d: d, html: "<b>" + dTxt + '</b><div class="hint">✔ PO received</div>', text: dTxt + " · PO received" };
+    if (first) { var q = Math.max(0, Math.round((Date.parse(qDate(first)) - Date.parse(l.lead_date)) / 86400000)); return { d: d, html: "<b>" + dTxt + '</b><div class="hint">✔ quoted in ' + q + (q === 1 ? " day" : " days") + "</div>", text: dTxt + " · quoted in " + q + " d" }; }
+    if (!isOpen(l)) return { d: d, html: "<b>" + dTxt + '</b><div class="hint">' + esc(l.stage) + "</div>", text: dTxt + " · " + l.stage };
+    var late = d > AGE_WARN;
+    return { d: d, html: '<b class="' + (late ? "agebad" : "agewarn") + '">' + dTxt + '</b><div class="' + (late ? "agebad" : "hint") + '">⏳ no quotation yet</div>', text: dTxt + " · no quotation yet" };
+  }
+  // value of the last quotation sent; a dot with the count when there are more – hover lists all
+  function quoteValHtml(l) {
+    var s = qstat[l.id]; if (!s || !s.list.length) return '<span class="hint">–</span>';
+    var last = s.list[s.list.length - 1], tip = s.list.map(function (q) { return (q.quote_no || "-") + " · " + M.fmtDate(qDate(q)) + " · " + qMoney(q) + (q.status === "Won" ? " · PO ✔" : q.status === "Lost" ? " · lost" : ""); }).join("\n");
+    return '<span class="qv" title="' + esc(tip) + '"><b>' + esc(qMoney(last)) + "</b>" + (s.list.length > 1 ? '<span class="qn">' + s.list.length + "</span>" : "") + "</span>";
   }
   function quoteSent(l) { var s = qstat[l.id]; return !!(s && s.sent); }
   /* quotation currency: INR (₹) or USD ($) */
@@ -1627,14 +1654,21 @@
           { key: "source", label: "Source", options: function (rows) { return M.uniq(names("source").concat(rows.map(function (l) { return l.source; }))); } },
           { key: "stage", label: "Stage", options: function (rows) { return M.uniq(names("stage").concat(rows.map(function (l) { return l.stage; }))); } },
           { key: "interest", label: "Product/System", options: function (rows) { return M.uniq(names("interest").concat(rows.map(function (l) { return l.interest; }))); } },
-          { key: "qstat", label: "Quotation", options: ["Quotation pending", "Quotation sent", "PO received"], match: function (l, v) { return qLabel(l) === v; } }],
+          { key: "qstat", label: "Quotation", options: ["Quotation pending", "Quotation sent", "PO received"], match: function (l, v) { return qLabel(l) === v; } },
+          { key: "age", label: "Age", options: ["0–7 days", "8–15 days", "16–30 days", "30+ days", "No quotation after 7 days"], match: function (l, v) {
+            var d = daysSince(l.lead_date); if (d == null) return false;
+            if (v === "No quotation after 7 days") return isOpen(l) && !quoteSent(l) && d > AGE_WARN;
+            return v === "0–7 days" ? d <= 7 : v === "8–15 days" ? d >= 8 && d <= 15 : v === "16–30 days" ? d >= 16 && d <= 30 : d > 30; } }],
         // front: only what is needed to pick the lead; everything else is in View (and in the Excel export)
         columns: [
-          { key: "lead_no", label: "Lead" },
+          { key: "lead_no", label: "Lead", fmt: function (l) { return hotDot(l) + esc(l.lead_no || ""); }, text: function (l) { return l.lead_no; } },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
+          { key: "age", label: "Age", fmt: function (l) { return ageInfo(l).html; }, text: function (l) { return ageInfo(l).text; }, sort: function (l) { return daysSince(l.lead_date) || 0; } },
           { key: "company", label: "Company", fmt: function (l) { return pfxBadge(l.customer_prefix) + "<b>" + esc(l.company || "") + "</b>"; }, text: function (l) { return (l.customer_prefix ? l.customer_prefix + " – " : "") + (l.company || ""); }, sort: function (l) { return (l.company || "").toLowerCase(); } },
           { key: "project_name", label: "Project name", fmt: function (l) { return l.project_name ? esc(l.project_name) : '<span class="hint">–</span>'; }, text: function (l) { return l.project_name || ""; } },
-          { key: "handled_by", label: "Engineer", fmt: function (l) { return l.handled_by ? "👷 " + esc(l.handled_by) : '<span class="hint">–</span>'; }, text: function (l) { return l.handled_by || ""; } }],
+          { key: "handled_by", label: "Engineer", fmt: function (l) { return l.handled_by ? "👷 " + esc(l.handled_by) : '<span class="hint">–</span>'; }, text: function (l) { return l.handled_by || ""; } },
+          { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } },
+          { key: "qval", label: "Quote value", num: true, money: true, fmt: quoteValHtml, text: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : ""; }, sort: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : -1; } }],
         exportCols: [
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
@@ -1645,6 +1679,9 @@
           { key: "temperature", label: "Type", fmt: function (l) { return M.pill(l.temperature, TEMP_KIND[l.temperature]); } },
           { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } },
           { key: "qstat", label: "Quotation", fmt: qPill, text: function (l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Sent" : "Not sent"; }, sort: function (l) { return poGot(l) ? 2 : quoteSent(l) ? 1 : 0; } },
+          { key: "age", label: "Age", text: function (l) { return ageInfo(l).text; } },
+          { key: "qcount", label: "Quotations sent", num: true, text: function (l) { var s = qstat[l.id]; return s ? s.list.length : 0; } },
+          { key: "qval", label: "Last quote value", num: true, money: true, text: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : ""; } },
           { key: "next_followup", label: "Follow-up", fmt: function (l) { return esc(M.fmtDate(l.next_followup)); }, text: function (l) { return l.next_followup || ""; } }],
         pdfCols: [{ key: "lead_no", label: "Lead" }, { key: "lead_date", label: "Date", text: function (l) { return M.fmtDate(l.lead_date); } },
           { key: "customer_prefix", label: "Prefix" }, { key: "company", label: "Company" }, { key: "project_name", label: "Project name" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" },
@@ -1653,7 +1690,10 @@
         summary: function (rows) {
           var tot = rows.reduce(function (s, l) { return s + M.num(l.approx_value); }, 0);
           var c = function (t) { return rows.filter(function (l) { return l.temperature === t; }).length; };
-          return '<p class="summary"><b>' + rows.length + "</b> lead(s)" + (seeMoney() ? " &middot; Total approx. value <b>" + M.money(tot) + "</b>" : "") + " &middot; Hot <b>" + c("Hot") + "</b> &middot; Medium <b>" + c("Medium") + "</b> &middot; Cold <b>" + c("Cold") + "</b></p>";
+          var qt = rows.reduce(function (s, l) { var q = lastQuote(l); return s + (q && (!q.currency || q.currency === "INR") ? M.num(q.total) : 0); }, 0);
+          var wait = rows.filter(function (l) { return isOpen(l) && !quoteSent(l) && daysSince(l.lead_date) > AGE_WARN; }).length;
+          return '<p class="summary"><b>' + rows.length + "</b> lead(s)" + (seeMoney() ? " &middot; Total approx. value <b>" + M.money(tot) + "</b> &middot; Quoted (last quotation of each lead) <b>" + M.money(qt) + "</b>" : "") +
+            (wait ? ' &middot; <span class="agebad">⏳ <b>' + wait + "</b> without quotation for more than " + AGE_WARN + " days</span>" : "") + " &middot; Hot <b>" + c("Hot") + "</b> &middot; Medium <b>" + c("Medium") + "</b> &middot; Cold <b>" + c("Cold") + "</b></p>";
         },
         viewTitle: function (l) { return l.company; }, view: leadView,
         afterView: function (l) {
@@ -1789,6 +1829,11 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R10.5", date: "2026-12-30", items: [
+      "Leads: hot leads get a red blinking dot – they need action",
+      "Leads: “Age” column – days since the inquiry came, and whether the quotation went (and in how many days) or is still pending; red when a quotation waits too long",
+      "Leads (admin / value right): “Quote value” column – the last quotation sent; with more than one, a small dot shows how many – hover it for every quotation, its date and value",
+      "Leads: filter by age, and the summary line shows the total of the quotations sent"] },
     { v: "R10.4", date: "2026-12-28", items: [
       "Quotation: mechanical & electrical add-ons in their own green box, closed – open only when needed; the form goes straight on to the Microhub codes",
       "Quotation: a click outside no longer closes it; ← Back (top and bottom) or ✕ keeps what you filled in as a draft",
