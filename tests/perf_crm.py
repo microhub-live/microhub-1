@@ -20,7 +20,7 @@ with sync_playwright() as p:
     step(pg,"add UUT",lambda: pg.click("text=＋ Add UUT"))
     step(pg,"open add-ons",lambda: pg.click("#q-addons summary"))
     step(pg,"← Back (save draft)",lambda: pg.click("#q-back-top"), "#ql-t")
-    step(pg,"open draft again",lambda: pg.locator("#ql-t tbody tr button[data-act=open], #ql-t tbody tr button[data-act=edit], #ql-t tbody tr button[data-act=view]").first.click(), "#q-uuts")
+    step(pg,"open draft again",lambda: pg.locator("#ql-t tbody tr button[data-act=open]").first.click(), "#q-uuts")
     step(pg,"close with ← Back",lambda: pg.click("#q-back"), "#ql-t")
     step(pg,"close list",lambda: pg.click("#ql-close"))
     step(pg,"open lead (view)",lambda: pg.locator("#sec-leads tbody tr td").first.click())

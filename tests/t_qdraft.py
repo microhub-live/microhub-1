@@ -27,13 +27,13 @@ with sync_playwright() as p:
     check("← Back keeps it as a draft", len(Q)==n0+1 and Q[-1]["status"]=="Draft" and Q[-1]["uuts"][0]["name"]=="Main PCB", Q[-1] if Q else None)
     check("back on the quotation list", pg.locator("#ql-t").count()==1)
     # open draft, change, ✕ saves
-    pg.locator("#ql-t tbody tr button[data-act=open], #ql-t tbody tr button[data-act=edit], #ql-t tbody tr button[data-act=view]").first.click(); pg.wait_for_selector("#q-uuts")
+    pg.locator("#ql-t tbody tr button[data-act=open]").first.click(); pg.wait_for_selector("#q-uuts")
     check("draft opens with what was filled", pg.input_value(U(0,"name"))=="Main PCB")
     pg.fill(U(0,"thickness"),"1.6"); pg.click("#mh-modalbox > .mh-x"); pg.wait_for_timeout(700)
     Q=db(pg,"crm_quotations")
     check("✕ also keeps the change", len(Q)==n0+1 and Q[-1]["uuts"][0]["thickness"]=="1.6", Q[-1]["uuts"])
     # no change: nothing saved
-    pg.locator("#ql-t tbody tr button[data-act=open], #ql-t tbody tr button[data-act=edit], #ql-t tbody tr button[data-act=view]").first.click(); pg.wait_for_selector("#q-uuts")
+    pg.locator("#ql-t tbody tr button[data-act=open]").first.click(); pg.wait_for_selector("#q-uuts")
     u0=Q[-1].get("updated_at"); pg.click("#q-back"); pg.wait_for_timeout(500)
     check("no change → nothing saved again", db(pg,"crm_quotations")[-1].get("updated_at")==u0)
     # other windows: outside click does not close a form window either

@@ -133,6 +133,13 @@
   .qtip table.qt th, .qtip table.qt td { padding:4px 8px; border-bottom:1px solid var(--line,#e5e7eb); text-align:left; white-space:nowrap; } .qtip table.qt .num { text-align:right; }
   .qtip table.qt tr.last td { font-weight:700; background:#eff6ff; }
   @media (prefers-color-scheme: dark) { .qtip { background:#1f2937; border-color:#374151; } .qtip table.qt tr.last td { background:#1e3a5f; } }
+  .hotrow > td { background:#fef2f2 !important; } .hotrow:hover > td { background:#fee2e2 !important; } .hotrow > td:first-child { box-shadow:inset 4px 0 0 #dc2626; }
+  @media (prefers-color-scheme: dark) { .hotrow > td { background:#3b1414 !important; } .hotrow:hover > td { background:#4c1919 !important; } }
+  .clip.co { max-width:210px; }
+  #sec-leads table.t td:last-child { white-space:normal; min-width:190px; max-width:260px; } #sec-leads table.t td:last-child .btn { margin:2px 0; }
+  .clip { display:inline-block; max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; cursor:default; }
+  .qvhead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
+  .qvframe { width:100%; height:75vh; border:1px solid var(--line,#e5e7eb); border-radius:8px; background:#525659; }
 </style>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 <script src="/shared/app.js"></script>

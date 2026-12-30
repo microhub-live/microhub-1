@@ -311,7 +311,8 @@
     var limit = cfg.limit || 1000;
     rows.slice(0, limit).forEach(function (r) {
       var idx = cfg.rows.indexOf(r);
-      h += "<tr>" + cols.map(function (c) {
+      var rc = cfg.rowClass ? cfg.rowClass(r) : "";   // e.g. a light colour for rows that need action
+      h += "<tr" + (rc ? ' class="' + esc(rc) + '"' : "") + ">" + cols.map(function (c) {
         var v = c.fmt ? c.fmt(r) : esc(r[c.key] == null ? "" : r[c.key]);
         return "<td" + ((c.num ? ' class="num' : ' class="') + (c.cls ? " " + c.cls : "") + '"') + ">" + v + "</td>";
       }).join("") + (cfg.actions ? '<td class="act" data-i="' + idx + '">' + cfg.actions(r) + "</td>" : "") + "</tr>";
@@ -961,7 +962,7 @@
         return !q || cfg.search(r).toLowerCase().indexOf(q) >= 0;
       });
       if (cfg.summary) $(fid + "-sum").innerHTML = cfg.summary(ctx.filtered, ctx.rows);
-      table($(fid + "-tbl"), {
+      table($(fid + "-tbl"), { rowClass: cfg.rowClass,
         columns: cfg.columns, rows: ctx.filtered, empty: cfg.empty || "No records.", foot: cfg.foot,
         actions: function (r) {
           return actBtn("view", "View") + (cfg.extraActions ? cfg.extraActions(r) : "") +

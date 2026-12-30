@@ -552,10 +552,10 @@
         rows: qs, empty: "No quotations.",
         actions: function (q) {
           var w = canLeads() && q.status !== "Won" && q.status !== "Lost";
-          return M.actBtn("open", w ? "Edit" : "View") + M.actBtn("pdf", "PDF") + (canLeads() ? M.actBtn("copy", "⧉ Copy as new") : "") + (w ? M.actBtn("po", "✔ PO received", "pri") + M.actBtn("lost", "Lost") : "");
+          return M.actBtn("view", "👁 View", "pri") + (w ? M.actBtn("open", "Edit") : "") + M.actBtn("pdf", "⬇ PDF") + (canLeads() ? M.actBtn("copy", "⧉ Copy as new") : "") + (w ? M.actBtn("po", "✔ PO received", "pri") + M.actBtn("lost", "Lost") : "");
         },
         on: {
-          open: function (q) { quoteForm(l, q); }, pdf: function (q) { quotePdf(l, q); },
+          open: function (q) { quoteForm(l, q); }, pdf: function (q) { quotePdf(l, q); }, view: function (q) { quotePdf(l, q, true); },
           po: function (q) { poModal(l, q); }, copy: function (q) { copyQuote(l, q); },
           lost: function (q) { if (!confirm("Mark " + q.quote_no + " as lost?")) return; M.update("crm_quotations", q.id, { status: "Lost" }).then(function () { quoteList(l); }).catch(function (e) { M.toast(M.msg(e), true); }); }
         }
@@ -1212,7 +1212,21 @@
     return fetch("/watermark.jpg").then(function (r) { if (!r.ok) throw 0; return r.arrayBuffer(); })
       .then(function (b) { wmJpg = { bytes: new Uint8Array(b), w: 700, h: 709 }; return wmJpg; }).catch(function () { return null; });
   }
-  function quotePdf(l, q) { Promise.all([loadLogo(), loadPeople(), loadWatermark()]).then(function (r) { quotePdfDoc(l, q, r[0], r[2]); }); }
+  function quotePdf(l, q, view) { Promise.all([loadLogo(), loadPeople(), loadWatermark()]).then(function (r) { quotePdfDoc(l, q, r[0], r[2], view); }); }
+  // the quotation as it will be printed, on the screen (no download); Edit / Download from here
+  function quoteView(l, q, blob, fname) {
+    var url = URL.createObjectURL(blob), w = canLeads() && q.status !== "Won" && q.status !== "Lost";
+    var small = window.matchMedia && window.matchMedia("(max-width: 700px)").matches;
+    M.openModal('<div class="qvhead"><h2 style="margin:0">' + esc(q.quote_no || "Quotation") + '</h2><span class="grow"></span>' +
+      (w ? '<button class="btn pri" id="qv-edit">✎ Edit</button> ' : "") + '<button class="btn" id="qv-dl">⬇ Download PDF</button> <button class="btn" id="qv-back">← Back to quotations</button></div>' +
+      (small ? '<p class="hint">On a phone the quotation opens in a new tab: <a href="' + url + '" target="_blank" rel="noopener">open it</a>.</p>'
+        : '<iframe class="qvframe" src="' + url + '#view=FitH" title="Quotation preview"></iframe>'), { wide: true, noFocus: true });
+    var done = function () { setTimeout(function () { URL.revokeObjectURL(url); }, 60000); };
+    if ($("qv-edit")) $("qv-edit").onclick = function () { done(); quoteForm(l, q); };
+    $("qv-dl").onclick = function () { M.saveBlob(blob, fname); };
+    $("qv-back").onclick = function () { done(); quoteList(l); };
+    if (small) window.open(url, "_blank");
+  }
   /* ---------- quotation PDF in the Microhub format (header box, M/s, Sr / Product / HSN / Qty / Rate / Amount) ---------- */
   var COMPANY = { address: "K1/518/3, Makarpura, GIDC, Vadodara - 390010, Gujarat, India", phone: "9904353830, 8866882299", email: "info@microhubtech.com", web: "www.microhubtech.com", gstin: "24AOMPC4147E1ZA" };
   function numWords(n, usd) {
@@ -1285,7 +1299,7 @@
     items.forEach(function (it) { it.amount = M.r2(it.qty * it.rate); });
     return items;
   }
-  function quotePdfDoc(l, q, lg, wm) {
+  function quotePdfDoc(l, q, lg, wm, view) {
     var doc = new M.PDFDoc({}), K = "#000000", usd = q.currency === "USD";
     // Microhub mark as a light watermark in the middle of every page (drawn first, under everything)
     var wmark = function () { if (wm) { var ww = 482.75, wh = ww * wm.h / wm.w; doc.image(wm.bytes, wm.w, wm.h, (doc.w - ww) / 2, (doc.h - wh) / 2, ww, wh); } };
@@ -1434,7 +1448,9 @@
     });
     frame(true);
     tcPage();
-    M.saveBlob(doc.blob(), M.safeName((q.quote_no || "quotation") + " " + name) + ".pdf");
+    var fname = M.safeName((q.quote_no || "quotation") + " " + name) + ".pdf";
+    if (view) return quoteView(l, q, doc.blob(), fname);
+    M.saveBlob(doc.blob(), fname);
   }
 
   function loadTimeline(l) {
@@ -1661,6 +1677,7 @@
       return M.crud(el, {
         title: "Leads", itemName: "lead", table: "crm_leads", exportName: "CRM-Leads", wideView: true,
         load: loadLeads, fields: function () { return leadFields(); }, prepare: prepLead,
+        rowClass: function (l) { return l.temperature === "Hot" && isOpen(l) ? "hotrow" : ""; },
         canAdd: canLeads(), canEdit: canLeads(), canDelete: A.isPortalAdmin(),
         search: function (l) { return [l.lead_no, l.customer_prefix, l.company, l.project_name, l.contact_name, l.phone, l.email, l.city, l.country, l.sales_person, l.handled_by, l.product_name, l.requirement].join(" "); },
         filters: [
@@ -1685,8 +1702,8 @@
           { key: "lead_no", label: "Lead", fmt: function (l) { return hotDot(l) + esc(l.lead_no || ""); }, text: function (l) { return l.lead_no; } },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
           { key: "age", label: "Age", fmt: function (l) { return ageInfo(l).html; }, text: function (l) { return ageInfo(l).text; }, sort: function (l) { return daysSince(l.lead_date) || 0; } },
-          { key: "company", label: "Company", fmt: function (l) { return pfxBadge(l.customer_prefix) + "<b>" + esc(l.company || "") + "</b>"; }, text: function (l) { return (l.customer_prefix ? l.customer_prefix + " – " : "") + (l.company || ""); }, sort: function (l) { return (l.company || "").toLowerCase(); } },
-          { key: "project_name", label: "Project name", fmt: function (l) { return l.project_name ? esc(l.project_name) : '<span class="hint">–</span>'; }, text: function (l) { return l.project_name || ""; } },
+          { key: "company", label: "Company", fmt: function (l) { return pfxBadge(l.customer_prefix) + '<b class="clip co" title="' + esc(l.company || "") + '">' + esc(l.company || "") + "</b>"; }, text: function (l) { return (l.customer_prefix ? l.customer_prefix + " – " : "") + (l.company || ""); }, sort: function (l) { return (l.company || "").toLowerCase(); } },
+          { key: "project_name", label: "Project name", fmt: function (l) { return l.project_name ? '<span class="clip" title="' + esc(l.project_name) + '">' + esc(l.project_name) + "</span>" : '<span class="hint">–</span>'; }, text: function (l) { return l.project_name || ""; } },
           { key: "handled_by", label: "Engineer", fmt: function (l) { return l.handled_by ? "👷 " + esc(l.handled_by) : '<span class="hint">–</span>'; }, text: function (l) { return l.handled_by || ""; } },
           { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } },
           { key: "qval", label: "Quote value", num: true, fmt: quoteValHtml, text: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : ""; }, sort: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : -1; } }],
@@ -1850,6 +1867,10 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R10.7", date: "2026-12-30", items: [
+      "Quotation: 👁 View next to Edit – see the quotation on the screen without downloading; from there ✎ Edit or ⬇ Download",
+      "Leads: hot leads – the whole line is light red (and the red dot stays), so they stand out",
+      "Leads: Project name and Company columns are narrow; a long name is cut with … – hover it to read all of it; the page uses the full width of big screens and the buttons fold into two lines on small ones"] },
     { v: "R10.6", date: "2026-12-30", items: [
       "Leads: Quote value is shown to everybody who works on leads and quotations (not only the admin)",
       "Leads: when a lead has more than one quotation, hover (or tap) the small number for a list – quotation no., date and value of each"] },
@@ -2026,7 +2047,7 @@
   })();
 
   A.start({
-    module: "crm", title: "Sales CRM",
+    module: "crm", title: "Sales CRM", wide: true,
     tabs: [
       { key: "dash", label: "Dashboard", render: dash },
       { key: "new", label: "New Lead", render: newLead },
