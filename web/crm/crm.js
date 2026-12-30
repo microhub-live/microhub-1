@@ -540,7 +540,7 @@
       M.openModal("<h2>Quotations · " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " · " + esc(l.contact_name || "") + " · engineer " + esc(l.handled_by || "-") + '</div><div id="ql-t"></div>' +
         '<div class="foot">' + (canLeads() ? '<button class="btn pri" id="ql-new">+ New quotation</button>' : "") + '<button class="btn" id="ql-close">Close</button></div>', { wide: true, noFocus: true });
       $("ql-close").onclick = function () { M.closeModal(); if (A.cur === "leads") ctxReload(); };
-      if ($("ql-new")) $("ql-new").onclick = function () { chooseMode(l); };
+      if ($("ql-new")) $("ql-new").onclick = function () { chooseMode(l, null, true); };
       M.table($("ql-t"), {
         columns: [{ key: "quote_no", label: "No.", fmt: function (q) { return "<b>" + esc(q.quote_no) + "</b>" + (q.copied_from ? '<div class="hint">copy of ' + esc(q.copied_from) + "</div>" : ""); } },
           { key: "created_at", label: "Date", fmt: function (q) { return esc(M.fmtDate(q.quote_date || q.created_at)); } },
@@ -706,12 +706,14 @@
     return Promise.all(jobs).then(loadPeople);
   }
   // new quotation: multi-line (every code priced) or single-line (one qty x one unit cost)
-  function chooseMode(l, base) {
+  // fromList: opened from the list of quotations (← Back goes there); otherwise (first quotation of the lead) Close shuts the window
+  function chooseMode(l, base, fromList) {
     M.openModal("<h2>New quotation · " + esc(l.company) + '</h2><div class="sub">How should the prices be shown?</div>' +
       '<div class="modepick"><button class="modebtn" data-m="multi"><b>Multi-line items</b><span>Every Microhub code is its own line with qty and rate. Total = sum of the lines.</span></button>' +
       '<button class="modebtn" data-m="single"><b>Single-line item</b><span>Codes and their descriptions are listed, but the quotation has one qty and one unit cost. Total = qty × unit cost.</span></button></div>' +
-      '<div class="foot"><button class="btn" id="cm-back">← Back</button></div>', { wide: true, noFocus: true });
-    $("cm-back").onclick = function () { quoteList(l); };
+      '<div class="foot">' + (fromList ? '<button class="btn" id="cm-back">← Back</button>' : '<button class="btn" id="cm-close">Close</button>') + "</div>", { wide: true, noFocus: true });
+    if ($("cm-back")) $("cm-back").onclick = function () { quoteList(l); };
+    if ($("cm-close")) $("cm-close").onclick = function () { M.closeModal(); if (A.cur === "leads") ctxReload(); };
     document.querySelectorAll(".modebtn").forEach(function (b) { b.onclick = function () { quoteForm(l, Object.assign({}, base || {}, { line_mode: b.dataset.m })); }; });
   }
   // revised quotation for the same inquiry: everything copied, new number, Draft
@@ -1872,6 +1874,7 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R10.10", date: "2026-12-30", items: ["Quotation: for a lead without any quotation, the “Multi-line / Single-line” window now closes with Close or ✕ (before, ← Back opened the same window again)"] },
     { v: "R10.9", date: "2026-12-30", items: ["Leads: buttons in three tidy lines on every row – View + Update, then the Quotation button across, then Edit + Delete; the same size whether the quotation is pending, sent or has a PO"] },
     { v: "R10.8", date: "2026-12-30", items: [
       "Leads: the light red line only for hot leads that have NO quotation yet (action needed); once the quotation is sent the lead is in follow-up and the line is normal (the red dot stays)",
