@@ -28,7 +28,7 @@ with sync_playwright() as p:
         t=txt(pg); check(f"[{tag}] PR dashboard: open PR value", ("Open PR value" in t)==vals, t[:200])
         tab(pg,"list"); pg.wait_for_timeout(300); t=txt(pg)
         check(f"[{tag}] PR sheet: 7,777 shown", ("7,777" in t)==vals, t[:300])
-        tab(pg,"new"); check(f"[{tag}] New PR still asks the value (needed for approval)", pg.locator("#np-value").count()==1)
+        tab(pg,"new"); check(f"[{tag}] New PR still asks the cost (needed for approval)", pg.locator("#pf-lines [data-k=rate]").count()>=1)
         tab(pg,"reports"); pg.wait_for_timeout(300); check(f"[{tag}] PR reports: value", ("7,777" in txt(pg))==vals)
         check(f"[{tag}] PR: no JS errors", not errs, errs); pg.context.close()
         # CRM

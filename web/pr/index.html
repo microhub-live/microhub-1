@@ -8,6 +8,13 @@
 <link rel="stylesheet" href="/shared/app.css">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script>
 <script src="/shared/app.js"></script>
+<style>
+.bad-t { color:var(--bad); }
+.pp-row { display:flex; gap:4px; } .pp-row .btn { min-width:34px; font-weight:700; } .pp-row select { flex:1; min-width:0; }
+.pp-new { display:flex; gap:4px; margin-top:4px; } .pp-new input { flex:1; min-width:0; }
+table.prl input { width:100%; min-width:60px; } table.prl td:nth-child(2) { min-width:220px; } table.prl td:nth-child(3), table.prl td:nth-child(5) { width:110px; } table.prl td:nth-child(4) { width:80px; }
+table.prl td[data-amt] { white-space:nowrap; font-weight:600; } tr.tot td { border-top:2px solid var(--line); }
+</style>
 </head>
 <body>
 <script src="pr.js"></script>

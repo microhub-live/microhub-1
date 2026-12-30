@@ -38,6 +38,8 @@
       bu: function(n,o){ var s=T('pr_settings')[0];
         if(n.approval_status!==o.approval_status){ if(n.approval_status==='Approved'||n.approval_status==='Rejected'){ if((window.__role||'admin')!=='admin') throw 'Only an approver can approve or reject a PR.'; if(s.approvers.indexOf(n.approved_by)<0) throw 'Choose who approved it.'; n.approved_at=new Date().toISOString(); } else n.approval_status=o.approval_status; }
         if(['Ordered','Inward','Closed'].indexOf(n.status)>=0 && ['Pending','Rejected'].indexOf(n.approval_status)>=0) throw 'This PR is above Rs. 5000 and must be approved (Parth / Mayank) first.';
+        if(n.status==='Ordered' && !n.ordered_at) n.ordered_at=new Date().toISOString().slice(0,10);
+        if(n.status==='Closed' && o.status!=='Closed'){ var ls=T('pr_lines').filter(l=>l.pr_id===n.id&&!l.dropped), pd=ls.filter(l=>+l.recv_qty< +l.qty).length; if(pd) throw 'Cannot close: '+pd+' of '+ls.length+' line item(s) not fully received yet.'; if(!n.invoice_received) throw 'Cannot close: invoice not received yet.'; }
         n.closed_at = n.status==='Closed' ? (o.closed_at||new Date().toISOString()) : null;
         if(n.inward_qty!=null && !n.inward_date) n.inward_date=new Date().toISOString().slice(0,10); } },
     inv_items: { bi: function(r){ r.prefix=r.prefix?String(r.prefix).toUpperCase().replace(/[^A-Z0-9]/g,''):null; if(r.prefix && !/^[A-Z0-9]{2,4}$/.test(r.prefix)) throw 'The prefix must be 2 to 4 letters or digits.'; if(!r.code && r.prefix){ var mx=0; T('inv_items').forEach(function(x){ var m=new RegExp('^'+r.prefix+'-(\\d+)$','i').exec(x.code||''); if(m) mx=Math.max(mx,+m[1]); }); r.code=r.prefix+'-'+String(mx+1).padStart(3,'0'); } r.created_at=r.created_at||new Date().toISOString(); },
@@ -315,7 +317,39 @@
     } catch(e){ return err(typeof e==='string'?e:e.message); }
     return err('unknown rpc '+n);
   }
+  function prRpc(n,a){
+    var S=T('pr_settings')[0]; S.people=S.people||['Mehul','Parth','Kiran'];
+    if(n==='pr_people_edit'){ var v=String(a.p_name||'').trim(); if(!v) throw 'Enter a name.'; S.people=a.p_add?Array.from(new Set(S.people.concat([v]))).sort():S.people.filter(x=>x!==v); save(); return {data:S.people,error:null}; }
+    if(n==='pr_ref_check'){ var r=String(a.p_ref||'').trim().toLowerCase(), d=T('pr_requests').find(x=>r&&String(x.link||'').toLowerCase()===r&&x.status!=='Cancelled'&&x.id!==a.p_id); return {data:d?{pr_no:d.pr_no,pr_person:d.pr_person,status:d.status,project_code:d.project_code}:null,error:null}; }
+    if(n==='pr_save'){
+      var h=a.p_head, L=a.p_lines||[]; if(!L.length) throw 'Add at least one line item.';
+      var link=String(h.link||'').trim(); if(!link) throw 'Quotation no. / link / reference is compulsory.';
+      var dup=T('pr_requests').find(x=>String(x.link||'').toLowerCase()===link.toLowerCase()&&x.status!=='Cancelled'&&x.id!==a.p_id);
+      if(dup) throw 'This reference ('+link+') is already used in '+dup.pr_no+' (raised by '+dup.pr_person+', '+dup.status+'). Add your items to that PR instead of making a new one.';
+      var tot=L.reduce((s,l)=>s+ +l.qty* +l.rate,0), it=L[0].item+(L.length>1?' + '+(L.length-1)+' more':'');
+      var head={pr_date:h.pr_date||new Date().toISOString().slice(0,10),pr_person:h.pr_person,project_code:h.project_code,person_name:h.person_name||'',purpose:h.purpose||'',link:link,ref_type:h.ref_type||'Quotation no.',party_name:h.party_name||'',expected_date:h.expected_date||null,priority:h.priority||'Normal',item:it,qty:L.length,unit:'lines',value:Math.round(tot*100)/100};
+      var row, id=a.p_id;
+      if(!id){ row=Object.assign({id:uid(),status:'Open',created_at:new Date().toISOString(),created_by:me(),invoice_received:false,invoice_no:''},head); hooks.pr_requests.bi(row); T('pr_requests').unshift(row); id=row.id; }
+      else { row=T('pr_requests').find(x=>x.id===id); var o=Object.assign({},row); Object.assign(row,head); var s2=S; if(+row.value>s2.approval_limit && +row.value!==+o.value && row.approval_status!=='Pending'){ row.approval_status='Pending'; row.approved_by=''; } }
+      var keep=[]; L.forEach(function(l,i){ var x=l.id&&T('pr_lines').find(y=>y.id===l.id); if(!x){ x={id:uid(),pr_id:id,recv_qty:0,dropped:false}; T('pr_lines').push(x); } Object.assign(x,{sno:i+1,item:l.item,qty:+l.qty,unit:l.unit||'Nos',rate:+l.rate,dropped:false}); keep.push(x.id); });
+      T('pr_lines').forEach(x=>{ if(x.pr_id===id && keep.indexOf(x.id)<0) x.dropped=true; });
+      save(); return {data:id,error:null};
+    }
+    if(n==='pr_inward'){
+      var p=T('pr_requests').find(x=>x.id===a.p_pr); if(['Ordered','Inward'].indexOf(p.status)<0) throw 'Inward is possible only after PO.';
+      var got=[]; (a.p_lines||[]).forEach(function(l){ var q=+l.qty||0; if(!q) return; var x=T('pr_lines').find(y=>y.id===l.id); if(+x.recv_qty+q> +x.qty) throw x.item+' : ordered '+x.qty+', already received '+x.recv_qty+', so only '+(x.qty-x.recv_qty)+' more can come in.'; x.recv_qty=+x.recv_qty+q; got.push({id:x.id,item:x.item,qty:q,unit:x.unit}); });
+      if(!got.length && !a.p_invoice && !String(a.p_invoice_no||'').trim()) throw 'Enter received qty for at least one line, or the invoice.';
+      T('pr_inwards').push({id:uid(),pr_id:p.id,inward_date:a.p_date,person:window.__name||'Admin User',lines:got,invoice_no:a.p_invoice_no||'',invoice_received:!!a.p_invoice,note:a.p_note||'',created_at:new Date().toISOString()});
+      var ls=T('pr_lines').filter(x=>x.pr_id===p.id&&!x.dropped), pend=ls.filter(x=>+x.recv_qty< +x.qty).length;
+      p.invoice_received=p.invoice_received||!!a.p_invoice; if(a.p_invoice_no) p.invoice_no=p.invoice_no?p.invoice_no+', '+a.p_invoice_no:a.p_invoice_no;
+      p.inward_date=a.p_date; p.verification=pend?'Partial':'As per PR'; p.status='Inward';
+      if(a.p_close){ if(pend||!p.invoice_received){ save(); throw pend?'Cannot close: '+pend+' line item(s) not fully received yet.':'Cannot close: invoice not received yet.'; } p.status='Closed'; p.closed_at=new Date().toISOString(); save(); return {data:'closed',error:null}; }
+      save(); return {data:(!pend&&p.invoice_received)?'complete':'open',error:null};
+    }
+    return null;
+  }
   function rpc(n,a){
+    if(n.indexOf('pr_')===0){ try { var pr=prRpc(n,a); if(pr) return pr; } catch(e){ return err(typeof e==='string'?e:e.message); } }
     if(n.indexOf('cnc_')===0) return cncRpc(n,a);
     if(n.indexOf('pm_')===0){ try { var rr=pmRpc(n,a); if(rr) return rr; } catch(e){ return err(typeof e==='string'?e:e.message); } }
     if(n==='inv_next_code'){ var pf=String(a.p_prefix||'').toUpperCase(), mx=0; T('inv_items').forEach(function(i){ var m=new RegExp('^'+pf+'-(\\d+)$').exec(i.code||''); if(m) mx=Math.max(mx,+m[1]); }); return {data:/^[A-Z0-9]{2,4}$/.test(pf)?pf+'-'+pad(mx+1,3):null,error:null}; }
