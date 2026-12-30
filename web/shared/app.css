@@ -170,3 +170,9 @@ dl.view dd { margin:0; white-space:pre-wrap; word-break:break-word; }
 @media (max-width:600px) { .app-head .l { flex-wrap:wrap; row-gap:6px; min-width:0; } .app-head h1 { white-space:normal; } }
 
 .count.clk { cursor:pointer; transition:transform .12s, box-shadow .12s; } .count.clk:hover { transform:translateY(-2px); box-shadow:0 8px 20px rgba(0,0,0,.15); } .count .ci { opacity:.75; font-size:.9em; }
+
+/* filters under the column titles (crud headFilters) */
+.fltpark { display:contents; }
+table.t thead tr.fltrow th { padding:4px 6px 8px; background:var(--card, #fff); border-bottom:1px solid var(--line, #e5e7eb); position:static; }
+table.t thead tr.fltrow select, table.t thead tr.fltrow input { width:100%; min-width:80px; max-width:220px; font-size:12px; padding:4px 6px; height:auto; }
+table.t thead tr.fltrow th:empty { padding:0; }

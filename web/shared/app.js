@@ -925,7 +925,7 @@
         if (f.type === "date") return '<label class="hint">' + esc(f.label) + ' <input type="date" id="' + fid + "-f" + i + '"></label>';
         return '<select id="' + fid + "-f" + i + '"></select>';
       }).join("") +
-      '<span class="grow"></span><span id="' + fid + '-tb"></span>' +
+      '<span id="' + fid + '-park" class="fltpark"></span><span class="grow"></span><span id="' + fid + '-tb"></span>' +
       exportBar(function (kind) { return exportData(kind); }, function () { return (cfg.exportName || cfg.title) + "-" + today(); }) +
       (cfg.canAdd ? ' <button class="btn pri" id="' + fid + '-add">' + esc(cfg.addLabel || "+ Add") + "</button>" : "") + "</div>" +
       '<div id="' + fid + '-sum"></div><div id="' + fid + '-tbl"></div>';
@@ -962,6 +962,7 @@
         return !q || cfg.search(r).toLowerCase().indexOf(q) >= 0;
       });
       if (cfg.summary) $(fid + "-sum").innerHTML = cfg.summary(ctx.filtered, ctx.rows);
+      if (cfg.headFilters) parkFilters();
       table($(fid + "-tbl"), { rowClass: cfg.rowClass,
         columns: cfg.columns, rows: ctx.filtered, empty: cfg.empty || "No records.", foot: cfg.foot,
         actions: function (r) {
@@ -971,6 +972,24 @@
         },
         on: Object.assign({ view: view, edit: function (r) { form(r); }, del: del }, cfg.on || {})
       });
+      if (cfg.headFilters) headFilterRow();
+    }
+    // cfg.headFilters: a filter whose key (or f.col) is a column goes in a row under that column's title; the rest stay in the bar
+    function parkFilters() {
+      var park = $(fid + "-park");
+      flt.forEach(function (f, i) { var e = $(fid + "-f" + i); if (e && e.closest(".fltrow")) park.appendChild(e); });
+    }
+    function headFilterRow() {
+      var thead = $(fid + "-tbl").querySelector("thead"); if (!thead) return;
+      var n = thead.querySelector("tr").children.length, tr = document.createElement("tr"); tr.className = "fltrow";
+      cfg.columns.forEach(function (c) {
+        var th = document.createElement("th");
+        flt.forEach(function (f, i) { if ((f.col || f.key) === c.key) { var e = $(fid + "-f" + i); if (e) th.appendChild(e); } });
+        tr.appendChild(th);
+      });
+      for (var k = cfg.columns.length; k < n; k++) tr.appendChild(document.createElement("th"));
+      tr.addEventListener("click", function (e) { e.stopPropagation(); });
+      thead.appendChild(tr);
     }
     function view(r) {
       var flds = typeof cfg.fields === "function" ? cfg.fields(r) : (cfg.fields || []);

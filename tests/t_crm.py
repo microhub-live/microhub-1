@@ -81,7 +81,7 @@ with sync_playwright() as p:
     check("suggested prefixes used: BET, GAM", sorted(c["prefix"] for c in db(pg,"customers"))==["ACE","BET","GAM"], [c["prefix"] for c in db(pg,"customers")])
     # leads list + filters
     tab(pg,"leads")
-    hdr=pg.eval_on_selector_all("#sec-leads thead th","e=>e.map(x=>x.textContent.trim())")
+    hdr=pg.eval_on_selector_all("#sec-leads thead tr:first-child th","e=>e.map(x=>x.textContent.trim())")
     check("leads table: Lead, Date, Age, Company, Project name, Engineer, Stage, Quote value, then actions", hdr[:8]==["Lead","Date","Age","Company","Project name","Engineer","Stage","Quote value"] and "Phone" not in hdr and "Country" not in hdr and "Email" not in hdr and len(hdr)<=9, hdr)
     check("engineer name shown in the row", "Admin User" in pg.inner_text("#sec-leads tbody tr:has-text('Acme')"))
     check("prefix shown with the company", pg.locator("#sec-leads tbody tr:has-text('Acme') .pfx").inner_text()=="ACE")
@@ -99,7 +99,12 @@ with sync_playwright() as p:
     check("edit keeps the lead's people + country", pg.input_value("#cf-handled_by")=="Priya" and pg.input_value("#cf-sales_person")=="Rohan" and seltext("#cf-customer_id")=="BET – Beta Ltd")
     pg.click("#mh-cancel") if pg.is_visible("#mh-cancel") else pg.keyboard.press("Escape"); pg.wait_for_timeout(200)
     check("leads toolbar has list editor", pg.is_visible("#ld-people"))
-    sels=pg.locator("#sec-leads .bar select")
+    # filters by their name (some sit under their column, some on the bar)
+    F=lambda lab: pg.locator("#sec-leads select:has(option:text-is('%s: all'))" % lab)
+    class S:
+        M={0:"Company",2:"Engineer",3:"Sales person",4:"Country",6:"Price",7:"Type"}
+        def nth(self,i): return F(self.M[i])
+    sels=S()
     sels.nth(0).select_option("Gamma"); pg.wait_for_timeout(150); check("filter by company", rows()==1 and "Gamma" in pg.inner_text("#sec-leads tbody"))
     sels.nth(0).select_option(""); sels.nth(2).select_option("Priya"); pg.wait_for_timeout(150); check("filter by person", rows()==1 and "Beta Ltd" in pg.inner_text("#sec-leads tbody"))
     sels.nth(2).select_option(""); sels.nth(6).select_option("1000000-"); pg.wait_for_timeout(150); check("filter by price band", rows()==1 and "Gamma" in pg.inner_text("#sec-leads tbody"))

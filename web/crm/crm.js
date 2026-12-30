@@ -1677,7 +1677,8 @@
       return M.crud(el, {
         title: "Leads", itemName: "lead", table: "crm_leads", exportName: "CRM-Leads", wideView: true,
         load: loadLeads, fields: function () { return leadFields(); }, prepare: prepLead,
-        rowClass: function (l) { return l.temperature === "Hot" && isOpen(l) ? "hotrow" : ""; },
+        // light red = hot lead without a quotation yet (action needed); after the quotation it is a follow-up
+        rowClass: function (l) { return l.temperature === "Hot" && isOpen(l) && !quoteSent(l) ? "hotrow" : ""; }, headFilters: true,
         canAdd: canLeads(), canEdit: canLeads(), canDelete: A.isPortalAdmin(),
         search: function (l) { return [l.lead_no, l.customer_prefix, l.company, l.project_name, l.contact_name, l.phone, l.email, l.city, l.country, l.sales_person, l.handled_by, l.product_name, l.requirement].join(" "); },
         filters: [
@@ -1688,11 +1689,15 @@
           { key: "country", label: "Country", options: function (rows) { return M.uniq(rows.map(function (l) { return l.country; })); } },
           { key: "product_name", label: "Product", options: function (rows) { return M.uniq(rows.map(productName)); } },
           { key: "approx_value", label: "Price", money: true, options: BANDS, match: function (l, v) { return inBand(l.approx_value, v); } },
-          { key: "temperature", label: "Type", options: function (rows) { return M.uniq(names("temperature").concat(rows.map(function (l) { return l.temperature; }))); } },
+          { key: "temperature", col: "lead_no", label: "Type", options: function (rows) { return M.uniq(names("temperature").concat(rows.map(function (l) { return l.temperature; }))); } },
           { key: "source", label: "Source", options: function (rows) { return M.uniq(names("source").concat(rows.map(function (l) { return l.source; }))); } },
           { key: "stage", label: "Stage", options: function (rows) { return M.uniq(names("stage").concat(rows.map(function (l) { return l.stage; }))); } },
           { key: "interest", label: "Product/System", options: function (rows) { return M.uniq(names("interest").concat(rows.map(function (l) { return l.interest; }))); } },
-          { key: "qstat", label: "Quotation", options: ["Quotation pending", "Quotation sent", "PO received"], match: function (l, v) { return qLabel(l) === v; } },
+          { key: "qstat", col: "qval", label: "Quotation", options: ["Quotation pending", "Quotation sent", "PO received"], match: function (l, v) { return qLabel(l) === v; } },
+          { key: "next_followup", col: "lead_date", label: "Follow-up", options: ["Overdue", "Today", "Next 7 days", "No follow-up date"], match: function (l, v) {
+            if (!isOpen(l)) return false;
+            var f = l.next_followup ? String(l.next_followup).slice(0, 10) : "", t = M.today(), wk = M.ymd(new Date(Date.now() + 7 * 86400000));
+            return v === "Overdue" ? !!f && f < t : v === "Today" ? f === t : v === "Next 7 days" ? !!f && f > t && f <= wk : !f; } },
           { key: "age", label: "Age", options: ["0–7 days", "8–15 days", "16–30 days", "30+ days", "No quotation after 7 days"], match: function (l, v) {
             var d = daysSince(l.lead_date); if (d == null) return false;
             if (v === "No quotation after 7 days") return isOpen(l) && !quoteSent(l) && d > AGE_WARN;
@@ -1867,6 +1872,10 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R10.8", date: "2026-12-30", items: [
+      "Leads: the light red line only for hot leads that have NO quotation yet (action needed); once the quotation is sent the lead is in follow-up and the line is normal (the red dot stays)",
+      "Leads: filters sit right under their column – Type under Lead, Follow-up under Date, Age, Company, Engineer, Stage, Quotation under Quote value; the other filters stay on top",
+      "Leads: new Follow-up filter – overdue, today, next 7 days, no follow-up date"] },
     { v: "R10.7", date: "2026-12-30", items: [
       "Quotation: 👁 View next to Edit – see the quotation on the screen without downloading; from there ✎ Edit or ⬇ Download",
       "Leads: hot leads – the whole line is light red (and the red dot stays), so they stand out",
