@@ -315,7 +315,7 @@
       h += "<tr" + (rc ? ' class="' + esc(rc) + '"' : "") + ">" + cols.map(function (c) {
         var v = c.fmt ? c.fmt(r) : esc(r[c.key] == null ? "" : r[c.key]);
         return "<td" + ((c.num ? ' class="num' : ' class="') + (c.cls ? " " + c.cls : "") + '"') + ">" + v + "</td>";
-      }).join("") + (cfg.actions ? '<td class="act" data-i="' + idx + '">' + cfg.actions(r) + "</td>" : "") + "</tr>";
+      }).join("") + (cfg.actions ? '<td class="act" data-i="' + idx + '"><div class="acts">' + cfg.actions(r) + "</div></td>" : "") + "</tr>";
     });
     if (rows.length > limit) h += '<tr><td colspan="' + (cols.length + 1) + '" class="empty">Showing ' + limit + " of " + rows.length + ". Narrow the filters or export for all.</td></tr>";
     h += "</tbody>";

@@ -1872,6 +1872,7 @@
 
   /* ---------- version history (add a new entry on top for every update) ---------- */
   var CHANGELOG = [
+    { v: "R10.9", date: "2026-12-30", items: ["Leads: buttons in three tidy lines on every row – View + Update, then the Quotation button across, then Edit + Delete; the same size whether the quotation is pending, sent or has a PO"] },
     { v: "R10.8", date: "2026-12-30", items: [
       "Leads: the light red line only for hot leads that have NO quotation yet (action needed); once the quotation is sent the lead is in follow-up and the line is normal (the red dot stays)",
       "Leads: filters sit right under their column – Type under Lead, Follow-up under Date, Age, Company, Engineer, Stage, Quotation under Quote value; the other filters stay on top",

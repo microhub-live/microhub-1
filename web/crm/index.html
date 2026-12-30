@@ -136,7 +136,12 @@
   .hotrow > td { background:#fef2f2 !important; } .hotrow:hover > td { background:#fee2e2 !important; } .hotrow > td:first-child { box-shadow:inset 4px 0 0 #dc2626; }
   @media (prefers-color-scheme: dark) { .hotrow > td { background:#3b1414 !important; } .hotrow:hover > td { background:#4c1919 !important; } }
   .clip.co { max-width:210px; }
-  #sec-leads table.t td:last-child { white-space:normal; min-width:190px; max-width:260px; } #sec-leads table.t td:last-child .btn { margin:2px 0; }
+  /* lead buttons in three tidy lines: View + Update / Quotation (full width) / Edit + Delete */
+  #sec-leads td.act .acts { display:grid; grid-template-columns:1fr 1fr; gap:4px; width:210px; margin-left:auto; }
+  #sec-leads td.act .acts .btn { width:100%; margin:0; text-align:center; justify-content:center; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #sec-leads td.act .acts [data-act=quote] { grid-column:1 / -1; }
+  #sec-leads td.act .acts [data-act=view] { order:1; } #sec-leads td.act .acts [data-act=upd] { order:2; }
+  #sec-leads td.act .acts [data-act=quote] { order:3; } #sec-leads td.act .acts [data-act=edit] { order:4; } #sec-leads td.act .acts [data-act=del] { order:5; }
   .clip { display:inline-block; max-width:170px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; cursor:default; }
   .qvhead { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px; }
   .qvframe { width:100%; height:75vh; border:1px solid var(--line,#e5e7eb); border-radius:8px; background:#525659; }

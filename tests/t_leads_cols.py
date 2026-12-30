@@ -41,6 +41,12 @@ with sync_playwright() as p:
     pg.evaluate("()=>{ var l=window.__mock.t.crm_leads[0]; l.project_name='Very long project name for the automatic end of line testing station with vision'; window.__save(); }"); pg.click("#mh-refresh"); pg.wait_for_timeout(600)
     cl=pg.locator("#sec-leads .clip:not(.co)").first
     pg.screenshot(path="leads_hot.png", clip={"x":0,"y":280,"width":1500,"height":330})
+    def boxes(lead):
+        return pg.evaluate("(n)=>{ var tr=[...document.querySelectorAll('#sec-leads tbody tr')].find(t=>t.textContent.includes(n)); var o={}; tr.querySelectorAll('td.act .btn').forEach(b=>{ var r=b.getBoundingClientRect(); o[b.dataset.act]=[Math.round(r.left),Math.round(r.top),Math.round(r.width)]; }); return o; }", lead)
+    a,bb=boxes("L-004"),boxes("L-003")
+    check("buttons: View+Update on top, Quotation across, Edit+Delete under", a["view"][1]==a["upd"][1] and a["quote"][1]>a["view"][1] and a["edit"][1]>a["quote"][1] and a["edit"][1]==a["del"][1] and a["quote"][2]>a["view"][2]*1.8, a)
+    check("same size with PO (L-004) as with pending quotation (L-003)", a["quote"][2]==bb["quote"][2] and a["view"][2]==bb["view"][2], (a,bb))
+    pg.screenshot(path="leads_btns.png", clip={"x":900,"y":280,"width":600,"height":460})
     check("long project name is cut, full name on hover", cl.get_attribute("title").startswith("Very long project name") and cl.evaluate("e=>e.scrollWidth>e.clientWidth") and cl.evaluate("e=>e.getBoundingClientRect().width")<=172)
     # quotation View (preview without download)
     pg.click("#sec-leads tr:has-text('L-002') button[data-act=quote]"); pg.wait_for_selector("#ql-t")
