@@ -4,7 +4,7 @@ wb=openpyxl.Workbook(); ws=wb.active; ws.append(["Product Name","Category","Pric
 with sync_playwright() as p:
     b=p.chromium.launch(executable_path="/usr/bin/google-chrome",args=["--no-sandbox"])
     pg,errs=page(b); pg.goto(BASE+"/crm/"); pg.wait_for_selector("#mh-app:not(.hide)")
-    check("CRM opens with 5 tabs", pg.eval_on_selector_all("#mh-tabs .tab","e=>e.map(x=>x.textContent)")==["Dashboard","New Lead","Leads","Products","Reports"])
+    check("CRM opens with 6 tabs", pg.eval_on_selector_all("#mh-tabs .tab","e=>e.map(x=>x.textContent)")==["Dashboard","New Lead","My leads","Leads","Products","Reports"])
     check("Back to portal link", pg.get_attribute(".app-head a.portal-btn","href")=="/")
     # products: add + upload
     tab(pg,"products"); pg.click("#sec-products button:has-text('+ Add')")

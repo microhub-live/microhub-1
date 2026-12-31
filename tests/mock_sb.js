@@ -349,6 +349,7 @@
     return null;
   }
   function rpc(n,a){
+    if(n==='crm_my_lead_status'){ var tb=window.__tabs; if(tb&&tb.indexOf('myleads')<0) return {data:[],error:null}; return {data:T('crm_leads').filter(l=>l.created_by===me()).map(function(l){ var q=T('crm_quotations').filter(x=>x.lead_id===l.id&&x.status!=='Draft'); return {lead_id:l.id,sent:q.length>0,po:q.some(x=>x.status==='Won'),first_sent:q.length?q.map(x=>String(x.sent_at||x.created_at).slice(0,10)).sort()[0]:null}; }),error:null}; }
     if(n.indexOf('pr_')===0){ try { var pr=prRpc(n,a); if(pr) return pr; } catch(e){ return err(typeof e==='string'?e:e.message); } }
     if(n.indexOf('cnc_')===0) return cncRpc(n,a);
     if(n.indexOf('pm_')===0){ try { var rr=pmRpc(n,a); if(rr) return rr; } catch(e){ return err(typeof e==='string'?e:e.message); } }

@@ -313,8 +313,10 @@
   // value of the last quotation sent; a dot with the count when there are more – hover lists all
   function quoteValHtml(l) {
     var s = qstat[l.id]; if (!s || !s.list.length) return '<span class="hint">–</span>';
-    var last = s.list[s.list.length - 1];
-    return '<span class="qv"><b>' + esc(qMoney(last)) + "</b>" + (s.list.length > 1 ? '<span class="qn" data-ql="' + esc(l.id) + '" tabindex="0">' + s.list.length + " quotes</span>" : "") + "</span>";
+    var last = s.list[s.list.length - 1], usd = last.currency && last.currency !== "INR";
+    var amt = usd ? (last.currency === "USD" ? "$" : "") + M.num(last.total).toLocaleString("en-US", { maximumFractionDigits: 2 }) : M.money(last.total);
+    return '<div class="qv"><b>' + esc(amt) + "</b>" + (usd ? '<span class="cur">' + esc(last.currency) + "</span>" : "") +
+      (s.list.length > 1 ? '<span class="qn" data-ql="' + esc(l.id) + '" tabindex="0">' + s.list.length + " quotes</span>" : "") + "</div>";
   }
   // small card with every quotation of the lead: no., date, value (hover the "N quotes" mark, or tap it on a phone)
   function quoteListTip(id) {
@@ -1713,7 +1715,7 @@
           { key: "project_name", label: "Project name", fmt: function (l) { return l.project_name ? '<span class="clip" title="' + esc(l.project_name) + '">' + esc(l.project_name) + "</span>" : '<span class="hint">–</span>'; }, text: function (l) { return l.project_name || ""; } },
           { key: "handled_by", label: "Engineer", fmt: function (l) { return l.handled_by ? "👷 " + esc(l.handled_by) : '<span class="hint">–</span>'; }, text: function (l) { return l.handled_by || ""; } },
           { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } },
-          { key: "qval", label: "Quote value", num: true, fmt: quoteValHtml, text: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : ""; }, sort: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : -1; } }],
+          { key: "qval", label: "Quote value", cls: "qcol", fmt: quoteValHtml, text: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : ""; }, sort: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : -1; } }],
         exportCols: [
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
@@ -1758,6 +1760,73 @@
     });
   }
   var ctxReload = function () {}, editPh = null;
+
+  /* ---------- My leads: marketing sees the leads they added and what happened, without quotations / values ---------- */
+  function myLeadsTab(el) {
+    return Promise.all([M.all("crm_leads", { eq: { created_by: A.me.email }, order: "lead_date", asc: false }), M.rpc("crm_my_lead_status").catch(function () { return []; }), loadProducts().catch(function () {})]).then(function (r) {
+      var mine = r[0], st = {};
+      (r[1] || []).forEach(function (x) { st[x.lead_id] = x; });
+      var qs = function (l) { var x = st[l.id]; return x && x.po ? "PO received" : x && x.sent ? "Quotation sent" : "Quotation pending"; };
+      var canUpd = A.canWrite();
+      var age = function (l) {
+        var d = daysSince(l.lead_date), x = st[l.id]; if (d == null) return { h: "–", t: "" };
+        var dt = d === 0 ? "today" : d + (d === 1 ? " day" : " days"), sub = x && x.po ? "✔ PO received" : x && x.sent ? "✔ quoted in " + Math.max(0, Math.round((Date.parse(x.first_sent) - Date.parse(l.lead_date)) / 86400000)) + " d" : isOpen(l) ? "⏳ no quotation yet" : l.stage;
+        return { h: "<b>" + dt + '</b><div class="hint">' + esc(sub) + "</div>", t: dt + " · " + sub };
+      };
+      var open = mine.filter(isOpen), won = mine.filter(function (l) { return l.stage === "Won"; });
+      el.innerHTML = '<div id="my-counts"></div><div class="card gap"><h3>Leads added by me</h3><p class="hint">See what happened to each lead you added. Add a note or a next follow-up date with "+ Update".</p><div id="my-t"></div></div>';
+      M.counts("my-counts", [
+        { label: "Leads I added", value: mine.length, cls: "g1", onClick: function () { draw(mine); } },
+        { label: "Open", value: open.length, cls: "g3", onClick: function () { draw(open); } },
+        { label: "Quotation sent", value: mine.filter(function (l) { return st[l.id] && st[l.id].sent; }).length, cls: "g5", onClick: function () { draw(mine.filter(function (l) { return st[l.id] && st[l.id].sent; })); } },
+        { label: "Won (PO)", value: won.length, cls: "g2", onClick: function () { draw(won); } }]);
+      function draw(rows) {
+        M.table($("my-t"), {
+          columns: [{ key: "lead_no", label: "Lead", fmt: function (l) { return hotDot(l) + esc(l.lead_no || ""); } },
+            { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
+            { key: "age", label: "Age", fmt: function (l) { return age(l).h; }, text: function (l) { return age(l).t; }, sort: function (l) { return daysSince(l.lead_date) || 0; } },
+            { key: "company", label: "Company", fmt: function (l) { return '<b class="clip co" title="' + esc(l.company || "") + '">' + esc(l.company || "") + "</b>"; } },
+            { key: "project_name", label: "Project name", fmt: function (l) { return l.project_name ? '<span class="clip" title="' + esc(l.project_name) + '">' + esc(l.project_name) + "</span>" : '<span class="hint">–</span>'; } },
+            { key: "handled_by", label: "Engineer" },
+            { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } },
+            { key: "qs", label: "Quotation", fmt: function (l) { var v = qs(l); return M.pill(v, v === "PO received" ? "ok" : v === "Quotation sent" ? "info" : "warn"); }, text: qs },
+            { key: "next_followup", label: "Follow-up", fmt: function (l) { return esc(M.fmtDate(l.next_followup)); }, text: function (l) { return l.next_followup || ""; } }],
+          rows: rows, empty: "You have not added any leads yet.", rowClass: function (l) { return l.temperature === "Hot" && isOpen(l) && !(st[l.id] && st[l.id].sent) ? "hotrow" : ""; },
+          actions: function () { return M.actBtn("view", "👁 View") + (canUpd ? M.actBtn("upd", "+ Update") : ""); },
+          on: { view: function (l) { myLeadView(l, qs(l)); }, upd: function (l) { myUpdate(l, function () { myLeadsTab(el); }); } }
+        });
+      }
+      draw(mine);
+    });
+  }
+  function myLeadView(l, qtext) {
+    var rows = [["Customer", l.company], ["Project name", l.project_name], ["Contact", l.contact_name], ["Contact number", l.phone], ["Email", l.email], ["City", l.city], ["Country", l.country],
+      ["Lead came from", l.source], ["Sales person", l.sales_person], ["Engineer", l.handled_by], ["Inquiry for", l.interest], ["Product / system", productName(l)],
+      ["Lead type", l.temperature], ["Stage", l.stage], ["Quotation", qtext], ["Next follow-up", M.fmtDate(l.next_followup)], ["Requirement", l.requirement], ["Added", M.fmtDateTime(l.created_at)]];
+    M.openModal("<h2>" + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " &middot; " + M.fmtDate(l.lead_date) + '</div><dl class="view">' +
+      rows.map(function (x) { return "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1] || "") + "</dd>"; }).join("") + "</dl>" +
+      '<h3 style="margin:16px 0 4px">Requirement photos / drawings</h3><div id="crm-ph"><div class="hint">Loading…</div></div>' +
+      '<h3 style="margin:16px 0 4px">Conversation updates</h3><div class="timeline" id="crm-tl"><div class="hint">Loading…</div></div>' +
+      '<div class="foot"><button class="btn pri" id="ml-close">Close</button></div>', { wide: true, noFocus: true });
+    $("ml-close").onclick = M.closeModal;
+    fillLeadPhotos(l);
+    M.all("crm_lead_updates", { eq: { lead_id: l.id }, order: "at", asc: false }).then(function (ups) {
+      var el = $("crm-tl"); if (!el) return;
+      el.innerHTML = ups.length ? ups.map(function (u) {
+        var ch = [u.stage ? "Stage → " + u.stage : "", u.temperature ? "Type → " + u.temperature : "", u.next_followup ? "Follow-up " + M.fmtDate(u.next_followup) : ""].filter(Boolean).join(" · ");
+        return '<div class="ev"><div class="h">' + M.fmtDateTime(u.at) + " &middot; <b>" + esc(u.by_name) + "</b>" + (ch ? " &middot; " + esc(ch) : "") + "</div><div>" + esc(u.note) + "</div></div>";
+      }).join("") : '<div class="hint">No updates yet.</div>';
+    }).catch(function () { if ($("crm-tl")) $("crm-tl").innerHTML = ""; });
+  }
+  function myUpdate(l, after) {
+    var f = [{ key: "by_name", label: "Your name", "default": A.me.name, required: true },
+      { key: "note", label: "What happened / what was discussed", type: "textarea", required: true, rows: 4 },
+      { key: "next_followup", label: "Next follow-up", type: "date" }];
+    M.modalForm("<h2>Update: " + esc(l.company) + '</h2><div class="sub">' + esc(l.lead_no) + " &middot; now " + esc(l.stage) + "</div>" + M.formHtml(f, {}, "mu-"), "Save update", function () {
+      var o = M.readForm(f, "mu-"); o.lead_id = l.id;
+      return M.insert("crm_lead_updates", o).then(function () { M.toast("Update saved."); if (after) after(); });
+    });
+  }
   // city input with the list of Indian cities (and the customers' cities), so the spelling stays the same
   function cityList(id) {
     var inp = $(id); if (!inp || !window.MHPlaces) return;
@@ -2064,6 +2133,7 @@
     tabs: [
       { key: "dash", label: "Dashboard", render: dash },
       { key: "new", label: "New Lead", render: newLead },
+      { key: "myleads", label: "My leads", render: myLeadsTab },
       { key: "leads", label: "Leads", render: leadsTab },
       { key: "products", label: "Products", render: productsTab },
       { key: "reports", label: "Reports", render: reports }]

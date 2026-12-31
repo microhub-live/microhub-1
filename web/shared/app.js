@@ -305,7 +305,7 @@
       }
     }
     var h = '<div class="wrap"><table class="t"><thead><tr>' + cols.map(function (c) {
-      return '<th class="sort' + (c.num ? " num" : "") + '" data-sort="' + esc(c.key) + '">' + esc(c.label) + (st.key === c.key ? (st.dir > 0 ? " ▲" : " ▼") : "") + "</th>";
+      return '<th class="sort' + (c.num ? " num" : "") + (c.cls ? " " + c.cls : "") + '" data-sort="' + esc(c.key) + '">' + esc(c.label) + (st.key === c.key ? (st.dir > 0 ? " ▲" : " ▼") : "") + "</th>";
     }).join("") + (cfg.actions ? "<th></th>" : "") + "</tr></thead><tbody>";
     if (!rows.length) h += '<tr><td colspan="' + (cols.length + 1) + '" class="empty">' + esc(cfg.empty || "Nothing to show.") + "</td></tr>";
     var limit = cfg.limit || 1000;
