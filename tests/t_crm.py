@@ -134,7 +134,7 @@ with sync_playwright() as p:
     tab(pg,"dash"); pg.click("#mh-refresh"); pg.wait_for_timeout(500); d=pg.inner_text("#sec-dash")
     check("dashboard counts + charts", "Live inquiries" in d and pg.locator("#sec-dash svg").count()>=4)
     check("follow-up due listed", "Acme Electronics" in pg.inner_text("#c-due"))
-    k=pg.inner_text("#crm-counts"); check("KPIs: one quoted tile (inquiries quoted + total quotations sent below)", "Total inquiries" in k and "Inquiries quoted (of" in k and "Total quotations sent:" in k and "no quotation yet" not in k and k.count("Quotations sent")==0, k)
+    k=pg.inner_text("#crm-counts"); check("KPIs: one quoted tile (inquiries quoted + total quotations sent below)", "Total inquiries" in k and "Inquiries quoted (of" in k and "Quotations sent:" in k and "no quotation yet" not in k and k.count("Quotations sent")==1, k)
     check("quotation sent vs not sent chart", pg.locator("#c-quote svg").count()==1 and "Quotation pending" in pg.inner_text("#c-quote"))
     check("admin sees pipeline + won value + product value chart", "Live pipeline" in k and "Won value" in k and pg.locator("#c-prod").count()==1 and "Won value" in pg.inner_text("#c-engp thead"))
     k=pg.inner_text("#crm-counts"); check("KPIs: live + win rate, no expected business / total leads", "Live inquiries" in k and "Win rate" in k and "Expected business" not in k and "Total leads" not in k, k)

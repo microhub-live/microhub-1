@@ -72,7 +72,7 @@ with sync_playwright() as p:
     check("no JS errors", not errs, errs)
     pg2,e2=page(b, init="window.__role='editor'; window.__values=false;"); pg2.goto(BASE+"/crm/#leads"); pg2.wait_for_selector("#mh-app:not(.hide)"); pg2.evaluate(SEED,X); pg2.click("#mh-refresh"); pg2.wait_for_timeout(800)
     check("user without value right also sees Quote value (works on leads/quotations)", "Quote value" in pg2.inner_text("#sec-leads thead") and pg2.locator("#sec-leads .qv").count()==2, pg2.inner_text("#sec-leads thead"))
-    check("…but not the approx. value total", "Total approx. value" not in pg2.inner_text("#sec-leads .summary") and "Quoted" in pg2.inner_text("#sec-leads .summary"))
+    check("…but not the approx. value total", "Total approx. value" not in pg2.inner_text("#sec-leads .summary") and "my quoted value" in pg2.inner_text("#sec-leads .summary"))
     check("…but sees hot dot and age", pg2.locator("#sec-leads .hotdot").count()==2 and "20 days" in pg2.inner_text("#sec-leads tbody"))
     b.close()
 print("FAILED:", FAILS or "none")

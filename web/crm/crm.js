@@ -273,6 +273,7 @@
   }
   function expected(l) { return M.num(l.approx_value) * winChance(l) / 100; }
   function loadProducts() { return M.all("crm_products", { order: "name" }).then(function (r) { products = r; return r; }); }
+  function allLeads() { return leads; }
   function loadLeads() {
     return Promise.all([M.all("crm_leads", { order: "lead_date", asc: false }), loadQStat()]).then(function (r) { leads = r[0]; return leads; });
   }
@@ -346,6 +347,18 @@
   function curText(c, n) { return c === "USD" ? "USD " + M.num(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : "Rs. " + M.num(n).toLocaleString("en-IN", { maximumFractionDigits: 2 }); }
   // rupee totals (pipeline, won value) are for the portal admin only
   function seeMoney() { return A.seeValues(); }
+  // whole-team totals (all leads, all values) only for admins / users with "Values" ticked in Administration;
+  // everybody else sees the numbers of the leads under their own name
+  function seeAll() { return seeMoney(); }
+  function nm1(s) { return String(s || "").trim().toLowerCase().split(/\s+/)[0]; }
+  function isMine(l) { var me = nm1(A.me.name); return l.created_by === A.me.email || (!!me && (nm1(l.sales_person) === me || nm1(l.handled_by) === me)); }
+  function scope(rows) { return seeAll() ? rows : rows.filter(isMine); }
+  function quotedTotals(rows) {
+    var o = {}; rows.forEach(function (l) { var q = lastQuote(l); if (!q) return; var c = q.currency || "INR"; o[c] = (o[c] || 0) + M.num(q.total); });
+    var parts = Object.keys(o).sort().map(function (c) { return c === "INR" ? M.money(o[c]) : c + " " + M.num(o[c]).toLocaleString("en-US", { maximumFractionDigits: 2 }); });
+    return parts.length ? parts.join(" + ") : M.money(0);
+  }
+  function scopeNote() { return seeAll() ? "" : '<p class="hint scope-note">👤 Showing only the leads under your name (' + esc(A.me.name || A.me.email) + "): as sales person, engineer, or added by you.</p>"; }
   function poGot(l) { var s = qstat[l.id]; return !!(s && s.po); }
   function qLabel(l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Quotation sent" : "Quotation pending"; }
   function qPill(l) {
@@ -1488,9 +1501,9 @@
 
   /* ---------- tabs ---------- */
   // performance per person (engineer or sales person)
-  function perf(key) {
+  function perf(key, rows) {
     var g = {}, today = M.today();
-    leads.forEach(function (l) {
+    (rows || scope(leads)).forEach(function (l) {
       var k = l[key] || "(not set)";
       var x = g[k] || (g[k] = { name: k, total: 0, live: 0, hot: 0, overdue: 0, liveV: 0, expV: 0, won: 0, wonV: 0, lost: 0, ageSum: 0 });
       x.total++;
@@ -1536,13 +1549,13 @@
   }
   function dash(el) {
     return Promise.all([loadLeads(), loadProducts()]).then(function () {
-      var open = leads.filter(OPEN), today = M.today();
+      var leads = scope(allLeads()), today = M.today(), open = leads.filter(OPEN);
       var won = leads.filter(function (l) { return l.stage === "Won"; }), lost = leads.filter(function (l) { return l.stage === "Lost"; });
       var sum = function (a) { return a.reduce(function (s, l) { return s + M.num(l.approx_value); }, 0); };
       var due = open.filter(function (l) { return l.next_followup && l.next_followup <= today; });
       var expV = open.reduce(function (s, l) { return s + expected(l); }, 0);
       var rate = won.length + lost.length ? Math.round(won.length * 100 / (won.length + lost.length)) : 0;
-      el.innerHTML = '<div id="crm-counts"></div>' +
+      el.innerHTML = scopeNote() + '<div id="crm-counts"></div>' +
         '<div class="card"><h3>🎯 Inquiries worth working on now</h3><p class="hint" style="margin-top:0">Live inquiries ranked by value × chance to win (chance comes from the stage, raised for Hot and lowered for Cold). Click a row to open it.</p><div id="c-focus"></div></div>' +
         '<div class="grid gap">' +
         '<div class="card"><h3>Quotation sent vs inquiries</h3><div id="c-quote"></div></div>' +
@@ -1559,11 +1572,12 @@
         '<div class="card gap"><h3>Follow-ups due (' + due.length + ")</h3><div id=\"c-due\"></div></div>";
       var quoted = leads.filter(quoteSent).length;
       M.counts("crm-counts", [
-        { label: "Total inquiries", value: leads.length, cls: "g1" },
-        { label: "Inquiries quoted (of " + leads.length + ")", value: quoted, cls: "g2", sub: "Total quotations sent: " + qcount.sent + " · PO received: " + leads.filter(poGot).length },
+        { label: seeAll() ? "Total inquiries" : "My inquiries", value: leads.length, cls: "g1" },
+        { label: "Inquiries quoted (of " + leads.length + ")", value: quoted, cls: "g2", sub: "Quotations sent: " + leads.reduce(function (n, l) { var q = qstat[l.id]; return n + (q ? q.list.length : 0); }, 0) + " · PO received: " + leads.filter(poGot).length },
         { label: "Live inquiries", value: open.length, cls: "g1" }, { label: "Hot live", value: open.filter(function (l) { return l.temperature === "Hot"; }).length, cls: "g4" },
         { label: "Follow-ups overdue", value: open.filter(function (l) { return l.next_followup && l.next_followup < today; }).length, cls: "g3" },
-        { label: "Win rate", value: rate + "%", cls: "g6" }].concat(seeMoney() ? [
+        { label: "Win rate", value: rate + "%", cls: "g6" }].concat(seeAll() ? [] : [
+        { label: "My quoted value", value: quotedTotals(leads.filter(OPEN)), cls: "g5", sub: "last quotation of each of my live leads" }]).concat(seeMoney() ? [
         { label: "Live pipeline", value: M.money(sum(open)), cls: "g5" },
         { label: "Won value", value: M.money(sum(won)), cls: "g2" }] : []));
       var focus = open.slice().sort(function (a, b) { return expected(b) - expected(a) || (a.next_followup || "9").localeCompare(b.next_followup || "9"); }).slice(0, 10);
@@ -1739,7 +1753,12 @@
           var c = function (t) { return rows.filter(function (l) { return l.temperature === t; }).length; };
           var qt = rows.reduce(function (s, l) { var q = lastQuote(l); return s + (q && (!q.currency || q.currency === "INR") ? M.num(q.total) : 0); }, 0);
           var wait = rows.filter(function (l) { return isOpen(l) && !quoteSent(l) && daysSince(l.lead_date) > AGE_WARN; }).length;
-          return '<p class="summary"><b>' + rows.length + "</b> lead(s)" + (seeMoney() ? " &middot; Total approx. value <b>" + M.money(tot) + "</b>" : "") + " &middot; Quoted (last quotation of each lead) <b>" + M.money(qt) + "</b>" +
+          if (!seeAll()) {
+            var my = rows.filter(isMine), myLive = my.filter(isOpen);
+            return '<p class="summary">👤 My leads <b>' + my.length + "</b> &middot; live <b>" + myLive.length + "</b> &middot; my quoted value (live) <b>" + quotedTotals(myLive) + "</b>" +
+              (my.filter(function (l) { return isOpen(l) && !quoteSent(l) && daysSince(l.lead_date) > AGE_WARN; }).length ? ' &middot; <span class="agebad">⏳ <b>' + my.filter(function (l) { return isOpen(l) && !quoteSent(l) && daysSince(l.lead_date) > AGE_WARN; }).length + "</b> of mine without quotation for more than " + AGE_WARN + " days</span>" : "") + "</p>";
+          }
+          return '<p class="summary"><b>' + rows.length + "</b> lead(s)" + (seeMoney() ? " &middot; Total approx. value <b>" + M.money(tot) + "</b>" : "") + " &middot; Quoted (last quotation of each lead) <b>" + quotedTotals(rows) + "</b>" +
             (wait ? ' &middot; <span class="agebad">⏳ <b>' + wait + "</b> without quotation for more than " + AGE_WARN + " days</span>" : "") + " &middot; Hot <b>" + c("Hot") + "</b> &middot; Medium <b>" + c("Medium") + "</b> &middot; Cold <b>" + c("Cold") + "</b></p>";
         },
         viewTitle: function (l) { return l.company; }, view: leadView,
@@ -1899,13 +1918,13 @@
 
   function reports(el) {
     return loadLeads().then(function () {
-      el.innerHTML = '<div class="card"><div class="bar"><label class="hint">From <input type="date" id="r-from"></label><label class="hint">To <input type="date" id="r-to"></label>' +
+      el.innerHTML = scopeNote() + '<div class="card"><div class="bar"><label class="hint">From <input type="date" id="r-from"></label><label class="hint">To <input type="date" id="r-to"></label>' +
         '<select id="r-by"><option value="handled_by">By engineer</option><option value="sales_person">By sales person</option><option value="country">By country</option><option value="product_name">By product / system</option><option value="source">By source</option><option value="stage">By stage</option><option value="temperature">By lead type</option><option value="month">By month</option></select>' +
         '<span class="grow"></span><span id="r-x"></span></div><div class="grid"><div id="r-chart"></div><div id="r-tbl"></div></div></div>';
       var cur = null;
       function filtered() {
         var f = $("r-from").value, t = $("r-to").value;
-        return leads.filter(function (l) { return (!f || l.lead_date >= f) && (!t || l.lead_date <= t); });
+        return scope(leads).filter(function (l) { return (!f || l.lead_date >= f) && (!t || l.lead_date <= t); });
       }
       function build() {
         var by = $("r-by").value, rows = filtered(), g = {};
