@@ -82,7 +82,7 @@ with sync_playwright() as p:
     # leads list + filters
     tab(pg,"leads")
     hdr=pg.eval_on_selector_all("#sec-leads thead tr:first-child th","e=>e.map(x=>x.textContent.trim())")
-    check("leads table: Lead, Date, Age, Company, Project name, Engineer, Stage, Quote value, then actions", hdr[:8]==["Lead","Date","Age","Company","Project name","Engineer","Stage","Quote value"] and "Phone" not in hdr and "Country" not in hdr and "Email" not in hdr and len(hdr)<=9, hdr)
+    check("leads table: Lead, Date, Age, Company, Project name, Engineer, Stage, Quote value, then actions", hdr[:8]==["Lead","Date","Age","Company","Project name","Engineer / entered by","Stage","Quote value"] and "Phone" not in hdr and "Country" not in hdr and "Email" not in hdr and len(hdr)<=9, hdr)
     check("engineer name shown in the row", "Admin User" in pg.inner_text("#sec-leads tbody tr:has-text('Acme')"))
     check("prefix shown with the company", pg.locator("#sec-leads tbody tr:has-text('Acme') .pfx").inner_text()=="ACE")
     pg.fill("#sec-leads input[type=search]","GAM"); pg.wait_for_timeout(350); check("search by prefix", pg.locator("#sec-leads tbody tr").count()==1); pg.fill("#sec-leads input[type=search]",""); pg.wait_for_timeout(350)

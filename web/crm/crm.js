@@ -528,7 +528,7 @@
     return '<div class="sub">' + esc(l.lead_no) + " &middot; " + M.fmtDate(l.lead_date) + "</div>" +
       '<dl class="view">' +
       [["Customer", (l.customer_prefix ? l.customer_prefix + " – " : "") + (l.company || "")], ["Project name", l.project_name], ["GST number", l.gst_number], ["Address", l.address], ["Contact", l.contact_name], ["Contact number", l.phone], ["Email", l.email], ["Country", l.country], ["City", l.city],
-       ["Lead came from", l.source], ["Sales person", l.sales_person], ["Inquiry handling engineer", l.handled_by], ["Chance to win (estimate)", l.stage === "Won" || l.stage === "Lost" ? l.stage : winChance(l) + "%"], ["Inquiry for", l.interest], ["Product / system", productName(l)],
+       ["Lead came from", l.source], ["Lead entered by", (l.entered_by || "") + (l.created_at ? " on " + M.fmtDateTime(l.created_at) : "")], ["Sales person", l.sales_person], ["Inquiry handling engineer", l.handled_by], ["Chance to win (estimate)", l.stage === "Won" || l.stage === "Lost" ? l.stage : winChance(l) + "%"], ["Inquiry for", l.interest], ["Product / system", productName(l)],
        ["Approx. cost", seeMoney() ? M.money(l.approx_value) : ""], ["Lead type", l.temperature], ["Stage", l.stage],
        ["Next follow-up", M.fmtDate(l.next_followup)], ["Requirement", l.requirement], ["Created", M.fmtDateTime(l.created_at) + " by " + l.created_by]]
         .filter(function (x) { return x[0] !== "Approx. cost" || seeMoney(); }).map(function (x) { return "<dt>" + esc(x[0]) + "</dt><dd>" + esc(x[1] || "") + "</dd>"; }).join("") + "</dl>" +
@@ -1566,6 +1566,7 @@
         '<div class="card"><h3>Hot / medium / cold (live)</h3><div id="c-temp"></div></div>' +
         '<div class="card"><h3>Leads by stage</h3><div id="c-stage"></div></div>' +
         '<div class="card"><h3>Leads by source</h3><div id="c-src"></div></div>' +
+        '<div class="card"><h3>Leads entered by</h3><div id="c-entby"></div></div>' +
         (seeMoney() ? '<div class="card"><h3>Live value by product / system (₹)</h3><div id="c-prod"></div></div>' : "") + "</div>" +
         '<div class="card gap"><h3>👷 Engineer workload &amp; performance</h3><div id="c-engp"></div></div>' +
         '<div class="card gap"><h3>🤝 Sales person performance</h3><div id="c-salesp"></div></div>' +
@@ -1620,6 +1621,7 @@
       M.pie("c-temp", M.groupSum(open, function (l) { return l.temperature; }), seg(open, "temperature", "Live leads", { colors: TEMP_COLORS }));
       M.pie("c-stage", M.groupSum(leads, function (l) { return l.stage; }), seg(leads, "stage", "Stage", { donut: true, centerLabel: "leads" }));
       M.pie("c-src", M.groupSum(leads, function (l) { return l.source; }), seg(leads, "source", "Source"));
+      M.pie("c-entby", group(leads, "entered_by"), seg(leads, "entered_by", "Entered by", { donut: true, centerLabel: "leads" }));
       if (seeMoney()) M.bars("c-prod", M.groupSum(open, productName, function (l) { return l.approx_value; }), seg(open, "product", "Live leads for", { fmt: M.money, noPct: true }));
       var ep = perf("handled_by"), maxE = Math.max.apply(null, ep.map(function (x) { return x.live; }).concat([0]));
       var minE = ep.length > 1 ? Math.min.apply(null, ep.filter(function (x) { return x.name !== "(not set)"; }).map(function (x) { return x.live; })) : -1;
@@ -1698,12 +1700,13 @@
         // light red = hot lead without a quotation yet (action needed); after the quotation it is a follow-up
         rowClass: function (l) { return l.temperature === "Hot" && isOpen(l) && !quoteSent(l) ? "hotrow" : ""; }, headFilters: true,
         canAdd: canLeads(), canEdit: canLeads(), canDelete: A.isPortalAdmin(),
-        search: function (l) { return [l.lead_no, l.customer_prefix, l.company, l.project_name, l.contact_name, l.phone, l.email, l.city, l.country, l.sales_person, l.handled_by, l.product_name, l.requirement].join(" "); },
+        search: function (l) { return [l.lead_no, l.customer_prefix, l.company, l.project_name, l.contact_name, l.phone, l.email, l.city, l.country, l.sales_person, l.handled_by, l.entered_by, l.product_name, l.requirement].join(" "); },
         filters: [
           { key: "company", label: "Company", options: function (rows) { return M.uniq(rows.map(function (l) { return l.company; })).sort(function (a, b) { return String(a).localeCompare(String(b)); }); } },
           { key: "segment", label: "Segment", options: function (rows) { return M.uniq(rows.map(function (l) { var c = custById(l.customer_id); return c && c.segment; }).filter(Boolean)); }, match: function (l, v) { var c = custById(l.customer_id); return !!c && c.segment === v; } },
           { key: "handled_by", label: "Engineer", options: function (rows) { return M.uniq(rows.map(function (l) { return l.handled_by; })); } },
           { key: "sales_person", label: "Sales person", options: function (rows) { return M.uniq(rows.map(function (l) { return l.sales_person; })); } },
+          { key: "entered_by", col: "handled_by", label: "Entered by", options: function (rows) { return M.uniq(rows.map(function (l) { return l.entered_by; })); } },
           { key: "country", label: "Country", options: function (rows) { return M.uniq(rows.map(function (l) { return l.country; })); } },
           { key: "product_name", label: "Product", options: function (rows) { return M.uniq(rows.map(productName)); } },
           { key: "approx_value", label: "Price", money: true, options: BANDS, match: function (l, v) { return inBand(l.approx_value, v); } },
@@ -1727,14 +1730,14 @@
           { key: "age", label: "Age", fmt: function (l) { return ageInfo(l).html; }, text: function (l) { return ageInfo(l).text; }, sort: function (l) { return daysSince(l.lead_date) || 0; } },
           { key: "company", label: "Company", fmt: function (l) { return pfxBadge(l.customer_prefix) + '<b class="clip co" title="' + esc(l.company || "") + '">' + esc(l.company || "") + "</b>"; }, text: function (l) { return (l.customer_prefix ? l.customer_prefix + " – " : "") + (l.company || ""); }, sort: function (l) { return (l.company || "").toLowerCase(); } },
           { key: "project_name", label: "Project name", fmt: function (l) { return l.project_name ? '<span class="clip" title="' + esc(l.project_name) + '">' + esc(l.project_name) + "</span>" : '<span class="hint">–</span>'; }, text: function (l) { return l.project_name || ""; } },
-          { key: "handled_by", label: "Engineer", fmt: function (l) { return l.handled_by ? "👷 " + esc(l.handled_by) : '<span class="hint">–</span>'; }, text: function (l) { return l.handled_by || ""; } },
+          { key: "handled_by", label: "Engineer / entered by", fmt: function (l) { return (l.handled_by ? "👷 " + esc(l.handled_by) : '<span class="hint">👷 –</span>') + (l.entered_by ? '<div class="entby" title="Lead entered by ' + esc(l.entered_by) + '">✍ ' + esc(l.entered_by) + "</div>" : ""); }, text: function (l) { return l.handled_by || ""; } },
           { key: "stage", label: "Stage", fmt: function (l) { return M.pill(l.stage, STAGE_KIND[l.stage]); } },
           { key: "qval", label: "Quote value", cls: "qcol", fmt: quoteValHtml, text: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : ""; }, sort: function (l) { var q = lastQuote(l); return q ? M.num(q.total) : -1; } }],
         exportCols: [
           { key: "lead_no", label: "Lead" },
           { key: "lead_date", label: "Date", fmt: function (l) { return esc(M.fmtDate(l.lead_date)); }, text: function (l) { return l.lead_date; } },
           { key: "customer_prefix", label: "Prefix" }, { key: "company", label: "Company" }, { key: "project_name", label: "Project name" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" }, { key: "email", label: "Email" },
-          { key: "country", label: "Country" }, { key: "source", label: "Source" }, { key: "sales_person", label: "Sales person" }, { key: "handled_by", label: "Engineer" },
+          { key: "country", label: "Country" }, { key: "source", label: "Source" }, { key: "sales_person", label: "Sales person" }, { key: "handled_by", label: "Engineer" }, { key: "entered_by", label: "Entered by" },
           { key: "interest", label: "For" }, { key: "product_name", label: "Product / system" },
           { key: "approx_value", label: "Approx. cost", num: true, money: true, fmt: function (l) { return M.money(l.approx_value); }, text: function (l) { return M.num(l.approx_value); } },
           { key: "temperature", label: "Type", fmt: function (l) { return M.pill(l.temperature, TEMP_KIND[l.temperature]); } },
@@ -1746,7 +1749,7 @@
           { key: "next_followup", label: "Follow-up", fmt: function (l) { return esc(M.fmtDate(l.next_followup)); }, text: function (l) { return l.next_followup || ""; } }],
         pdfCols: [{ key: "lead_no", label: "Lead" }, { key: "lead_date", label: "Date", text: function (l) { return M.fmtDate(l.lead_date); } },
           { key: "customer_prefix", label: "Prefix" }, { key: "company", label: "Company" }, { key: "project_name", label: "Project name" }, { key: "contact_name", label: "Contact" }, { key: "phone", label: "Phone" },
-          { key: "sales_person", label: "Sales person" }, { key: "handled_by", label: "Engineer" },
+          { key: "sales_person", label: "Sales person" }, { key: "handled_by", label: "Engineer" }, { key: "entered_by", label: "Entered by" },
           { key: "stage", label: "Stage" }, { key: "qstat", label: "Quotation", text: function (l) { return poGot(l) ? "PO received" : quoteSent(l) ? "Sent" : "Pending"; } }],
         summary: function (rows) {
           var tot = rows.reduce(function (s, l) { return s + M.num(l.approx_value); }, 0);
@@ -1919,7 +1922,7 @@
   function reports(el) {
     return loadLeads().then(function () {
       el.innerHTML = scopeNote() + '<div class="card"><div class="bar"><label class="hint">From <input type="date" id="r-from"></label><label class="hint">To <input type="date" id="r-to"></label>' +
-        '<select id="r-by"><option value="handled_by">By engineer</option><option value="sales_person">By sales person</option><option value="country">By country</option><option value="product_name">By product / system</option><option value="source">By source</option><option value="stage">By stage</option><option value="temperature">By lead type</option><option value="month">By month</option></select>' +
+        '<select id="r-by"><option value="handled_by">By engineer</option><option value="sales_person">By sales person</option><option value="entered_by">By entered by</option><option value="country">By country</option><option value="product_name">By product / system</option><option value="source">By source</option><option value="stage">By stage</option><option value="temperature">By lead type</option><option value="month">By month</option></select>' +
         '<span class="grow"></span><span id="r-x"></span></div><div class="grid"><div id="r-chart"></div><div id="r-tbl"></div></div></div>';
       var cur = null;
       function filtered() {

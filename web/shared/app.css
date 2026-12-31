@@ -175,4 +175,5 @@ dl.view dd { margin:0; white-space:pre-wrap; word-break:break-word; }
 .fltpark { display:contents; }
 table.t thead tr.fltrow th { padding:4px 6px 8px; background:var(--card, #fff); border-bottom:1px solid var(--line, #e5e7eb); position:static; }
 table.t thead tr.fltrow select, table.t thead tr.fltrow input { width:100%; min-width:80px; max-width:220px; font-size:12px; padding:4px 6px; height:auto; }
+table.t thead tr.fltrow th > * { display:block; } table.t thead tr.fltrow th > * + * { margin-top:4px; }
 table.t thead tr.fltrow th:empty { padding:0; }
